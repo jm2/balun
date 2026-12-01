@@ -1,0 +1,36 @@
+# CI's Security audit job checks every dependency lock on each push and pull request, but
+# an advisory published between pushes would wait for the next one. Run the same audits on
+# main daily; a failed scheduled run notifies the repository owner. Keep the steps in step
+# with ci.yml's audit job. (The native libraries in the macOS and Windows packages are
+# bundled-libraries.yml's job.)
+name: Scheduled security audit
+
+on:
+  schedule:
+    - cron: '47 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Scheduled security audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked --version 0.22.2
+
+      - name: Audit Cargo.lock
+        run: cargo audit
+
+      - name: Audit the Node lint lock
+        run: npm audit --prefix build-aux/toolchain/node-lint --package-lock-only --include=dev
+
+      - name: Audit pinned Python CI tools
+        run: python3 -B scripts/audit_python_requirements.py

@@ -115,6 +115,9 @@ jobs:
       - name: Test release version agreement policy
         run: python3 scripts/test_release_check.py
 
+      - name: Test bundled native library version check
+        run: python3 -B scripts/test_bundled_versions.py
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
@@ -589,11 +592,15 @@ jobs:
         shell: pwsh
         run: ./scripts/test-windows-installer-policy.ps1
 
+      # Current formulae, as the release job installs them and as the Windows job's MSYS2
+      # update does: smoke-test what the next DMG will bundle, not the image's snapshot.
       - name: Install macOS desktop build dependencies
         if: runner.os == 'macOS'
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: brew install create-dmg gstreamer gtk4 libadwaita adwaita-icon-theme pkgconf
+        run: |
+          brew update
+          brew install create-dmg gstreamer gtk4 libadwaita adwaita-icon-theme pkgconf
 
       - name: Verify metadata from actual installed Homebrew recipes
         if: runner.os == 'macOS'

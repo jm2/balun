@@ -305,10 +305,29 @@ jobs:
       - name: Test macOS build helper with system Bash
         run: /bin/bash scripts/test-build-macos-policy.sh
 
-      - name: Install macOS desktop and packaging dependencies
+      # The runner image's Homebrew is a snapshot from when the image was built: without
+      # an update, v0.2.3's DMG bundled FFmpeg 9.0.2, GTK 4.24.1, and HarfBuzz 15.1.0
+      # although 9.1, 4.24.2, and 15.2.0 were out. Update once, install, and refuse to
+      # package if a library the bundled-versions baseline tracks is still outdated.
+      - name: Install current macOS desktop and packaging dependencies
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: brew install create-dmg gstreamer gtk4 libadwaita adwaita-icon-theme pkgconf
+        run: |
+          # read -a, not mapfile: macOS's /bin/bash is 3.2.
+          rows="$(awk -F'\t' '$1 == "homebrew" { printf "%s ", $2 }' build-aux/packaging/bundled-versions.txt)"
+          read -r -a bundled <<< "$rows"
+          (( ${#bundled[@]} )) || { echo "no homebrew rows in bundled-versions.txt" >&2; exit 1; }
+          brew update
+          brew install create-dmg gstreamer gtk4 libadwaita adwaita-icon-theme pkgconf "${bundled[@]}"
+          outdated="$(brew outdated --formula "${bundled[@]}")"
+          if [[ -n "$outdated" ]]; then
+            echo "bundled Homebrew libraries still outdated:" >&2
+            echo "$outdated" >&2
+            exit 1
+          fi
+          { echo '### Bundled Homebrew libraries'; echo '```'; brew list --versions "${bundled[@]}"; echo '```'; } \
+            >> "$GITHUB_STEP_SUMMARY"
+          brew list --versions "${bundled[@]}"
 
       - name: Read the reviewed release compiler
         id: release-rust
