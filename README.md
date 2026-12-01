@@ -550,8 +550,9 @@ Bump the version in `Cargo.toml` (and `Cargo.lock`), the `pkgver` in `build-aux/
 the expected value), and `upstream_version` plus `Version` in `build-aux/rpm/balun.spec`
 (`0.2.0-alpha.1` and `0.2.0~alpha.1`), add the `## [version]` changelog section and its compare
 link, add the
-`<release>` to the AppStream metainfo, record the bundled native libraries' versions that the
-daily check compares against, then confirm they agree before tagging:
+`<release>` to the AppStream metainfo, and record the bundled native libraries' versions that the
+daily check compares against. Commit all of them, `build-aux/packaging/bundled-versions.txt`
+included (the check reads it from `main`), then confirm they agree before tagging:
 
 ```bash
 python3 -B scripts/bundled_versions.py --write
