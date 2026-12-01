@@ -320,7 +320,7 @@ jobs:
           # their receipts then name an API snapshot that no longer describes them:
           # upgrade every outdated formula in the runtime closure too.
           # read -a, not mapfile: macOS's /bin/bash is 3.2.
-          deps="$(brew deps --formula "${packages[@]}")"
+          deps="$(brew deps --formula --union "${packages[@]}")"
           read -r -a closure <<< "${deps//$'\n'/ }"
           # brew outdated exits 1 when a named formula is outdated.
           names="$(brew outdated --formula --quiet "${packages[@]}" "${closure[@]}")" || true
