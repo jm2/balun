@@ -7,12 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] — 2026-12-01
+
 ### Security
 
 - The macOS package bundles Homebrew's current libraries. 0.2.3's carried FFmpeg 9.0.2, GTK
   4.24.1, and HarfBuzz 15.1.0 from the build machine's snapshot, though newer versions were out.
+- The macOS and Windows packages bundle GLib 2.90.2, which fixes CVE-2026-102038 (argument
+  injection when GLib starts a program on Windows), a stack buffer overflow in GRegex, and
+  memory-safety bugs in GDBus, and GTK 4.24.2, which fixes a use-after-free and other
+  memory-safety bugs in its CSS parser.
 - Daily checks for advisories against the dependency locks and for updates to the native
   libraries in the macOS and Windows packages.
+
+### Changed
+
+- Updated crc32fast, and the release toolchain to Rust 1.100.1.
 
 ## [0.2.3] — 2026-11-23
 
@@ -260,7 +270,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ATSC 3.0** — HEVC video needs gst-libav or a platform decoder, and AC-4 audio has no open
   decoder, so those channels fail closed and cannot be transcoded.
 
-[Unreleased]: https://github.com/jm2/balun/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/jm2/balun/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/jm2/balun/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/jm2/balun/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/jm2/balun/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/jm2/balun/compare/v0.2.0...v0.2.1
