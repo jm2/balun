@@ -614,6 +614,12 @@ jobs:
           if (( ${#outdated[@]} )); then
             brew upgrade --formula "${outdated[@]}"
           fi
+          # The release job's gate: fail here first if anything is still outdated.
+          if ! stale="$(brew outdated --formula "${packages[@]}" "${closure[@]}")" || [[ -n "$stale" ]]; then
+            echo "Homebrew formulae still outdated:" >&2
+            echo "$stale" >&2
+            exit 1
+          fi
 
       - name: Verify metadata from actual installed Homebrew recipes
         if: runner.os == 'macOS'
