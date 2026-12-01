@@ -61,7 +61,7 @@ jobs:
             echo "Native libraries in Balun's macOS and Windows packages changed since the last release."
             echo "When a change fixes a security problem Balun reaches (check the package's changelog or"
             echo "advisory), rebuild and release (README, Cutting a release); the release records the new"
-            echo 'versions with `scripts/bundled_versions.py --write`.'
+            echo "versions with \`scripts/bundled_versions.py --write\`."
             echo
             cat report.md
             echo

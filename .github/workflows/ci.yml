@@ -599,8 +599,21 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
+          packages=(create-dmg gstreamer gtk4 libadwaita adwaita-icon-theme pkgconf)
           brew update
-          brew install create-dmg gstreamer gtk4 libadwaita adwaita-icon-theme pkgconf
+          brew install "${packages[@]}"
+          # brew install leaves dependencies the image already has at its versions, and
+          # their receipts then name an API snapshot that no longer describes them:
+          # upgrade every outdated formula in the runtime closure too.
+          # read -a, not mapfile: macOS's /bin/bash is 3.2.
+          deps="$(brew deps --formula "${packages[@]}")"
+          read -r -a closure <<< "${deps//$'\n'/ }"
+          # brew outdated exits 1 when a named formula is outdated.
+          names="$(brew outdated --formula --quiet "${packages[@]}" "${closure[@]}")" || true
+          read -r -a outdated <<< "${names//$'\n'/ }"
+          if (( ${#outdated[@]} )); then
+            brew upgrade --formula "${outdated[@]}"
+          fi
 
       - name: Verify metadata from actual installed Homebrew recipes
         if: runner.os == 'macOS'
