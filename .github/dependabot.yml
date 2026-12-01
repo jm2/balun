@@ -4,7 +4,7 @@ updates:
   - package-ecosystem: npm
     directory: /build-aux/toolchain/node-lint
     schedule:
-      interval: weekly
+      interval: daily
     open-pull-requests-limit: 1
     cooldown:
       default-days: 5
@@ -16,7 +16,7 @@ updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     open-pull-requests-limit: 10
     cooldown:
       default-days: 5
@@ -36,13 +36,13 @@ updates:
   - package-ecosystem: rust-toolchain
     directory: /build-aux/release-toolchain
     schedule:
-      interval: weekly
+      interval: daily
     open-pull-requests-limit: 1
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     open-pull-requests-limit: 10
     cooldown:
       default-days: 5

@@ -305,10 +305,42 @@ jobs:
       - name: Test macOS build helper with system Bash
         run: /bin/bash scripts/test-build-macos-policy.sh
 
-      - name: Install macOS desktop and packaging dependencies
+      # The runner image's Homebrew is a snapshot from when the image was built: without
+      # an update, v0.2.3's DMG bundled FFmpeg 9.0.2, GTK 4.24.1, and HarfBuzz 15.1.0
+      # although 9.1, 4.24.2, and 15.2.0 were out. Update once, install and upgrade the
+      # whole runtime closure, and refuse to package if any of it is still outdated.
+      - name: Install current macOS desktop and packaging dependencies
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: brew install create-dmg gstreamer gtk4 libadwaita adwaita-icon-theme pkgconf
+        run: |
+          packages=(create-dmg gstreamer gtk4 libadwaita adwaita-icon-theme pkgconf)
+          brew update
+          brew install "${packages[@]}"
+          # brew install leaves dependencies the image already has at its versions, and
+          # their receipts then name an API snapshot that no longer describes them:
+          # upgrade every outdated formula in the runtime closure too.
+          # read -a, not mapfile: macOS's /bin/bash is 3.2.
+          deps="$(brew deps --formula --union "${packages[@]}")"
+          read -r -a closure <<< "${deps//$'\n'/ }"
+          # brew outdated exits 1 when a named formula is outdated.
+          names="$(brew outdated --formula --quiet "${packages[@]}" "${closure[@]}")" || true
+          read -r -a outdated <<< "${names//$'\n'/ }"
+          if (( ${#outdated[@]} )); then
+            brew upgrade --formula "${outdated[@]}"
+          fi
+          if ! stale="$(brew outdated --formula "${packages[@]}" "${closure[@]}")" || [[ -n "$stale" ]]; then
+            echo "Homebrew formulae still outdated:" >&2
+            echo "$stale" >&2
+            exit 1
+          fi
+          # The libraries the daily Bundled libraries check tracks; brew list fails if
+          # one is no longer installed, so the tracked list cannot drift from the bundle.
+          rows="$(awk -F'\t' '$1 == "homebrew" { printf "%s ", $2 }' build-aux/packaging/bundled-versions.txt)"
+          read -r -a tracked <<< "$rows"
+          (( ${#tracked[@]} )) || { echo "no homebrew rows in bundled-versions.txt" >&2; exit 1; }
+          versions="$(brew list --versions "${tracked[@]}")"
+          { echo '### Bundled Homebrew libraries'; echo '```'; echo "$versions"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "$versions"
 
       - name: Read the reviewed release compiler
         id: release-rust

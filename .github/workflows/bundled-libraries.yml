@@ -1,0 +1,84 @@
+# The macOS DMG and the Windows ZIP and installer bundle Homebrew's and MSYS2's GStreamer,
+# FFmpeg, GLib, and GTK: none of them gets a distribution's security updates. Daily, compare
+# what those sources offer with build-aux/packaging/bundled-versions.txt (recorded at the
+# last release) and keep one issue open listing what moved, so the packages get rebuilt and
+# released. A version-drift alert, not H1.4's advisory response (docs/task.md).
+name: Bundled libraries
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bundled-libraries
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check for updates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare with the last release, and open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          title="Bundled libraries changed: rebuild the macOS and Windows packages"
+          # The step's shell runs with -e: take the status in an OR-list.
+          status=0
+          python3 -B scripts/bundled_versions.py --check > report.md || status=$?
+          cat report.md
+          # 0: no changes; 3: changes; anything else (2: a source could not be
+          # queried, 1: the script failed) fails the job and leaves the issue alone.
+          number=$(gh issue list --repo "$REPOSITORY" --state open --search "in:title \"$title\"" \
+                     --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          case $status in
+            0)
+              # Nothing moved since the recorded versions: a report from before the
+              # last release is done with.
+              if [ -n "$number" ]; then
+                gh issue close "$number" --repo "$REPOSITORY" \
+                  --comment "No changes remain since the versions recorded at the last release (run ${GITHUB_RUN_ID})."
+              fi
+              exit 0 ;;
+            3) ;;
+            *) echo "bundled_versions.py exited $status; no issue updated" >&2; exit 1 ;;
+          esac
+          {
+            echo "Native libraries in Balun's macOS and Windows packages changed since the last release."
+            echo "When a change fixes a security problem Balun reaches (check the package's changelog or"
+            echo "advisory), rebuild and release (README, Cutting a release); the release records the new"
+            echo "versions with \`scripts/bundled_versions.py --write\`."
+            echo
+            cat report.md
+            echo
+            echo "_Updated by the Bundled libraries workflow, run ${GITHUB_RUN_ID}._"
+          } > body.md
+          if [ -n "$number" ]; then
+            # Editing an issue notifies no one: when the table's rows (one per moved
+            # library) differ from the issue's, say so in a comment, which does.
+            # Comment before the edit: should the edit fail, the next run comments
+            # again rather than never.
+            rows() { tr -d '\r' | grep '^| `' || true; }
+            gh issue view "$number" --repo "$REPOSITORY" --json body --jq .body | rows > old-rows.md
+            if ! rows < report.md | cmp -s old-rows.md -; then
+              { echo "The list changed (run ${GITHUB_RUN_ID}):"; echo; cat report.md; } > comment.md
+              gh issue comment "$number" --repo "$REPOSITORY" --body-file comment.md
+            fi
+            gh issue edit "$number" --repo "$REPOSITORY" --body-file body.md
+          else
+            gh issue create --repo "$REPOSITORY" --title "$title" --label dependencies --body-file body.md
+          fi

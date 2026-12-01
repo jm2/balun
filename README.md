@@ -517,6 +517,9 @@ CI automatically runs on every push/PR:
 - **macOS and Windows compile/package smoke** — native toolkit SDKs, strict Clippy over the desktop
   and diagnostic targets in both profiles, playback transport tests, macOS app staging, Windows
   x86_64 and ARM64 ZIP staging, and installed-runtime probes
+- **Scheduled** (daily) — the security audit again, so an advisory published between pushes
+  fails on `main` too, and a comparison of the macOS and Windows packages' bundled native
+  libraries with Homebrew and MSYS2 that opens an issue when they move
 - **Release candidate** (manual) — verifies an annotated `v` tag against every version
   declaration, builds internal diagnostics and 12 public binary artifacts, requires the exact
   inventory with `SHA256SUMS.txt`, and creates a draft release from a job that checks out no
@@ -547,9 +550,12 @@ Bump the version in `Cargo.toml` (and `Cargo.lock`), the `pkgver` in `build-aux/
 the expected value), and `upstream_version` plus `Version` in `build-aux/rpm/balun.spec`
 (`0.2.0-alpha.1` and `0.2.0~alpha.1`), add the `## [version]` changelog section and its compare
 link, add the
-`<release>` to the AppStream metainfo, then confirm they agree before tagging:
+`<release>` to the AppStream metainfo, and record the bundled native libraries' versions that the
+daily check compares against. Commit all of them, `build-aux/packaging/bundled-versions.txt`
+included (the check reads it from `main`), then confirm they agree before tagging:
 
 ```bash
+python3 -B scripts/bundled_versions.py --write
 python3 scripts/release_check.py --tag v0.2.3
 ```
 

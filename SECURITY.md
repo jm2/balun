@@ -41,8 +41,13 @@ value is not.
 - HDHomeRun firmware and the device's own HTTP and UDP services; report those to SiliconDust.
 - Your network, firewall, or tunnel configuration.
 - Vulnerabilities in GTK, GStreamer, or other dependencies Balun does not ship. The CI
-  security audit checks every dependency lock, and a dependency bump is welcome as an ordinary
-  pull request.
+  security audit checks every dependency lock on each push and again daily, and a dependency bump
+  is welcome as an ordinary pull request.
+
+The macOS and Windows packages do ship GStreamer, FFmpeg, GLib, and GTK from Homebrew and MSYS2,
+so a fix in those libraries reaches their users only with a Balun release. The daily
+[Bundled libraries](.github/workflows/bundled-libraries.yml) workflow opens an issue when the
+versions recorded at the last release move.
 
 ## What to expect
 

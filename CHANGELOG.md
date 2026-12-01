@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The macOS package bundles Homebrew's current libraries. 0.2.3's carried FFmpeg 9.0.2, GTK
+  4.24.1, and HarfBuzz 15.1.0 from the build machine's snapshot, though newer versions were out.
+- Daily checks for advisories against the dependency locks and for updates to the native
+  libraries in the macOS and Windows packages.
+
 ## [0.2.3] — 2026-11-23
 
 ### Fixed
