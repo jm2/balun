@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.5] — 2026-12-06
+
 ### Fixed
 
 - Lines across anything moving on 1080i and 480i MPEG-2 channels when the GPU decodes the video.
+
+### Changed
+
+- Updated blake3 and ipnet.
 
 ## [0.2.4] — 2026-12-01
 
@@ -274,7 +280,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ATSC 3.0** — HEVC video needs gst-libav or a platform decoder, and AC-4 audio has no open
   decoder, so those channels fail closed and cannot be transcoded.
 
-[Unreleased]: https://github.com/jm2/balun/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/jm2/balun/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/jm2/balun/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/jm2/balun/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/jm2/balun/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/jm2/balun/compare/v0.2.1...v0.2.2

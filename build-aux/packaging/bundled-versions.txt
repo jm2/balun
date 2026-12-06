@@ -11,13 +11,13 @@ homebrew	gstreamer	1.28.9
 homebrew	gtk4	4.24.2
 homebrew	harfbuzz	15.2.0
 homebrew	libvpx	1.17.0
-homebrew	mpg123	1.33.7
+homebrew	mpg123	1.34.1
 homebrew	opus	1.6.1
-homebrew	pango	1.58.2
+homebrew	pango	1.59.0
 msys2	dav1d	1.5.5-1
 msys2	faad2	2.11.4-1
 msys2	fdk-aac	3.0.0-1
-msys2	ffmpeg	9.1-1
+msys2	ffmpeg	9.1-2
 msys2	freetype	2.15.0-1
 msys2	glib2	2.90.2-1
 msys2	gst-libav	1.28.9-1
