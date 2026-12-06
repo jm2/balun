@@ -50,6 +50,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.2.5" date="2026-12-06">
+      <description>
+        <p>Fix lines across moving video on interlaced MPEG-2 channels when the GPU decodes the video.</p>
+      </description>
+    </release>
     <release version="0.2.4" date="2026-12-01">
       <description>
         <p>Bundle current libraries in the macOS and Windows packages, including GLib and GTK security fixes, and check dependencies for security updates daily.</p>

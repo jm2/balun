@@ -1,6 +1,6 @@
 # Balun v0.1 implementation plan
 
-- Status: v0.2.4 Alpha released 2026-12-01; v0.1.1 packaged acceptance complete
+- Status: v0.2.5 Alpha released 2026-12-06; v0.1.1 packaged acceptance complete
 - Target: v0.1.x
 - Last updated: 2026-09-25
 
