@@ -445,8 +445,9 @@ remains playbin-owned.
 The required enum values are checked before opening a stream and applied through `element-setup`
 to every inserted deinterlacer. The `pipeline playing` log reports its method, its negotiated
 output frame rate, and whether the video decoder is hardware or software. The negotiated rate does
-not prove that frames were deinterlaced. Synthetic tests compare static two-line detail with linear interpolation at SD and HD
-resolutions, check full field rate and steady field order, and verify unchanged progressive frames.
+not prove that frames were deinterlaced. Synthetic tests compare static two-line detail with
+linear interpolation at SD and HD resolutions, check full field rate and steady field order, and
+verify unchanged progressive frames.
 The [mixed-stream evidence](deinterlace-evidence.md) records an unresolved native transition
 reproducer with duplicate content and timestamp anomalies. These tests do not substitute
 for motion-quality and CPU measurements on real broadcasts across platforms. GPU deinterlacing,
