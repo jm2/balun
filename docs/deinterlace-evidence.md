@@ -36,6 +36,22 @@ The passing fixtures are ordinary desktop tests on the native CI matrix. Local
 execution passed all five normal deinterlacing tests, and native CI passed before
 merging; a local Linux run is not evidence for macOS or Windows output.
 
+## Hardware-decoded MPEG-2
+
+On 2026-12-06 a 1080i football broadcast showed combing on all but slow motion on a Linux host
+with an Intel GPU, while the log reported 60000/1001 output. Preferring `avdec_mpeg2video`
+removed it, and Balun now does that on every platform.
+
+GStreamer 1.28's `GstMpeg2Decoder`, the base of the VA-API, Direct3D, and V4L2 MPEG-2 decoders,
+sets the interlaced buffer flag only for the second field of a field pair. All 1,347 pictures in
+a 45-second sample were interlaced frame pictures. Clearing that flag after software decoding
+reproduced the fault: frames stayed 33.4 ms apart under 60000/1001 caps, and combed pixels rose
+from 0.02% to 3.53%.
+
+One bypass remains. On Linux, interlaced H.264 decoded by VA-API into DMABuf memory reaches the
+GTK sink unchanged, because the software deinterlacer cannot map that format and `mode=auto`
+passes it through. `mode=auto-strict` is not a fix: negotiation fails and playback stops.
+
 ## Unresolved transition reproducer
 
 `mixed_stream_switches_between_progressive_and_interlaced_buffers` retains the

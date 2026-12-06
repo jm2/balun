@@ -262,8 +262,9 @@ validation covers all Mach-O members and architectures, including dynamically lo
 pixbuf modules. Only Apple system library/framework paths may resolve outside the app.
 The relocated probe denies reads from the Homebrew prefix, `/opt/homebrew`, and `/usr/local`.
 Use `--run` to launch from the build tree with only Balun's playback plugins enabled.
-macOS prefers libav for MPEG-2 broadcasts because VideoToolbox advertises MPEG-2 even on
-Macs that cannot decode it; H.264 and HEVC retain their usual hardware decoder selection.
+Every platform prefers libav for MPEG-2 broadcasts; see [software
+deinterlacing](docs/playback.md#software-deinterlacing-and-idle-inhibition). H.264 and HEVC
+retain their usual hardware decoder selection.
 
 ### Windows
 

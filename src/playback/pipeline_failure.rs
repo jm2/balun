@@ -332,6 +332,7 @@ pub(super) fn log_playing_diagnostics(pipeline: &gst::Element) {
         target: "balun::playback",
         latency = %latency,
         audio_sinks = %join_or_none(audio_sinks),
+        video_decoder = super::deinterlace::describe_decoder(pipeline),
         deinterlacing = %super::deinterlace::describe(pipeline),
         "pipeline playing"
     );
@@ -859,7 +860,7 @@ mod tests {
             "pipeline playing",
             "pipeline sink statistics at teardown",
             "uridecodebin3",
-            "output-framerate=60000/1001",
+            "negotiated-framerate=60000/1001",
             "unknown",
             "stream",
             "resource",
@@ -883,7 +884,7 @@ mod tests {
             );
         }
         assert!(!output.contains(&SECRET_CODE.to_string()));
-        assert_eq!(output.matches("output-framerate=other").count(), 5);
+        assert_eq!(output.matches("negotiated-framerate=other").count(), 5);
         for line in output.lines().filter(|line| line.contains("code=")) {
             assert!(
                 line.ends_with("code=1"),

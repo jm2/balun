@@ -92,8 +92,35 @@ fn framerate_label(rate: gst::Fraction) -> &'static str {
     }
 }
 
+/// Whether hardware or software decodes the video, without plugin-controlled
+/// names. A hardware decoder may not flag interlaced frames, which leaves them
+/// combed even though the deinterlacer negotiates its full field rate.
+pub(super) fn describe_decoder(pipeline: &gst::Element) -> &'static str {
+    let Some(bin) = pipeline.downcast_ref::<gst::Bin>() else {
+        return "none";
+    };
+    bin.iterate_recurse()
+        .into_iter()
+        .flatten()
+        .filter_map(|element| {
+            let factory = element.factory()?;
+            let klass = factory.metadata(gst::ELEMENT_METADATA_KLASS)?;
+            let has = |word| klass.split('/').any(|part| part == word);
+            (has("Decoder") && has("Video")).then(|| {
+                if has("Hardware") {
+                    "hardware"
+                } else {
+                    "software"
+                }
+            })
+        })
+        .next()
+        .unwrap_or("none")
+}
+
 /// Inspect the actual filter and its negotiated output, without arbitrary
-/// caps text or element names entering diagnostics.
+/// caps text or element names entering diagnostics. The rate is what the caps
+/// promise: frames not flagged as interlaced still pass through one for one.
 pub(super) fn describe(pipeline: &gst::Element) -> String {
     let Some(bin) = pipeline.downcast_ref::<gst::Bin>() else {
         return "none".into();
@@ -118,7 +145,7 @@ pub(super) fn describe(pipeline: &gst::Element) -> String {
                 .and_then(|pad| pad.current_caps())
                 .and_then(|caps| caps.structure(0)?.get::<gst::Fraction>("framerate").ok())
                 .map_or("not negotiated", framerate_label);
-            format!("deinterlace method={method} output-framerate={rate}")
+            format!("deinterlace method={method} negotiated-framerate={rate}")
         })
         .collect::<Vec<_>>();
     if filters.is_empty() {

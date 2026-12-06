@@ -811,6 +811,7 @@ mod tests {
         );
 
         let deinterlacing = crate::playback::deinterlace::describe(playbin.upcast_ref());
+        let decoder = crate::playback::deinterlace::describe_decoder(playbin.upcast_ref());
 
         let mut transport = policy
             .retire()
@@ -824,10 +825,11 @@ mod tests {
             Ok(())
         );
         assert!(
-            deinterlacing.contains("deinterlace method=yadif output-framerate=")
-                && !deinterlacing.contains("output-framerate=not negotiated"),
+            deinterlacing.contains("deinterlace method=yadif negotiated-framerate=")
+                && !deinterlacing.contains("negotiated-framerate=not negotiated"),
             "the actual playsink filter must retain the selected software method: {deinterlacing}"
         );
+        assert_eq!(decoder, "software");
     }
 
     /// A tuner can answer 200 and end the body before any byte. The session
