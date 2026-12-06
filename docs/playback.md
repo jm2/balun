@@ -434,14 +434,20 @@ Balun configures playsink's inserted software `deinterlace` element with `method
 the default linear interpolation. Both fields are retained: 480i/1080i at 30000/1001 frames/s
 produce 60000/1001 progressive frames/s, while progressive caps bypass deinterlacing. Automatic
 mode uses the per-buffer interlace flags in mixed streams; transition cadence is still under
-investigation. The existing format conversion
-and decoder selection remain playbin-owned. See the upstream
+investigation. The existing format conversion remains playbin-owned. See the upstream
 [deinterlace properties](https://gstreamer.freedesktop.org/documentation/deinterlace/index.html).
 
+Those flags come from the decoder, and GStreamer's hardware MPEG-2 decoders (VA-API, Direct3D,
+V4L2) do not set them on frame pictures, so 1080i broadcasts would reach the screen combed. Balun
+therefore ranks libav's MPEG-2 decoder above them on every platform. Other decoder selection
+remains playbin-owned.
+
 The required enum values are checked before opening a stream and applied through `element-setup`
-to every inserted deinterlacer. Playback debug diagnostics report its method and negotiated output
-frame rate. Synthetic tests compare static two-line detail with linear interpolation at SD and HD
-resolutions, check full field rate and steady field order, and verify unchanged progressive frames.
+to every inserted deinterlacer. The `pipeline playing` log reports its method, its negotiated
+output frame rate, and whether the video decoder is hardware or software. The negotiated rate does
+not prove that frames were deinterlaced. Synthetic tests compare static two-line detail with
+linear interpolation at SD and HD resolutions, check full field rate and steady field order, and
+verify unchanged progressive frames.
 The [mixed-stream evidence](deinterlace-evidence.md) records an unresolved native transition
 reproducer with duplicate content and timestamp anomalies. These tests do not substitute
 for motion-quality and CPU measurements on real broadcasts across platforms. GPU deinterlacing,

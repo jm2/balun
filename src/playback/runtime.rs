@@ -193,7 +193,6 @@ impl PlaybackRuntime {
         let main_context = gst::glib::MainContext::default();
         require_main_context_owner(main_context.is_owner())?;
         gst::init().map_err(|_| PlaybackInitializationError::InitializationFailed)?;
-        #[cfg(target_os = "macos")]
         prefer_software_mpeg2_decoder();
         let (major, minor, micro, _) = gst::version();
         let runtime_version = RuntimeVersion::new(major, minor, micro);
@@ -218,18 +217,29 @@ impl PlaybackRuntime {
     }
 }
 
-/// VideoToolbox advertises MPEG-2 even on Macs without an MPEG-2 decoder;
-/// decodebin3 does not retry libav after VTDecompressionSessionCreate fails.
-/// Raise only the MPEG-2 software factory above VideoToolbox's default rank.
-/// H.264/HEVC keep their existing hardware decoder selection.
-#[cfg(target_os = "macos")]
+/// Above every hardware MPEG-2 decoder's default rank; Direct3D 12 registers
+/// the highest, at `PRIMARY + 2`.
+const SOFTWARE_MPEG2_RANK: i32 = 3;
+
+/// Decode MPEG-2 with libav wherever it is installed; H.264 and HEVC keep
+/// their usual hardware decoder selection.
+///
+/// GStreamer's shared hardware MPEG-2 base class (VA-API, Direct3D, V4L2)
+/// never sets the interlaced buffer flag on a frame picture. Under `mixed`
+/// caps the deinterlacer then takes every 1080i broadcast frame for a
+/// progressive one and passes it through combed. On macOS, VideoToolbox
+/// advertises MPEG-2 even on Macs that cannot decode it, and decodebin3 does
+/// not retry libav.
+///
+/// A higher rank from `GST_PLUGIN_FEATURE_RANK` is left alone.
 fn prefer_software_mpeg2_decoder() {
     use gst::prelude::*;
 
+    let preferred = gst::Rank::PRIMARY + SOFTWARE_MPEG2_RANK;
     if let Some(factory) = gst::ElementFactory::find("avdec_mpeg2video")
-        && factory.rank() < gst::Rank::PRIMARY + 2
+        && factory.rank() < preferred
     {
-        factory.set_rank(gst::Rank::PRIMARY + 2);
+        factory.set_rank(preferred);
     }
 }
 
@@ -392,6 +402,39 @@ mod tests {
             .collect::<Vec<_>>();
         factories.sort_by_key(|factory| std::cmp::Reverse(i32::from(factory.rank())));
         factories
+    }
+
+    #[test]
+    fn software_mpeg2_decoder_outranks_every_hardware_decoder() {
+        let _selection = crate::playback::test_support::hold_decoder_selection();
+        gst::init().expect("initialize GStreamer");
+        let Some(software) = gst::ElementFactory::find("avdec_mpeg2video") else {
+            return;
+        };
+        let original = software.rank();
+
+        software.set_rank(gst::Rank::PRIMARY);
+        prefer_software_mpeg2_decoder();
+        let raised = software.rank();
+        let caps = gst::Caps::from_str(INVENTORY_MEDIA[0].1).expect("MPEG-2 caps parse");
+        let rivals = ranked_factories(gst::ElementFactoryType::DECODER, Some(&caps))
+            .into_iter()
+            .filter(|factory| factory.name() != "avdec_mpeg2video")
+            .filter(|factory| factory.rank() >= raised)
+            .map(|factory| factory.name().to_string())
+            .collect::<Vec<_>>();
+        software.set_rank(gst::Rank::PRIMARY + 100);
+        prefer_software_mpeg2_decoder();
+        let overridden = software.rank();
+        software.set_rank(original);
+
+        assert!(raised > gst::Rank::PRIMARY + 2, "above Direct3D 12");
+        assert!(rivals.is_empty(), "outranked by {rivals:?}");
+        assert_eq!(
+            overridden,
+            gst::Rank::PRIMARY + 100,
+            "a higher rank is kept"
+        );
     }
 
     /// The sink `autoaudiosink` selects on this host, if one opens.

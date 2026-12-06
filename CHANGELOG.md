@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Lines across anything moving on 1080i and 480i MPEG-2 channels when the GPU decodes the video.
+
 ## [0.2.4] — 2026-12-01
 
 ### Security
