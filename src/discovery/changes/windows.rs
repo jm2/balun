@@ -131,7 +131,7 @@ mod ip_helper {
                     AF_UNSPEC,
                     Some(interface_changed),
                     context,
-                    false,
+                    0,
                     &raw mut handle,
                 )
             };
@@ -142,20 +142,14 @@ mod ip_helper {
                     AF_UNSPEC,
                     Some(address_changed),
                     context,
-                    false,
+                    0,
                     &raw mut handle,
                 )
             };
             registrations.admit(status, handle)?;
             // SAFETY: as above.
             let status = unsafe {
-                NotifyRouteChange2(
-                    AF_UNSPEC,
-                    Some(route_changed),
-                    context,
-                    false,
-                    &raw mut handle,
-                )
+                NotifyRouteChange2(AF_UNSPEC, Some(route_changed), context, 0, &raw mut handle)
             };
             registrations.admit(status, handle)?;
             Ok(registrations)
