@@ -1227,6 +1227,7 @@ mod native {
     struct Responder {
         address: SocketAddr,
         requests: std_mpsc::Receiver<()>,
+        errors: Arc<Mutex<Vec<io::ErrorKind>>>,
         stop: Arc<AtomicBool>,
         thread: Option<thread::JoinHandle<()>>,
     }
@@ -1234,18 +1235,37 @@ mod native {
     impl Responder {
         fn start(device: Option<u32>) -> Self {
             let socket = StdUdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            // The receive blocks until a request or Drop's wake datagram
+            // arrives. The timeout is only a backstop for a lost wake: on
+            // Windows a receive that times out can drop a datagram arriving at
+            // that moment, so it must not fire while a test is sending (#264).
             socket
-                .set_read_timeout(Some(std::time::Duration::from_millis(20)))
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                 .unwrap();
             let address = socket.local_addr().unwrap();
             let stop = Arc::new(AtomicBool::new(false));
+            let errors = Arc::new(Mutex::new(Vec::new()));
             let (report, requests) = std_mpsc::channel();
             let running = Arc::clone(&stop);
+            let failures = Arc::clone(&errors);
             let thread = thread::spawn(move || {
                 let mut buffer = [0_u8; 64];
-                while !running.load(Ordering::SeqCst) {
-                    let Ok((_, client)) = socket.recv_from(&mut buffer) else {
-                        continue;
+                loop {
+                    let received = socket.recv_from(&mut buffer);
+                    if running.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let client = match received {
+                        Ok((_, client)) => client,
+                        Err(error) => {
+                            if !matches!(
+                                error.kind(),
+                                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                            ) {
+                                failures.lock().unwrap().push(error.kind());
+                            }
+                            continue;
+                        }
                     };
                     let _ = report.send(());
                     if let Some(device) = device {
@@ -1256,6 +1276,7 @@ mod native {
             Self {
                 address,
                 requests,
+                errors,
                 stop,
                 thread: Some(thread),
             }
@@ -1285,23 +1306,33 @@ mod native {
             }
             count
         }
+
+        /// Receive errors other than timeouts, for failure messages.
+        fn errors(&self) -> Vec<io::ErrorKind> {
+            self.errors.lock().unwrap().clone()
+        }
     }
 
     impl Drop for Responder {
         fn drop(&mut self) {
             self.stop.store(true, Ordering::SeqCst);
+            // Wake the blocked receive so the thread sees the stop flag.
+            if let Ok(waker) = StdUdpSocket::bind((Ipv4Addr::LOCALHOST, 0)) {
+                let _ = waker.send_to(&[0], self.address);
+            }
             if let Some(thread) = self.thread.take() {
                 let _ = thread.join();
             }
         }
     }
 
-    /// Production sockets whose readiness runs a hook and whose sends are
-    /// timed.
+    /// Production sockets whose readiness runs a hook, whose accepted sends
+    /// are timed, and whose failed sends are kept.
     struct Hooked {
         readiness: Arc<AtomicUsize>,
         on_ready: Arc<dyn Fn(usize) + Send + Sync>,
         sends: Arc<Mutex<Vec<Instant>>>,
+        send_errors: Arc<Mutex<Vec<io::ErrorKind>>>,
     }
 
     struct HookedSocket {
@@ -1309,6 +1340,7 @@ mod native {
         readiness: Arc<AtomicUsize>,
         on_ready: Arc<dyn Fn(usize) + Send + Sync>,
         sends: Arc<Mutex<Vec<Instant>>>,
+        send_errors: Arc<Mutex<Vec<io::ErrorKind>>>,
     }
 
     impl Hooked {
@@ -1317,6 +1349,7 @@ mod native {
                 readiness: Arc::new(AtomicUsize::new(0)),
                 on_ready: Arc::new(on_ready),
                 sends: Arc::new(Mutex::new(Vec::new())),
+                send_errors: Arc::new(Mutex::new(Vec::new())),
             }
         }
     }
@@ -1330,6 +1363,7 @@ mod native {
                 readiness: Arc::clone(&self.readiness),
                 on_ready: Arc::clone(&self.on_ready),
                 sends: Arc::clone(&self.sends),
+                send_errors: Arc::clone(&self.send_errors),
             }))
         }
     }
@@ -1346,7 +1380,10 @@ mod native {
 
         fn try_send_to(&self, datagram: &[u8], destination: SocketAddr) -> io::Result<usize> {
             let sent = self.inner.try_send_to(datagram, destination);
-            self.sends.lock().unwrap().push(Instant::now());
+            match &sent {
+                Ok(_) => self.sends.lock().unwrap().push(Instant::now()),
+                Err(error) => self.send_errors.lock().unwrap().push(error.kind()),
+            }
             sent
         }
 
@@ -1397,10 +1434,23 @@ mod native {
 
         assert_eq!(report.outcome, SubnetScanOutcome::Complete);
         assert_eq!(report.requests_attempted, 2);
+        // Both requests left the socket: a failed send shows up here, not as
+        // a missing datagram at the responder.
+        let send_errors = hooked.send_errors.lock().unwrap().clone();
+        assert_eq!(
+            report.report.stats.datagrams_sent, 2,
+            "issues {:?}, send errors {send_errors:?}",
+            report.report.issues
+        );
         let sends = hooked.sends.lock().unwrap().clone();
-        assert_eq!(sends.len(), 2);
+        assert_eq!(sends.len(), 2, "send errors {send_errors:?}");
         assert!(sends[1] - sends[0] >= TypedSubnetScope::REPLY_WINDOW);
-        assert_eq!(responder.received(), 2);
+        assert_eq!(
+            responder.received(),
+            2,
+            "responder errors {:?}",
+            responder.errors()
+        );
     }
 
     #[tokio::test]
