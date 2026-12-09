@@ -690,6 +690,8 @@ require_literal "$manifest" '[package.metadata.generate-rpm.requires]'
 require_literal "$manifest" 'gtk4 = ">= 4.16"'
 require_literal "$manifest" 'gstreamer1-plugin-gtk4 = "*"'
 require_literal "$manifest" 'gstreamer1-plugin-libav = "*"'
+require_literal "$manifest" '[package.metadata.generate-rpm.recommends]'
+require_literal "$manifest" 'gstreamer1-plugin-openh264 = "*"'
 require_literal "$pkgbuild" "arch=('x86_64')"
 require_literal "$pkgbuild" "options=('!lto' '!debug')"
 require_literal "$pkgbuild" "checkdepends=('perl')"

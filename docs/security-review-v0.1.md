@@ -525,8 +525,8 @@ It does not finish H3.4's consolidated review or decide H3.5's recovery policy.
 - Flatpak package (main `946a2ee`): `finish-args` are exactly `wayland`,
   `fallback-x11`, `ipc`, `pulseaudio`, `network`, and `dri`, enforced in
   canonical form and count by `validate-permissions.sh`; no filesystem, D-Bus,
-  or `--device=all` grant; decoders come from the `ffmpeg-full` extension
-  outside the app payload; the build is offline and `--locked` from the
+  or `--device=all` grant; decoders come from the runtime's `codecs-extra`
+  extension outside the app payload; the build is offline and `--locked` from the
   checksum-pinned generator's sources; `validate-bundle-compliance.sh` reopens
   the bundle in an isolated OSTree repository, requires one app ref, and runs
   the metadata and tree validators; `validate-bundle-runtime.sh` probes the
