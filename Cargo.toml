@@ -19,7 +19,6 @@ windows-console = []
 
 [dependencies]
 adw = { version = "0.9", package = "libadwaita", features = ["v1_6"], optional = true }
-blake3 = { version = "1.8", features = ["zeroize"] }
 cap-fs-ext = "4.0.3"
 cap-std = "4.0.3"
 crc32fast = "1.5"
@@ -42,6 +41,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 zeroize = "1"
 
 [dev-dependencies]
+blake3 = { version = "1.8", features = ["zeroize"] }
 rust-i18n-support = { version = "4", features = ["codegen"] }
 tokio = { version = "1", features = ["test-util"] }
 
