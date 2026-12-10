@@ -16,18 +16,11 @@ finish-args:
   - --share=network
   # Standard GPU/DRI grant for practical UHD decode/presentation
   - --device=dri
-add-extensions:
-  # The broadcast decoders (MPEG-2, H.264, AC-3, AAC, HEVC) come from the
-  # runtime's gst-libav through this reviewed Freedesktop extension. It stays
-  # outside Balun's app-owned payload and is never copied into the bundle.
-  org.freedesktop.Platform.ffmpeg-full:
-    directory: lib/ffmpeg
-    version: "25.08"
-    add-ld-path: .
-    no-autodownload: false
-    autodelete: false
-cleanup-commands:
-  - mkdir -p /app/lib/ffmpeg
+# The broadcast decoders (MPEG-2, H.264, AC-3, AAC, HEVC) come from the
+# runtime's gst-libav and the org.freedesktop.Platform.codecs-extra extension
+# (25.08-extra) that the GNOME 50 runtime declares and Flatpak installs with it.
+# They stay outside Balun's app-owned payload and are never copied into the
+# bundle.
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
   env:

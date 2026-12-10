@@ -198,6 +198,11 @@ gstreamer1-plugins-bad-free = "*"
 gstreamer1-plugin-gtk4 = "*"
 gstreamer1-plugin-libav = "*"
 
+# Fedora's gst-libav has no H.264 decoder; openh264dec comes from the Cisco
+# openh264 repository that Fedora enables by default.
+[package.metadata.generate-rpm.recommends]
+gstreamer1-plugin-openh264 = "*"
+
 [profile.release]
 lto = "thin"
 opt-level = 3

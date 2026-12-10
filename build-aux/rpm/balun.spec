@@ -39,6 +39,9 @@ Requires:       gstreamer1-plugins-good
 Requires:       gstreamer1-plugins-bad-free
 Requires:       gstreamer1-plugin-gtk4
 Requires:       gstreamer1-plugin-libav
+# Fedora's gst-libav has no H.264 decoder; openh264dec comes from the Cisco
+# openh264 repository that Fedora enables by default.
+Recommends:     gstreamer1-plugin-openh264
 
 %description
 Balun is a lightweight cross-platform HDHomeRun live TV viewer built with

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Fedora RPM recommends `gstreamer1-plugin-openh264`, Fedora's only software H.264 decoder.
+- The Flatpak no longer asks for an FFmpeg extension that Flathub doesn't publish. Its decoders come
+  from the runtime's `codecs-extra` extension, as before.
+
 ## [0.2.5] — 2026-12-06
 
 ### Fixed
