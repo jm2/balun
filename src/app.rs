@@ -64,6 +64,8 @@ where
                 // Closing joins playback/controller teardown and bounds the
                 // settings wait. Startup cancellation also joins the controller.
                 if let Some(window) = existing_window(application) {
+                    #[cfg(target_os = "android")]
+                    ui::window::quit_on_close();
                     window.close();
                 } else if quit_starting.get() {
                     quit_cancel.cancel();

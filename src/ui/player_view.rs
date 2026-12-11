@@ -61,6 +61,8 @@ enum PlaybackPresentation {
 }
 
 impl From<&PlaybackSessionState> for PlaybackPresentation {
+    // The library is this same crate on Android, so its enums are exhaustive.
+    #[cfg_attr(target_os = "android", allow(unreachable_patterns))]
     fn from(state: &PlaybackSessionState) -> Self {
         match state {
             PlaybackSessionState::Stopped => Self::Stopped,
@@ -153,6 +155,8 @@ fn pipeline_failure_copy(
     playback_failure::pipeline(failure, context.channel(), context.device())
 }
 
+// As above.
+#[cfg_attr(target_os = "android", allow(unreachable_patterns))]
 fn handoff_failure_copy(failure: StreamHandoffError, context: &TuneContext) -> PlaybackFailureCopy {
     let category = match failure {
         StreamHandoffError::Protected => PlaybackPipelineFailure::Protected,

@@ -12,7 +12,7 @@ authors = ["Balun Contributors"]
 [features]
 default = []
 playback = ["dep:gstreamer"]
-desktop = ["dep:adw", "dep:gtk", "playback"]
+desktop = ["dep:adw", "dep:gtk", "dep:gst-plugin-gtk4", "playback"]
 # Keep ordinary Windows release artifacts GUI-native while letting the
 # developer -Run path retain a console for tracing output.
 windows-console = []
@@ -65,6 +65,12 @@ rustix = { version = "1.1", features = ["fs", "process"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { version = "0.32", default-features = false, features = ["fs"] }
+
+# Android's entry point (src/android.rs). Other platforms load the installed sink plugin.
+[target.'cfg(target_os = "android")'.dependencies]
+gst-plugin-gtk4 = { version = "0.15.2", features = ["gtk_v4_20"], optional = true }
+jni-sys = "0.4"
+libc = "0.2"
 
 # The PF_ROUTE routing socket behind macOS network-change observation.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -209,6 +215,6 @@ opt-level = 3
 strip = true
 
 [lints.rust]
-# Every crate root forbids unsafe code except the library on Windows, where
-# only the IP Helper notification module may allow it.
+# Every crate root forbids unsafe code except the library on Windows and
+# Android, where only the IP Helper and Android modules may allow it.
 unsafe_code = "deny"

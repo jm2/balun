@@ -43,8 +43,8 @@ decisions or physical-platform evidence without counting those as completed.
   the linked issue or pull request when work is claimed. Track names are target
   milestones, not release dates or permission to weaken an existing contract.
 
-Current status: **46/60 (76.7%)** records complete: historical P0–P4 **30/30**,
-hardening and assurance H0–H4 **13/21**, and roadmap V2 **3/9**. This is a
+Current status: **46/62 (74.2%)** records complete: historical P0–P4 **30/30**,
+hardening and assurance H0–H4 **13/21**, and roadmap V2 **3/11**. This is a
 dependency ledger, not an effort estimate.
 
 ## Current focus
@@ -204,6 +204,15 @@ Independent correctness fixes may continue.
 - [x] **V2.9 — Retire route-derived tunnel discovery ([#181]).** Remove route-table
   candidates, approvals, and routed scans in favour of typed-subnet search (V2.4); keep
   exact/hostname targets and the approved-range CLI.
+
+Maintainer direction on 2026-12-11: Android ships the GTK app through GTK's Android backend
+(V2.10, V2.11), apart from V2.7's GTK-free mobile and TV work.
+
+- [ ] **V2.10 — Ship Android packages ([#64]).** Build the GTK app as signed arm64 and x86_64
+  APKs in CI and releases ([how](../android/README.md)); confirm a release on a phone and a laptop.
+
+- [ ] **V2.11 — Observe network changes on Android ([#64]).** Give Android V2.8's change
+  semantics, so stale addresses expire and subnet search becomes available.
 
 ## Historical v0.1.0 records
 

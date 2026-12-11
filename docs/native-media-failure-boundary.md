@@ -49,7 +49,8 @@ The application supplies GStreamer a constant internal source URI and owns the
 HTTP transport. This protects endpoint handling; it does not make decoder input
 trusted. GStreamer, plugins, codecs, graphics drivers, and sinks run inside the
 application process. Rust's unsafe-code lint in this crate, which forbids it
-everywhere except the Windows IP Helper notification module, does not isolate
+everywhere except the Windows IP Helper notification module and Android's entry
+point (`src/android.rs`), does not isolate
 their memory access, crashes, or unbounded native execution.
 
 Transport connection, header, and idle-read timeouts cover network progress.

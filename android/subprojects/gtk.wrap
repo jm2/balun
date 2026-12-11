@@ -1,0 +1,9 @@
+[wrap-file]
+directory = gtk-4.24.2
+source_url = https://download.gnome.org/sources/gtk/4.24/gtk-4.24.2.tar.xz
+source_filename = gtk-4.24.2.tar.xz
+source_hash = 05561abc25d1b1400136bf79ab68830cb4b053d1922ae97e551b3f19755bf3cb
+diff_files = gtk-android-scrolling.patch
+
+[provide]
+dependency_names = gtk4

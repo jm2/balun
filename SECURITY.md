@@ -44,10 +44,11 @@ value is not.
   security audit checks every dependency lock on each push and again daily, and a dependency bump
   is welcome as an ordinary pull request.
 
-The macOS and Windows packages do ship GStreamer, FFmpeg, GLib, and GTK from Homebrew and MSYS2,
-so a fix in those libraries reaches their users only with a Balun release. The daily
-[Bundled libraries](.github/workflows/bundled-libraries.yml) workflow opens an issue when the
-versions recorded at the last release move.
+The macOS, Windows, and Android packages do ship GStreamer, FFmpeg, GLib, and GTK, from Homebrew,
+MSYS2, and pinned source releases, so a fix in those libraries reaches their users only with a
+Balun release. The daily [Bundled libraries](.github/workflows/bundled-libraries.yml) workflow
+opens an issue when the macOS and Windows versions recorded at the last release move; the Android
+sources are [checked by hand](android/README.md#build) before each release.
 
 ## What to expect
 

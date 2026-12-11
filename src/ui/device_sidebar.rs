@@ -507,6 +507,35 @@ fn secondary_click(
     gesture
 }
 
+/// A touch long press on a bound row, reported like a secondary click.
+#[cfg(target_os = "android")]
+fn long_press(
+    list_item: &gtk::ListItem,
+    handler: &SharedDeviceContextHandler,
+) -> gtk::GestureLongPress {
+    let gesture = gtk::GestureLongPress::builder().touch_only(true).build();
+    let list_item = list_item.downgrade();
+    let handler = Rc::clone(handler);
+    gesture.connect_pressed(move |gesture, x, y| {
+        let Some(list_item) = list_item.upgrade() else {
+            return;
+        };
+        let position = list_item.position();
+        if position == gtk::INVALID_LIST_POSITION || list_item.item().is_none() {
+            return;
+        }
+        let Some(row) = gesture.widget() else {
+            return;
+        };
+        // The finger lifting must not also open the device.
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        if let Some(handler) = handler.borrow().as_ref() {
+            handler(position, &row, x, y);
+        }
+    });
+    gesture
+}
+
 fn single_click_activation(list_item: &gtk::ListItem) -> gtk::GestureClick {
     let gesture = gtk::GestureClick::builder()
         .button(gtk::gdk::BUTTON_PRIMARY)
@@ -580,6 +609,9 @@ fn device_factory(
         row.append(&labels);
         row.add_controller(single_click_activation(list_item));
         row.add_controller(secondary_click(list_item, &device_context));
+        // Touch has no secondary click.
+        #[cfg(target_os = "android")]
+        row.add_controller(long_press(list_item, &device_context));
         bound_rows.borrow_mut().push((
             row.upcast_ref::<gtk::Widget>().downgrade(),
             list_item.downgrade(),

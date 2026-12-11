@@ -1,0 +1,5 @@
+[wrap-file]
+directory = gst-plugins-good-1.28.10
+source_url = https://gstreamer.freedesktop.org/src/gst-plugins-good/gst-plugins-good-1.28.10.tar.xz
+source_filename = gst-plugins-good-1.28.10.tar.xz
+source_hash = 1d5b4eadb355abebc73007431040802697331f50800b301369dcdbe1435ecd80

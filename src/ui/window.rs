@@ -92,6 +92,20 @@ impl ResponsiveLayoutState {
         }
         self
     }
+
+    /// The page before the one shown, or `None` on the first page.
+    #[cfg(any(target_os = "android", test))]
+    fn previous_page(mut self) -> Option<Self> {
+        let shown = self.decision();
+        if shown.inner_collapsed && shown.outer_show_content && shown.inner_show_content {
+            self.inner_show_content = false;
+        } else if shown.outer_collapsed && shown.outer_show_content {
+            self.outer_show_content = false;
+        } else {
+            return None;
+        }
+        Some(self)
+    }
 }
 
 #[derive(Clone)]
@@ -484,6 +498,8 @@ pub(crate) fn build(
         Some(device_sidebar.refresh_button().clone()),
         Some(channel_sidebar.search_entry().clone()),
     );
+    #[cfg(target_os = "android")]
+    let back_layout = layout.clone();
     spawn_snapshot_reducer(
         snapshots,
         Rc::clone(&accepted),
@@ -521,9 +537,85 @@ pub(crate) fn build(
             RememberedTarget::Address(_) => None,
         }));
     submit_unresolved_hostnames(&wiring);
+    #[cfg(target_os = "android")]
+    connect_back(&window, &back_layout);
+    #[cfg(target_os = "android")]
+    add_stop_playback_action(&window, &player_view);
     connect_joined_shutdown(&window, controller, player_view, settings, shutdown_failed);
 
     window
+}
+
+/// Set by the app's Quit, whose close request is not a Back press.
+#[cfg(target_os = "android")]
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Let the next close request quit rather than act as Back.
+#[cfg(target_os = "android")]
+pub(crate) fn quit_on_close() {
+    QUITTING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// GTK turns Android's Back into a request to close the window. Close a menu,
+/// leave fullscreen or go back a page first; libadwaita has already closed any
+/// dialog. Runs before the shutdown handler, so connect it earlier.
+#[cfg(target_os = "android")]
+fn connect_back(window: &adw::ApplicationWindow, layout: &ResponsiveLayout) {
+    let layout = layout.clone();
+    window.connect_close_request(move |window| {
+        // An insensitive window is already shutting down.
+        if !window.is_sensitive() || QUITTING.load(std::sync::atomic::Ordering::Relaxed) {
+            return gtk::glib::Propagation::Proceed;
+        }
+        if let Some(popover) = open_popover(window.upcast_ref()) {
+            popover.popdown();
+        } else if window.is_fullscreen() {
+            window.unfullscreen();
+        } else if let Some(previous) = layout.state.get().previous_page() {
+            layout.state.set(previous);
+            layout.apply();
+        } else {
+            return gtk::glib::Propagation::Proceed;
+        }
+        gtk::glib::Propagation::Stop
+    });
+}
+
+/// The first open popover under `widget`. Popovers are children of the widget
+/// they point at, and Back reaches only the window.
+#[cfg(target_os = "android")]
+fn open_popover(widget: &gtk::Widget) -> Option<gtk::Popover> {
+    let mut child = widget.first_child();
+    while let Some(widget) = child {
+        if widget.is_visible() {
+            if let Some(popover) = widget.downcast_ref::<gtk::Popover>() {
+                return Some(popover.clone());
+            }
+            if let Some(popover) = open_popover(&widget) {
+                return Some(popover);
+            }
+        }
+        child = widget.next_sibling();
+    }
+    None
+}
+
+/// The action that Android's media controls stop playback with.
+#[cfg(target_os = "android")]
+fn add_stop_playback_action(
+    window: &adw::ApplicationWindow,
+    player_view: &Rc<player_view::PlayerView>,
+) {
+    let player_view = Rc::downgrade(player_view);
+    window.add_action_entries([
+        gtk::gio::ActionEntry::builder(crate::android::STOP_PLAYBACK)
+            .activate(move |_: &adw::ApplicationWindow, _, _| {
+                if let Some(player_view) = player_view.upgrade() {
+                    let _ = player_view.stop();
+                }
+            })
+            .build(),
+    ]);
 }
 
 /// Show one toast when this session's preferences cannot be loaded or saved.
@@ -1726,64 +1818,93 @@ fn connect_joined_shutdown(
     let shutdown_started = Rc::new(Cell::new(false));
     let shutdown_complete = Rc::new(Cell::new(false));
 
+    let shut_down = Rc::new({
+        let shutdown_complete = Rc::clone(&shutdown_complete);
+        move |window: &adw::ApplicationWindow| {
+            // Capture geometry while the window is still mapped and interactive.
+            // The durable write queues on the settings writer behind any save
+            // still in flight, so its file flushes never stall the main loop.
+            if let Some(pending_save) = settings.stage_window(window) {
+                settings.save(pending_save);
+            }
+            window.set_sensitive(false);
+            let controller = controller.borrow_mut().take();
+            let retained_player_view = player_view.borrow_mut().take();
+            if let Some(controller) = &controller {
+                controller.begin_shutdown();
+            }
+            if retained_player_view
+                .as_ref()
+                .is_some_and(|player_view| player_view.shut_down().is_err())
+            {
+                shutdown_failed.set(true);
+                eprintln!("Balun playback shutdown failed");
+            }
+
+            let shutdown_complete = Rc::clone(&shutdown_complete);
+            let shutdown_failed = Rc::clone(&shutdown_failed);
+            let settings = Rc::clone(&settings);
+            #[cfg(target_os = "android")]
+            let application = window.application();
+            let window = window.downgrade();
+            gtk::glib::MainContext::default().spawn_local(async move {
+                // Retain GTK and playback ownership on this local future while
+                // only the controller join moves to the blocking worker. The
+                // window waits at most two seconds for settings, then closes
+                // after the controller join. Latest preferences may be unsaved.
+                let _retained_player_view = retained_player_view;
+                let worker = gtk::gio::spawn_blocking(move || {
+                    controller.map_or(Ok(()), ControllerRuntime::join)
+                });
+                settings.close().await;
+                match worker.await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        shutdown_failed.set(true);
+                        eprintln!("Balun controller shutdown failed: {error}");
+                    }
+                    Err(_) => {
+                        shutdown_failed.set(true);
+                        eprintln!("Balun controller shutdown worker panicked");
+                    }
+                }
+                shutdown_complete.set(true);
+                if let Some(window) = window.upgrade() {
+                    window.close();
+                }
+                // GTK keeps an Android app running without windows.
+                #[cfg(target_os = "android")]
+                if let Some(application) = application {
+                    application.quit();
+                }
+            });
+        }
+    });
+
+    // Android finishes the activity itself when the user swipes Balun away or
+    // closes its window. GTK then force-closes it without a close request.
+    #[cfg(target_os = "android")]
+    {
+        let shut_down = Rc::clone(&shut_down);
+        let shutdown_started = Rc::clone(&shutdown_started);
+        let weak_window = window.downgrade();
+        window.connect_local("force-close", false, move |_| {
+            if let Some(window) = weak_window.upgrade()
+                && !shutdown_started.replace(true)
+            {
+                shut_down(&window);
+            }
+            None
+        });
+    }
+
     window.connect_close_request(move |window| {
         if shutdown_complete.get() {
             return gtk::glib::Propagation::Proceed;
         }
-        if shutdown_started.replace(true) {
-            return gtk::glib::Propagation::Stop;
+        if !shutdown_started.replace(true) {
+            shut_down(window);
         }
-
-        // Capture geometry while the window is still mapped and interactive.
-        // The durable write queues on the settings writer behind any save
-        // still in flight, so its file flushes never stall the main loop.
-        if let Some(pending_save) = settings.stage_window(window) {
-            settings.save(pending_save);
-        }
-        window.set_sensitive(false);
-        let controller = controller.borrow_mut().take();
-        let retained_player_view = player_view.borrow_mut().take();
-        if let Some(controller) = &controller {
-            controller.begin_shutdown();
-        }
-        if retained_player_view
-            .as_ref()
-            .is_some_and(|player_view| player_view.shut_down().is_err())
-        {
-            shutdown_failed.set(true);
-            eprintln!("Balun playback shutdown failed");
-        }
-
-        let shutdown_complete = Rc::clone(&shutdown_complete);
-        let shutdown_failed = Rc::clone(&shutdown_failed);
-        let settings = Rc::clone(&settings);
-        let window = window.downgrade();
-        gtk::glib::MainContext::default().spawn_local(async move {
-            // Retain GTK and playback ownership on this local future while
-            // only the controller join moves to the blocking worker. The
-            // window waits at most two seconds for settings, then closes
-            // after the controller join. Latest preferences may be unsaved.
-            let _retained_player_view = retained_player_view;
-            let worker = gtk::gio::spawn_blocking(move || {
-                controller.map_or(Ok(()), ControllerRuntime::join)
-            });
-            settings.close().await;
-            match worker.await {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => {
-                    shutdown_failed.set(true);
-                    eprintln!("Balun controller shutdown failed: {error}");
-                }
-                Err(_) => {
-                    shutdown_failed.set(true);
-                    eprintln!("Balun controller shutdown worker panicked");
-                }
-            }
-            shutdown_complete.set(true);
-            if let Some(window) = window.upgrade() {
-                window.close();
-            }
-        });
         gtk::glib::Propagation::Stop
     });
 }
@@ -2375,6 +2496,38 @@ mod tests {
         assert!(state.decision().devices_presented());
         state.fullscreen = true;
         assert!(!state.decision().devices_presented());
+    }
+
+    #[test]
+    fn android_back_steps_through_the_collapsed_pages() {
+        let player = ResponsiveLayoutState {
+            medium_width: false,
+            compact_width: true,
+            fullscreen: false,
+            outer_show_content: true,
+            inner_show_content: true,
+            outer_content_can_pop: true,
+            inner_content_can_pop: true,
+        };
+        let pages = |state: ResponsiveLayoutState| {
+            std::iter::successors(Some(state), |state| state.previous_page())
+                .map(|state| (state.outer_show_content, state.inner_show_content))
+                .collect::<Vec<_>>()
+        };
+        // Player, channels, devices; then Back closes the window.
+        assert_eq!(pages(player), [(true, true), (true, false), (false, false)]);
+        // Channels and player share a page, and wide windows show everything.
+        let medium = ResponsiveLayoutState {
+            medium_width: true,
+            compact_width: false,
+            ..player
+        };
+        assert_eq!(pages(medium), [(true, true), (false, true)]);
+        let wide = ResponsiveLayoutState {
+            medium_width: false,
+            ..medium
+        };
+        assert_eq!(pages(wide), [(true, true)]);
     }
 
     #[test]

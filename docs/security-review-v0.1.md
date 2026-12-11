@@ -244,6 +244,7 @@ code shares application memory and is not confined by Rust's unsafe-code lint.
 Since V2.8 (2026-09-24) the crate forbids unsafe code on Linux and macOS and in
 every other crate root; on Windows only the IP Helper network-change module
 allows it, for three registrations and their callbacks, each with a SAFETY note.
+On Android only `src/android.rs` allows it: the entry point and its Java calls (V2.10).
 Network progress and first body bytes do not establish useful-media progress.
 No independent useful-media deadline is currently enforced.
 
@@ -666,6 +667,21 @@ Still open:
 - The approval store has no unsupported-version quarantine reason.
 - The hostname resolver, network-change reconciliation, and Windows ARM64
   profile were reviewed for bounds and fail-closed defaults only.
+
+## Android packages (2026-12-11, V2.10)
+
+- **Unsafe code:** only `src/android.rs`, compiled for Android alone: the entry point, environment
+  setup before any other thread starts, and JNI calls, each with a SAFETY note.
+- **Permissions:** network, a media foreground service, a wake lock, and task reordering for
+  GTK. `android/build.sh` reopens each APK and requires exactly that list, exactly the staged
+  files, and no import beyond the built libraries and Android's own.
+- **Background playback:** the service runs only while a channel plays and holds a partial wake
+  lock, a Wi-Fi lock, and audio focus. Its notification names no channel or device. It stops
+  playback on its pause or stop control, permanent loss of audio focus, unplugged headphones, or
+  when Android refuses to run it.
+- **Data:** settings sit in the app's private directory; Android backup is off.
+- **Not covered:** Android 12 to 15, a packaged runtime probe, and third-party notices (H1.3).
+  The daily bundled-library check doesn't cover the Android sources; they are checked by hand.
 
 ## Follow-ups
 

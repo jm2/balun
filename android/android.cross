@@ -1,0 +1,21 @@
+# build.sh supplies `toolchain`, `arch`, `abi` and `min_sdk` in a second cross file.
+[binaries]
+c = toolchain / 'bin' / arch + '-linux-android' + min_sdk + '-clang'
+cpp = toolchain / 'bin' / arch + '-linux-android' + min_sdk + '-clang++'
+ar = toolchain / 'bin/llvm-ar'
+ranlib = toolchain / 'bin/llvm-ranlib'
+strip = toolchain / 'bin/llvm-strip'
+
+[built-in options]
+# GTK unpacks the APK's assets and points GLib at them, so paths are relative to /.
+prefix = '/'
+libdir = 'lib' / abi
+
+[properties]
+sys_root = toolchain / 'sysroot'
+
+[host_machine]
+system = 'android'
+cpu_family = arch
+cpu = arch
+endian = 'little'

@@ -1,0 +1,5 @@
+[wrap-file]
+directory = gst-plugins-base-1.28.10
+source_url = https://gstreamer.freedesktop.org/src/gst-plugins-base/gst-plugins-base-1.28.10.tar.xz
+source_filename = gst-plugins-base-1.28.10.tar.xz
+source_hash = b8794b37bf24ab961444a32e4584d80718ef46f6172b5894a1cff472703520ab

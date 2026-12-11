@@ -1,0 +1,13 @@
+[wrap-git]
+# 3.8.3, with WrapDB's build files for 3.8.0-1, whose directory name they need.
+directory = libffi-3.8.0
+url = https://github.com/libffi/libffi.git
+revision = 0051b11c99779f8aa9ea912919c8421dea3e7a24
+depth = 1
+patch_filename = libffi_3.8.0-1_patch.zip
+patch_url = https://wrapdb.mesonbuild.com/v2/libffi_3.8.0-1/get_patch
+patch_fallback_url = https://github.com/mesonbuild/wrapdb/releases/download/libffi_3.8.0-1/libffi_3.8.0-1_patch.zip
+patch_hash = 9674679806598d276ee49ecdf27f1b3eb62fbf4776723ef67f0e14f9200a6f6d
+
+[provide]
+dependency_names = libffi

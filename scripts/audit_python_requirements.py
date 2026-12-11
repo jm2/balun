@@ -17,6 +17,7 @@ REQUIREMENTS = (
     Path("scripts/coverage/requirements.txt"),
     Path("build-aux/toolchain/yaml-lint-requirements.txt"),
     Path("build-aux/flatpak/generator-lock-requirements.txt"),
+    Path("android/requirements.txt"),
 )
 PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([A-Za-z0-9][A-Za-z0-9.+!_-]*)(?=[\s;\\]|$)")
 OSV_BATCH = "https://api.osv.dev/v1/querybatch"

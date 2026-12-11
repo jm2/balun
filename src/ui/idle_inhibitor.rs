@@ -40,13 +40,13 @@ impl PlaybackInhibitor {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 struct NativeGuard {
     application: gtk::Application,
     cookie: u32,
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 impl NativeGuard {
     fn acquire(window: &gtk::glib::WeakRef<gtk::Window>) -> Option<Self> {
         let window = window.upgrade()?;
@@ -67,7 +67,7 @@ impl NativeGuard {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 impl Drop for NativeGuard {
     fn drop(&mut self) {
         self.application.uninhibit(self.cookie);
@@ -105,6 +105,28 @@ impl Drop for NativeGuard {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
+    }
+}
+
+// GTK's Android backend ignores inhibitors; Android also wants to know that
+// the app is playing, or it cuts the network once another app is in front.
+#[cfg(target_os = "android")]
+struct NativeGuard(gtk::Window);
+
+#[cfg(target_os = "android")]
+impl NativeGuard {
+    fn acquire(window: &gtk::glib::WeakRef<gtk::Window>) -> Option<Self> {
+        let window = window.upgrade()?;
+        let labels = balun::localization::controls::PlayerLabels::current();
+        crate::android::set_playing(&window, Some(&labels));
+        Some(Self(window))
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Drop for NativeGuard {
+    fn drop(&mut self) {
+        crate::android::set_playing(&self.0, None);
     }
 }
 

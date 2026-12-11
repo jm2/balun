@@ -1,0 +1,8 @@
+[wrap-file]
+directory = libepoxy-2df68f811fc1a5f0a6d372ecdb887333ad3f540f
+source_url = https://github.com/anholt/libepoxy/archive/2df68f811fc1a5f0a6d372ecdb887333ad3f540f.tar.gz
+source_filename = libepoxy-2df68f8.tar.gz
+source_hash = ae36054310d35e658a378cbb41957848a4d045e9fde02193101c2b840a6e6a44
+
+[provide]
+dependency_names = epoxy

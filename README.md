@@ -51,6 +51,7 @@ address so you know which tuner failed.
 | Protected (DRM) channels | ❌ Out of scope |
 | Packages (Flatpak, deb, rpm, Arch, DMG, Windows ZIP/installer) | ✅ Releases page downloads, Fedora COPR, AUR, and winget |
 | Cross-platform: Linux, macOS, Windows | ✅ Linux, macOS, and Windows verified with real tuners; live playback and audio confirmed |
+| Android 12 or later, phone and desktop mode (arm64, x86_64) | 🚧 Preview APKs; playback continues in the background; [known gaps](android/README.md#known-gaps) |
 | Private local settings | ✅ Pinned profile, schema-preserving transactions, and two-second load/close waits; a stalled save may leave the newest preferences unsaved; a notice appears when settings cannot be saved |
 | Light & dark mode | ✅ Automatic (libadwaita) |
 | i18n/l10n framework (13 catalogs, auto locale detection) | 🚧 Most window, player, and dialog copy; [remaining scope](docs/localization.md) |
@@ -185,6 +186,12 @@ Applications.
 `balun-windows-x86_64-setup.exe` or `balun-windows-aarch64-setup.exe` installs Balun. The matching
 `.zip` is a portable tree: unpack it to `balun-windows\` and run `bin\balun.exe`.
 
+### Android
+
+Android 12 or later: `balun-android-aarch64.apk` for phones, tablets, and ARM laptops, or
+`balun-android-x86_64.apk` for x86 devices. Open it on the device and allow the install, or run
+`adb install`. Balun is not on Google Play.
+
 ---
 
 ## Building from Source
@@ -265,6 +272,11 @@ Use `--run` to launch from the build tree with only Balun's playback plugins ena
 Every platform prefers libav for MPEG-2 broadcasts; see [software
 deinterlacing](docs/playback.md#software-deinterlacing-and-idle-inhibition). H.264 and HEVC
 retain their usual hardware decoder selection.
+
+### Android
+
+`android/build.sh arm64-v8a` (or `x86_64`) builds an APK on x86_64 Linux; see
+[`android/README.md`](android/README.md).
 
 ### Windows
 
@@ -581,8 +593,9 @@ future enforcement boundary.
 ```text
 src/
 ├── main.rs                 # Desktop application entry point
-├── lib.rs                  # GTK-free core library
+├── lib.rs                  # Core library: GTK-free, except on Android where it is the app
 ├── app.rs                  # GTK application lifecycle (io.github.jm2.Balun)
+├── android.rs              # Android entry point and calls into Java
 ├── bin/
 │   └── balun-discover.rs   # GTK-free discovery and inspection diagnostic
 ├── domain/
@@ -644,6 +657,7 @@ scripts/
 ├── render-icons.py         # Renders every icon raster from the SVG source
 └── sync_rust_toolchain.py  # Rust floor synchronization
 
+android/                    # Android package: native library sources, Java, build script
 build-aux/
 ├── arch/                   # x86_64 Arch package recipe
 ├── flatpak/                # Flatpak manifest, pinned Cargo-source generator, permission/bundle validators

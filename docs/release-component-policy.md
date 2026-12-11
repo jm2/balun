@@ -143,6 +143,13 @@ dependency boundaries: Balun must validate its own package metadata and
 app-owned payload and document those runtime dependencies, but must not claim
 to have allowlisted or inspected the contents of a shared repository/runtime.
 
+The Android APK meets them in `android/build.sh`. It stages Balun, a reviewed
+GStreamer plugin list, and the libraries those link, failing on any import that
+is neither built nor an NDK system library. It then reopens the signed APK,
+requires exactly the staged files and the reviewed permissions, and runs the
+Linux tree validator over the contents, ELF references included. Release
+signing afterwards only replaces the signature.
+
 Each platform helper must load the same repository policy and fail when the
 policy or a required inspector is unavailable. Signing, notarization, and
 container tools do not replace these checks.
