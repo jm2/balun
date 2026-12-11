@@ -5,10 +5,10 @@ hands-on experiments, not a plan or a recommendation. Nothing here changes Balun
 Windows builds. All of the code lives under [`android/explore/`](../android/explore/), and the
 evidence files are in [`android-gtk-exploration/`](android-gtk-exploration/).
 
-The target was a Mica Googlebook. It was not paired during this session, so **every on-device
-number below comes from an x86_64 Android 16 emulator**. aarch64 APKs are built and waiting (see
-[What else might be worth trying](#what-else-might-be-worth-trying)). Questions that need real
-hardware are marked as unmeasured rather than estimated.
+The target was a Mica Googlebook. It was only paired on December 11, after most of this was
+written, so **numbers below come from an x86_64 Android 16 emulator** unless they are in the
+[OnePlus 15](#oneplus-15) or [Mica Googlebook](#mica-googlebook) sections. Questions that need
+real hardware are marked as unmeasured rather than estimated.
 
 ## In short
 
@@ -33,6 +33,8 @@ hardware are marked as unmeasured rather than estimated.
 - It also ran on a **OnePlus 15**: live 1080i plays. Freezing first launches and a
   channel list that didn't load were traced, fixed, and rechecked there
   ([details](#oneplus-15)).
+- On the **Mica Googlebook**, the desktop layout fits as it is and live 1080i plays without dropped
+  frames ([details](#mica-googlebook)).
 
 ## Versions
 
@@ -122,7 +124,7 @@ written with `adb shell run-as <package>`. For example
    - GTK's EGL setup requires `EGL_KHR_create_context` and `EGL_KHR_surfaceless_context`
      (`gdkdisplay.c`). The emulator's EGL lacks the second, so **GTK renders with Cairo on the
      CPU** here.
-   - Whether the Mica's EGL has it is unknown.
+   - The OnePlus 15 and the Mica both give GTK a working EGL.
 5. **GStreamer.** The 1.28.10 monorepo was cross-built against Pixiewood's GLib. The dead ends, in
    order:
    - meson fell back to building its own GLib until given a pkg-config cross file;
@@ -264,7 +266,7 @@ mode, so it passes every frame through and the picture is combed. The same patte
 `avdec_mpeg2video` + yadif is clean ([side by side](android-gtk-exploration/interlace-mediacodec-vs-avdec.png)).
 
 This is the emulator's decoder. The OnePlus 15's appears to deinterlace internally (see below).
-What 1080i costs on the Mica is unmeasured. `play-rs` takes `PLAY_DEINTERLACE=0` so the same
+What H.264 1080i costs on the Mica is unmeasured. `play-rs` takes `PLAY_DEINTERLACE=0` so the same
 comparison can be repeated there.
 
 ### Time to first frame and channel switching, against desktop
@@ -496,6 +498,32 @@ is in the build now. With it, the phone's available memory stayed at 10.9–11.1
 Not measured: battery, heat, long sessions, screen-off, and 1080i CPU without deinterlacing. An early
 batch of CPU figures was discarded because the screen had probably turned off during it.
 
+### Mica Googlebook
+
+XPS Googlebook (Snapdragon X Elite), Android 17 (API 37.1), arm64, 2560x1600 at 120 Hz. This was
+about 15 minutes of use on December 11 with the same APK as the phone.
+
+| What | Result |
+| --- | --- |
+| Window | Opens as a resizable window with Android's title bar. The three-pane layout, icons and system font look right |
+| Rendering | EGL through ANGLE on the Adreno X1-85 |
+| Local discovery | Both tuners in the first scan, in 0.4 s |
+| Search, F11 and the system volume keys | Work. Text and F11 were sent through adb |
+| Live MPEG-2 1080i with yadif | Playing 0.9–1.5 s after the tap, 130–142% CPU, no frames dropped against 24965 rendered in 7 minutes |
+| Audio (AC-3 stereo, 48 kHz) | Delivered in full: 60.8 s for 60.8 s of playback, and 180.1 s for 180.2 s. No underruns in a 60 s sample. It sounded clean by ear |
+| Memory, maximised and fullscreen | PSS steady at 216–219 MB over 110 s |
+| MPEG-2 and AC-3 | No MediaCodec decoder for either, as on the phone |
+| Resizing between 400 dp and 1053 dp wide | Switches between the compact and three-pane layouts without interrupting playback |
+| Minimise (30 s) and Home (2 minutes) during playback | The stream keeps running and the picture returns at once. On the phone it stopped within 8 s |
+| Back during playback | Tuner released within 2 s. Reopening worked the first time (one try): the old process exits cleanly and Android starts a new one |
+| Close button during playback | Tuner released and app ended within 3 s |
+
+- **Fullscreen keeps Android's title bar and the system bars.** Balun hides its side panes, but the
+  window stays the size of a maximised one.
+
+Not tried: a real mouse, sleep, long spells in the background, H.264 and HEVC, Wi-Fi against
+Ethernet, and 1080i without deinterlacing.
+
 ### Google TV
 
 Not tried.
@@ -555,14 +583,14 @@ registration. Set against what happened here:
 On the emulator, Balun's core loop works: find a tuner by address, browse the lineup, tune, switch
 and release, with startup timing close to desktop. Everyday use would still hit several problems:
 
-- the stream dies a few seconds after leaving the app, with a misleading error;
-- relaunching after Back crashes;
+- the stream dies a few seconds after leaving the app, with a misleading error (not on the Mica);
+- relaunching after Back crashes (not on the Mica);
 - interlaced H.264 through MediaCodec is combed.
 
 Beyond those:
 
-- Only one real device, the OnePlus 15, has been tried, and briefly. The Mica and real mouse input
-  are still open.
+- Only two real devices, the OnePlus 15 and the Mica, have been tried, and briefly. Real mouse
+  input is still open.
 - The build depends on a patched GTK `main`, Pixiewood `main` with a hand-written prepare step, a
   manifest patch, and a self-built GStreamer.
 - The APKs are about 89 MB debug builds. Stripped release builds would be about a quarter of
@@ -570,14 +598,10 @@ Beyond those:
 
 ## What else might be worth trying
 
-- **Run on the Mica.** `apks/balun-android-aarch64-debug.apk` and `apks/play-rs-aarch64-debug.apk`
-  are built. Things to check there:
-  - its EGL extensions;
-  - decoder ranks for MPEG-2 and AC-3;
+- **More on the Mica.** Things still to check there:
   - 1080i CPU with and without `PLAY_DEINTERLACE=0`;
   - broadcast discovery on Wi-Fi against Ethernet;
-  - real keyboard and mouse input;
-  - the Home and Back behaviour on ChromeOS-style windowing.
+  - real keyboard and mouse input.
 - **Codec experiments.**
   - Force `avdec_h264` for interlaced H.264 with `GST_PLUGIN_FEATURE_RANK`, or try a MediaCodec
     that deinterlaces itself.
