@@ -595,7 +595,7 @@ fn feed(
             match stream.read(&mut buf) {
                 Ok(0) => return Err("closed before headers".into()),
                 Ok(n) => head.extend_from_slice(&buf[..n]),
-                Err(e) if is_timeout(&e) => continue,
+                Err(e) if is_retryable(&e) => continue,
                 Err(e) => return Err(format!("read: {e}")),
             }
             if let Some(end) = head.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -632,7 +632,7 @@ fn feed(
                     return Ok(());
                 }
                 Ok(n) => pending = buf[..n].to_vec(),
-                Err(e) if is_timeout(&e) => continue,
+                Err(e) if is_retryable(&e) => continue,
                 Err(e) => return Err(format!("read: {e}")),
             }
         }
@@ -642,8 +642,10 @@ fn feed(
     }
 }
 
-fn is_timeout(err: &std::io::Error) -> bool {
-    matches!(err.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
+fn is_retryable(err: &std::io::Error) -> bool {
+    // Interrupted: Android delivers signals to this thread (seen on LineageOS 24).
+    use std::io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
+    matches!(err.kind(), WouldBlock | TimedOut | Interrupted)
 }
 
 /// Print the decoders, deinterlacer and sinks playbin chose, and the caps

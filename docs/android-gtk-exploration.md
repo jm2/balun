@@ -24,10 +24,15 @@ hardware are marked as unmeasured rather than estimated.
   work. Video reaches GTK as system-memory textures, so frames are copied, not passed zero-copy.
 - Problems found:
   - Home stops the stream after 6–10 s.
-  - Pressing Back and then relaunching crashes the app.
+  - Pressing Back and then relaunching ends the app: an abort on the emulator, a plain exit on
+    the OnePlus 15.
   - The icon theme is missing.
-  - MediaCodec labels 1080i H.264 as progressive, so Balun's auto deinterlacing never engages.
+  - MediaCodec labels 1080i H.264 as progressive, so Balun's auto deinterlacing never engages. The
+    picture is combed on the emulator but not on the OnePlus 15.
   - GTK `main` (4.25.2) aborts on one of its own built-in icons unless patched.
+
+- It also ran on a **OnePlus 15**: live 1080i plays, but first launches stall and the channel list
+  sometimes doesn't load ([details](#oneplus-15)).
 
 ## Versions
 
@@ -258,7 +263,7 @@ file read `interlace-mode=progressive, framerate=30000/1001`. Balun's deinterlac
 mode, so it passes every frame through and the picture is combed. The same pattern through
 `avdec_mpeg2video` + yadif is clean ([side by side](android-gtk-exploration/interlace-mediacodec-vs-avdec.png)).
 
-This is the emulator's decoder; real vendor decoders may differ or may deinterlace internally.
+This is the emulator's decoder. The OnePlus 15's appears to deinterlace internally (see below).
 What 1080i costs on the Mica is unmeasured. `play-rs` takes `PLAY_DEINTERLACE=0` so the same
 comparison can be repeated there.
 
@@ -334,7 +339,7 @@ Logs: [Android](android-gtk-exploration/android-switch.log),
 Same emulator, with its display overridden to a phone shape (`wm size 1080x2400`,
 `wm density 420`): about 411 dp wide, close to a large phone such as the OnePlus 15.
 
-- **Balun's narrow layout doesn't fully collapse today.** Balun has two breakpoints: below
+- **Balun's narrow layout didn't fully collapse at `4f5c665`.** Balun has two breakpoints: below
   1000 sp the device sidebar should collapse, and below 700 sp the channel sidebar should too.
   libadwaita applies only the last matching breakpoint (`adw-breakpoint-bin.c`: "If multiple
   breakpoints can be used for the current size, the last one is always picked"). Below 700 sp
@@ -343,7 +348,7 @@ Same emulator, with its display overridden to a phone shape (`wm size 1080x2400`
   ([screenshot](android-gtk-exploration/balun-phone-width-uncollapsed.png)). Desktop windows
   under 700 px behave the same way.
 - **With compact also collapsing the device sidebar** (a one-line change to
-  `ResponsiveLayoutState::decision`, tried only in a throwaway build), the existing layout works
+  `ResponsiveLayoutState::decision`, commit `7894918` on this branch), the existing layout works
   as a phone UI:
   - Devices, Channels and Live TV each fill the screen, with back arrows
     ([devices page](android-gtk-exploration/balun-phone-width-one-pane-fix.png));
@@ -438,9 +443,43 @@ None of these has been filed.
 - **gst-plugin-gtk4:** no GL path on Android, so there's no way to keep MediaCodec frames on the
   GPU.
 
-### Google TV and the OnePlus
+### OnePlus 15
 
-Not tried. Neither a Google TV image nor the OnePlus 15 was used in this session.
+A real phone: CPH2749 (SM8850), LineageOS 24 (Android 17, API 37), arm64 only, about 364 dp wide
+upright. Balun ran with the compact-layout fix (`7894918`). CPU is percent of one core.
+
+| What | Result |
+| --- | --- |
+| Rendering | `GskGLRenderer`; the emulator fell back to Cairo |
+| Local discovery over Wi-Fi | Works. The first scan found one of two tuners; later scans usually found both |
+| Live MPEG-2 720p | Playing 1.0 s after the tap, about 50% CPU |
+| Live MPEG-2 1080i with yadif | Playing 1.5 s after the tap, about 136% CPU, 8 frames dropped against 1737 rendered |
+| HEVC 1080p30 file, Qualcomm decoder | First frame in 0.2 s, about 50% CPU |
+| MPEG-2 and AC-3 | No MediaCodec decoder for either, so FFmpeg decodes both |
+| AAC through MediaCodec | Never reaches PLAYING, as on the emulator. The decoder logged no drain or end of stream |
+| H.264 1080i, Qualcomm decoder | Also labelled progressive, but **not combed** ([crop](android-gtk-exploration/op15-h264-1080i.png)), so the decoder seems to deinterlace, to 29.97 fps |
+| Home during playback | Tuner released within 8 s. Returning shows "Device or stream unavailable" |
+| Back during playback | Tuner released within 2 s. Reopening makes `main()` return and the app exit without an abort; the next launch works |
+
+Problems seen only, or more clearly, on the phone:
+
+- **First launch stalls, and a tap during it loops the ANR dialog.** With cold caches the GTK thread
+  was busy for 4.3 s, once 10.6 s. A tap in that time was never acknowledged, so "Balun isn't
+  responding" came back 5 s after every Wait, even with live TV playing normally.
+- **The channel list sometimes never loads.** In landscape with cold caches, at least 5 of 8
+  launches stayed on "Select a device" after a device was tapped. A trace showed the controller
+  fetching the lineup, while the window never showed the result; other controls still worked.
+  It did not happen in 5 warm landscape launches or in 14 cold portrait launches, though those 14
+  used a build with extra logging. Cause unknown, and desktop was not checked.
+- **The player's error page is wider than the screen** in portrait, so its text and the volume
+  control are cut off at the right.
+
+Not measured: battery, heat, long sessions, screen-off, and 1080i CPU without deinterlacing. An
+early batch of CPU figures was discarded because the screen had probably turned off during it.
+
+### Google TV
+
+Not tried.
 
 ## Gaps between what Balun needs and what the backend provides
 
@@ -504,8 +543,8 @@ and release, with startup timing close to desktop. Everyday use would still hit 
 
 Beyond those:
 
-- Nothing has run on real hardware, so GL rendering, decoder availability, 1080i CPU cost, Wi-Fi
-  discovery and real mouse input are all open.
+- Only one real device, the OnePlus 15, has been tried, and briefly. The Mica and real mouse input
+  are still open.
 - The build depends on a patched GTK `main`, Pixiewood `main` with a hand-written prepare step, a
   manifest patch, and a self-built GStreamer.
 - The APKs are about 89 MB debug builds. Stripped release builds would be about a quarter of
@@ -533,8 +572,7 @@ Beyond those:
   - Try a ConnectivityManager network callback through JNI.
 - **Packaging.** Bundle a symbolic icon subset (for example adwaita-icon-theme's symbolic icons
   as a GResource) and see whether the icon gap closes.
-- **Other targets.** A Google TV image (D-pad only, 10-foot distance) and the OnePlus 15
-  (LineageOS 24) as a second, phone-sized device.
+- **Other targets.** A Google TV image (D-pad only, 10-foot distance).
 
 ## Decisions that look like the maintainer's (noted, not acted on)
 
@@ -563,7 +601,8 @@ screenshot shows broadcast content or station names.
 | `interlace-mediacodec-vs-avdec.png` | 1080i H.264 through MediaCodec (combed) beside MPEG-2 through avdec + yadif |
 | `play-rs-fullscreen-notice.png` | Android's first-use fullscreen notice over a GTK fullscreen window |
 | `balun-first-run.png`, `balun-find-by-address.png`, `balun-device-found-redacted.png` | Balun's UI on Android, with the missing icons |
-| `balun-phone-width-uncollapsed.png`, `balun-phone-width-one-pane-fix.png` | Phone width today, and with the breakpoint change |
+| `balun-phone-width-uncollapsed.png`, `balun-phone-width-one-pane-fix.png` | Phone width at `4f5c665`, and with the breakpoint change |
+| `op15-h264-1080i.png` | 1080i H.264 test pattern on the OnePlus 15, not combed |
 | `android-first-tunes.log` | Two tunes to dead channels, then a successful one |
 | `android-switch.log`, `desktop-switch.log` | The three-channel switch on each platform |
 | `android-home-then-return.log` | Home while playing: the stream dies with an "unreachable" error |
