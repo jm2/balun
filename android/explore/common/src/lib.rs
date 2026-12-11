@@ -30,6 +30,8 @@ pub struct Prepared {
 ///   set without rebuilding. Not under `files/`: GTK's runtime empties that
 ///   whenever the APK's assets change and re-extracts its own.
 /// * stdout and stderr are copied into logcat under `tag`.
+/// * The font cache is built here, before any window exists; see
+///   [`warm_font_cache`].
 pub fn prepare(tag: &'static str) -> Prepared {
     // The runtime's first system data dir is <app>/files/share.
     let app_dir = glib::system_data_dirs()
@@ -57,7 +59,41 @@ pub fn prepare(tag: &'static str) -> Prepared {
         }
     }
     redirect_stdio_to_logcat(tag);
+    warm_font_cache();
     Prepared { app_dir, env_file_vars }
+}
+
+/// Load fontconfig now, so a first launch scans the system fonts (seconds)
+/// while Android still shows its splash screen.
+///
+/// Otherwise the scan starts with GTK's first text layout, when the window
+/// already exists. GTK's surface callbacks make Android's UI thread wait for
+/// the GTK thread, so a scan over 5 s raises "isn't responding". If the scan
+/// then ends while Android is still writing that report, the dialog keeps
+/// coming back every 5 s although the app is fine.
+fn warm_font_cache() {
+    let started = std::time::Instant::now();
+    // Stretch the scan, to check that a slow one raises no ANR.
+    if let Some(ms) = std::env::var("FONT_SCAN_DELAY_MS").ok().and_then(|ms| ms.parse().ok()) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    // SAFETY: fontconfig is already loaded as a dependency of Pango, and
+    // `FcBool FcInit(void)` may be called from any thread.
+    let loaded = unsafe {
+        let library = libc::dlopen(c"libfontconfig.so".as_ptr(), libc::RTLD_NOW);
+        let symbol = if library.is_null() {
+            std::ptr::null_mut()
+        } else {
+            libc::dlsym(library, c"FcInit".as_ptr())
+        };
+        if symbol.is_null() {
+            false
+        } else {
+            let fc_init: extern "C" fn() -> c_int = std::mem::transmute(symbol);
+            fc_init() != 0
+        }
+    };
+    println!("fontconfig ready: {loaded}, {} ms", started.elapsed().as_millis());
 }
 
 /// Copy fds 1 and 2 into logcat, one line per entry.

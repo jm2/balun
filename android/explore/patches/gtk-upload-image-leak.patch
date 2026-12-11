@@ -1,0 +1,20 @@
+gsk: don't leak the image of every uploaded texture
+
+GTK main since 5873a71c63 (2026-12-05): gsk_gpu_upload_op_setup() takes its
+own reference, so returning another one from gsk_gpu_upload_texture_op_try()
+leaks the GPU copy of each texture, including every video frame. Found by
+bisection on Linux in a sibling project. No GTK release has the commit.
+
+diff --git a/gsk/gpu/gskgpuuploadop.c b/gsk/gpu/gskgpuuploadop.c
+index 5d3fd92..da63a55 100644
+--- a/gsk/gpu/gskgpuuploadop.c
++++ b/gsk/gpu/gskgpuuploadop.c
+@@ -380,7 +380,7 @@ gsk_gpu_upload_texture_op_try (GskGpuFrame      *frame,
+                            },
+                            gsk_gpu_upload_texture_op_draw);
+ 
+-  return g_object_ref (image);
++  return image;
+ }
+ 
+ typedef struct _GskGpuUploadCairoOp GskGpuUploadCairoOp;

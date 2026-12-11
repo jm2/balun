@@ -12,5 +12,6 @@ RUN dnf -y install --setopt=install_weak_deps=False \
       gperf bison flex gettext gobject-introspection-devel rustup \
       perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-Time-Piece \
     && dnf clean all
-# nasm for x86 codec asm; openssl-libs so the host cargo (mounted in) runs.
-RUN dnf -y install --setopt=install_weak_deps=False nasm openssl-libs && dnf clean all
+# nasm for x86 codec asm; openssl-libs so the host cargo (mounted in) runs;
+# ccache because a build tree configured on a host that has it records its path.
+RUN dnf -y install --setopt=install_weak_deps=False nasm openssl-libs ccache && dnf clean all

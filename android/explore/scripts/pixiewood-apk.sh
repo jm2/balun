@@ -27,6 +27,8 @@ if [ "${EXTRACT_NATIVE_LIBS:-0}" = 1 ]; then
     .pixiewood/android/app/build.gradle
   grep -q useLegacyPackaging .pixiewood/android/app/build.gradle
 fi
+# The default 2 GB heap runs out packaging optimised libraries with debug info.
+sed -i 's/-Xmx2048m/-Xmx6g/' .pixiewood/android/gradle.properties
 "$here/scripts/in-container.sh" sh -c "export PATH=$ndk/shader-tools/linux-x86_64:\$PATH; $pw build"
 mkdir -p apks
 abi=$arch; [ "$arch" = aarch64 ] && abi=arm64-v8a  # Gradle names splits by Android ABI

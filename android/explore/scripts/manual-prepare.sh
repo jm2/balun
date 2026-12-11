@@ -66,7 +66,7 @@ for arch in "$@"; do
   meson setup "${wipe[@]}" --cross-file .pixiewood/toolchain.cross \
     --cross-file "$PIXIEWOOD/prepare/arch/$arch.cross" \
     --cross-file "$PIXIEWOOD/prepare/android.cross" \
-    --buildtype debug ${MESON_OPTIONS:-} ".pixiewood/bin-$arch" .
+    --buildtype debugoptimized ${MESON_OPTIONS:-} ".pixiewood/bin-$arch" .
 done
 cat > .pixiewood/pixiewood.ini <<INI
 [pixiewood]
