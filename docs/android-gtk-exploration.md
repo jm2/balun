@@ -32,7 +32,7 @@ hardware are marked as unmeasured rather than estimated.
   - GTK `main` (4.25.2) aborts on one of its own built-in icons unless patched.
 
 - It also ran on a **OnePlus 15**: live 1080i plays. Freezing first launches and a
-  channel list that didn't load were traced and fixed, but not yet rechecked there
+  channel list that didn't load were traced, fixed, and rechecked there
   ([details](#oneplus-15)).
 
 ## Versions
@@ -471,8 +471,8 @@ Problems seen only, or more clearly, on the phone:
     ANR report, nothing cancels the dialog, and Wait shows it again 5 s later.
   - The shim now calls `FcInit()` before any window exists, so the scan happens behind the splash
     screen. On the emulator: no ANR in 6 cold launches with the scan stretched to about 10 s, nor in
-    12 ordinary ones. The unfixed build raised one in at least 5 of 9. Not yet rechecked on
-    the phone.
+    12 ordinary ones. The unfixed build raised one in at least 5 of 9. On
+    the phone: none in 16 cold launches, with the scan taking 1.2 s.
   - The C libraries had been built at `-O0` by mistake. Optimised, the scan takes about 2.2 s
     instead of 5.3 s on the emulator. Every figure in this note predates that.
 - **The channel list sometimes never loaded. This was a Balun bug on every platform, now fixed**
@@ -482,17 +482,18 @@ Problems seen only, or more clearly, on the phone:
     snapshot until the next discovery.
   - At least 5 of 8 cold landscape launches on the phone hit it, when the window was slow to draw
     and the tuner answered in milliseconds. A unit test reproduces it; the emulator never did.
+  - With every fix in, the list loaded in 13 of 13 such launches on the phone. The font fix also
+    removes most of the start-up delay that triggered the bug, so the unit test is the direct proof.
 - **The player's error page is wider than the screen** in portrait, so its text and the volume
   control are cut off at the right.
 
 **GTK `main` leaks every uploaded texture** (since `5873a71c63`, 2026-12-05; not in any release).
-Video frames go through that code, so long playback probably leaks GPU memory on the phone. This was
-found in a sibling project; [the one-line patch](../android/explore/patches/gtk-upload-image-leak.patch)
-is in the build now, but its effect on Balun hasn't been measured.
+Video frames go through that code. A sibling project found it; [the one-line patch](../android/explore/patches/gtk-upload-image-leak.patch)
+is in the build now. With it, the phone's available memory stayed at 10.9–11.1 GB over 40 s of live
+1080i, and Balun's PSS at 217–221 MB over a minute. The unpatched build wasn't measured.
 
-Not measured: battery, heat, memory, long sessions, screen-off, and 1080i CPU without
-deinterlacing. An
-early batch of CPU figures was discarded because the screen had probably turned off during it.
+Not measured: battery, heat, long sessions, screen-off, and 1080i CPU without deinterlacing. An early
+batch of CPU figures was discarded because the screen had probably turned off during it.
 
 ### Google TV
 
