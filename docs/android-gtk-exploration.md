@@ -332,7 +332,7 @@ Logs: [Android](android-gtk-exploration/android-switch.log),
 - **Icons:** Android has no icon theme, so GTK showed placeholders for the 7 of Balun's 23 icons
   that it doesn't have built in. Fixed: `balun-android/prepare.sh` finds those names and bundles
   them from adwaita-icon-theme as a GResource, which GTK picks up under the application's resource
-  path. Checked on the emulator.
+  path. Checked on the emulator and the OnePlus 15.
 - **Under load:** during 1080p60 CPU rendering, key events arrived up to about 8 s late, and one
   was lost.
 
