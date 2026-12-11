@@ -75,6 +75,7 @@ Pixiewood drives, with each experiment in its own directory:
 | `scripts/build-gstreamer.sh` | Cross-builds GStreamer and FFmpeg against Pixiewood's GLib (one shared GLib) |
 | `scripts/pixiewood-apk.sh` | Runs `pixiewood generate` and `build` for one target and copies the APK to `apks/`. `EXTRA_PERMISSIONS` adds manifest permissions; `EXTRACT_NATIVE_LIBS=1` turns on legacy (extracted) packaging |
 | `scripts/paced-http.py` | Serves local `.ts` files at their real bitrate, looping, so playback can be tested without a tuner |
+| `scripts/virtual-pointer.py` | Drives a virtual touchpad and mouse through Android's `uinput`, to test swipes and the wheel by script |
 | `scripts/in-container.sh`, `Containerfile` | The Fedora 45 build container (Pixiewood's Perl, sassc, Java) |
 
 To rerun, the work directory defaults to `/var/tmp/balun-android-work` (`BALUN_ANDROID_WORK`). It
@@ -323,12 +324,15 @@ Logs: [Android](android-gtk-exploration/android-switch.log),
   time, Android shows its own "Viewing full screen" notice
   ([screenshot](android-gtk-exploration/play-rs-fullscreen-notice.png)), which takes focus
   until it is dismissed. Keys pressed meanwhile go nowhere.
-- **Mouse wheel:** injected wheel events (`input mouse scroll`) reach GDK as `GDK_SCROLL` events,
-  but neither Balun's channel list nor `play-rs` reacted. Injected events may not behave like a
-  real mouse, so this needs a real one to judge.
-  - GDK's Android backend passes `AXIS_VSCROLL` through unchanged as `dy`. Android counts
-    positive as "up" and GDK counts positive as "down", so the direction may be inverted. This is
-    unverified.
+- **Touchpad and mouse wheel: fixed** with
+  [a local GTK patch](../android/explore/patches/gtk-android-scrolling.patch). Reported on the Mica
+  by its owner, then reproduced there with a virtual touchpad and mouse.
+  - Two-finger swipes moved the row highlight the wrong way and never scrolled. Android sends
+    them as a fake finger dragging with no button pressed, which GDK took for pointer motion.
+  - The wheel was reversed. Android counts up as positive and GDK counts down as positive.
+  - With the patch, swipes scroll by the distance Android asks for, a flick glides, and resting two
+    fingers stops it. Both settings of Android's scroll direction work (checked on the emulator).
+  - Pinching isn't handled; Balun doesn't use it.
 - **Scaling:** GDK chose a fractional scale of 1.25 on the 200 dpi screen, and Balun's
   three-pane layout fit without changes.
 - **Icons:** Android has no icon theme, so GTK showed placeholders for the 7 of Balun's 23 icons
@@ -425,6 +429,8 @@ None of these has been filed.
   - `gtksvggpa.c` asserts `duration > 0` on GTK's own `audio-volume-*-symbolic.svg` (animate
     transition, no duration), which aborts any app that shows those icons without a system icon
     theme.
+  - Touchpad swipes don't scroll, and the mouse wheel is reversed (patched locally, see
+    [UI feel](#ui-feel)). Still so on `main` at `98775b2`.
   - The Android runtime leaves `HOME` and `XDG_CACHE_HOME` unset, so fontconfig never caches.
   - Whenever `main()` returns, the runtime calls `exit()` while Android's HWUI render threads are
     still running, and the process aborts in an hwui thread. A second app on the same backend
@@ -521,7 +527,7 @@ about 15 minutes of use on December 11 with the same APK as the phone.
 - **Fullscreen keeps Android's title bar and the system bars.** Balun hides its side panes, but the
   window stays the size of a maximised one.
 
-Not tried: a real mouse, sleep, long spells in the background, H.264 and HEVC, Wi-Fi against
+Not tried: a physical mouse, sleep, long spells in the background, H.264 and HEVC, Wi-Fi against
 Ethernet, and 1080i without deinterlacing.
 
 ### Google TV
@@ -589,8 +595,8 @@ and release, with startup timing close to desktop. Everyday use would still hit 
 
 Beyond those:
 
-- Only two real devices, the OnePlus 15 and the Mica, have been tried, and briefly. Real mouse
-  input is still open.
+- Only two real devices, the OnePlus 15 and the Mica, have been tried, and briefly. A physical
+  mouse is still untried.
 - The build depends on a patched GTK `main`, Pixiewood `main` with a hand-written prepare step, a
   manifest patch, and a self-built GStreamer.
 - The APKs are about 89 MB debug builds. Stripped release builds would be about a quarter of
@@ -601,7 +607,7 @@ Beyond those:
 - **More on the Mica.** Things still to check there:
   - 1080i CPU with and without `PLAY_DEINTERLACE=0`;
   - broadcast discovery on Wi-Fi against Ethernet;
-  - real keyboard and mouse input.
+  - the keyboard shortcuts and a physical mouse.
 - **Codec experiments.**
   - Force `avdec_h264` for interlaced H.264 with `GST_PLUGIN_FEATURE_RANK`, or try a MediaCodec
     that deinterlaces itself.
