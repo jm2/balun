@@ -75,6 +75,23 @@ impl ResponsiveLayoutState {
             inner_content_can_pop: !self.fullscreen && self.inner_content_can_pop,
         }
     }
+
+    /// Where a newly accepted selection leaves the user. Playback has stopped,
+    /// so leave the player for the channel list. A different device shows its
+    /// channels. A reload or refresh selects the same device again, and must
+    /// not undo the user going Back to Devices. No device always returns
+    /// there, since tapping a row that has just gone shows Channels first.
+    fn after_selection(
+        mut self,
+        previous: Option<balun::domain::DeviceId>,
+        current: Option<balun::domain::DeviceId>,
+    ) -> Self {
+        self.inner_show_content = false;
+        if current.is_none() || current != previous {
+            self.outer_show_content = current.is_some();
+        }
+        self
+    }
 }
 
 #[derive(Clone)]
@@ -187,21 +204,13 @@ impl ResponsiveLayout {
         self.apply();
     }
 
-    /// Follow a newly accepted selection. Playback has stopped, so leave the
-    /// player for the channel list. Only a different device also moves between
-    /// Devices and Channels: a reload or refresh selects the same device again,
-    /// and must not undo the user going Back to Devices.
     fn follow_selection(
         &self,
         previous: Option<balun::domain::DeviceId>,
         current: Option<balun::domain::DeviceId>,
     ) {
-        let mut state = self.state.get();
-        state.inner_show_content = false;
-        if current != previous {
-            state.outer_show_content = current.is_some();
-        }
-        self.state.set(state);
+        self.state
+            .set(self.state.get().after_selection(previous, current));
         self.apply();
     }
 
@@ -2366,6 +2375,39 @@ mod tests {
         assert!(state.decision().devices_presented());
         state.fullscreen = true;
         assert!(!state.decision().devices_presented());
+    }
+
+    #[test]
+    fn only_a_different_or_missing_device_changes_the_page() {
+        let first = balun::domain::DeviceId::new(0x105A_1232);
+        let second = balun::domain::DeviceId::new(0x105A_1243);
+        assert!(first.is_ok() && second.is_ok());
+        let (first, second) = (first.ok(), second.ok());
+        let page_after = |shows_channels, previous, current| {
+            let state = ResponsiveLayoutState {
+                medium_width: true,
+                compact_width: true,
+                fullscreen: false,
+                outer_show_content: shows_channels,
+                inner_show_content: true,
+                outer_content_can_pop: true,
+                inner_content_can_pop: true,
+            }
+            .after_selection(previous, current);
+            assert!(!state.inner_show_content);
+            state.outer_show_content
+        };
+
+        // The same device again keeps whichever page the user is on.
+        assert!(!page_after(false, first, first));
+        assert!(page_after(true, first, first));
+        // A different device shows its channels; losing it returns to Devices.
+        assert!(page_after(false, None, first));
+        assert!(page_after(false, first, second));
+        assert!(!page_after(true, first, None));
+        // Tapping a row whose device has just gone shows Channels, then
+        // resolves to no device without any device having been accepted.
+        assert!(!page_after(true, None, None));
     }
 
     #[test]
