@@ -761,6 +761,8 @@ pub(crate) fn build(runtime: Result<PlaybackRuntime, PlaybackInitializationError
         })
         .accessible_role(gtk::AccessibleRole::Status)
         .tooltip_text(accessibility.status_label.as_ref())
+        // Let a narrow window shorten it instead of cutting off the controls.
+        .ellipsize(gtk::pango::EllipsizeMode::End)
         .build();
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&playback_status));
