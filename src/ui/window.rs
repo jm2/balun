@@ -2638,8 +2638,9 @@ mod tests {
                                 });
                             }
                             (2, false) => {
+                                // Still compact, so both sidebars stay collapsed.
                                 if layout.is_fullscreen()
-                                    || outer.is_collapsed()
+                                    || !outer.is_collapsed()
                                     || !outer.shows_content()
                                     || !inner.is_collapsed()
                                     || inner.shows_content()
