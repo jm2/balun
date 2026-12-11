@@ -213,6 +213,11 @@ classified_inputs=(
     build/meson.build
     build/meson_options.txt
     subprojects/dependency.wrap
+    android/target.cross
+    subprojects/packagefiles/fix.patch
+    subprojects/packagefiles/fix.diff
+    android/java/Playback.java
+    android/AndroidManifest.xml
     build/configure
     build/configure.ac
     build/configure.in

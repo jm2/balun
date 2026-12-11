@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Linux artifact policy: Balun may use ordinary distro/runtime codecs, but its
 # own payload must not bundle or link components denied by the reviewed shared
-# release policy. This is intentionally Linux-only; other platforms own their
-# independent package layouts and validation.
+# release policy. Its packages are Linux-only; other platforms own their
+# independent package layouts and validation, though Android's build reuses
+# --tree on its unpacked APK.
 #
 # This v0.1 port is a trusted-build-output gate with deterministic synthetic
 # coverage. Extracted trees are bounded and must produce matching metadata-and-

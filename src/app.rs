@@ -64,6 +64,9 @@ where
                 // Closing joins playback/controller teardown and bounds the
                 // settings wait. Startup cancellation also joins the controller.
                 if let Some(window) = existing_window(application) {
+                    #[cfg(target_os = "android")]
+                    ui::window::close_to_quit(&window);
+                    #[cfg(not(target_os = "android"))]
                     window.close();
                 } else if quit_starting.get() {
                     quit_cancel.cancel();
@@ -98,6 +101,12 @@ where
             return;
         }
         let Some(controller) = controller.borrow_mut().take() else {
+            // On Android, closing from Recents removes the window while its
+            // shutdown still runs, and that shutdown quits when it ends; Android
+            // then starts Balun again for this launch. Don't cut it short.
+            if cfg!(target_os = "android") {
+                return;
+            }
             eprintln!("Balun cannot create another window after controller shutdown");
             application.quit();
             return;

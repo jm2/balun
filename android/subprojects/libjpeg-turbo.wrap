@@ -1,0 +1,13 @@
+[wrap-git]
+# 3.2.1, with WrapDB's build files for 3.2.0-1, whose directory name they need.
+directory = libjpeg-turbo-3.2.0
+url = https://github.com/libjpeg-turbo/libjpeg-turbo.git
+revision = 7b4993786d856cbccabfc0ed2f923ba000e326cc
+depth = 1
+patch_filename = libjpeg-turbo_3.2.0-1_patch.zip
+patch_url = https://wrapdb.mesonbuild.com/v2/libjpeg-turbo_3.2.0-1/get_patch
+patch_fallback_url = https://github.com/mesonbuild/wrapdb/releases/download/libjpeg-turbo_3.2.0-1/libjpeg-turbo_3.2.0-1_patch.zip
+patch_hash = c746b7b102de8f7660b9df30b2d68fd75dfbab45ed658eda257c1976e3371d2e
+
+[provide]
+dependency_names = libjpeg, libturbojpeg

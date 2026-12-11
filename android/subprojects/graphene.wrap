@@ -1,0 +1,9 @@
+[wrap-file]
+directory = graphene-1.10.8
+source_url = https://download.gnome.org/sources/graphene/1.10/graphene-1.10.8.tar.xz
+source_filename = graphene-1.10.8.tar.xz
+source_hash = a37bb0e78a419dcbeaa9c7027bcff52f5ec2367c25ec859da31dfde2928f279a
+
+[provide]
+graphene-1.0 = graphene_dep
+graphene-gobject-1.0 = graphene_dep

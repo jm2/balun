@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Preview Android packages for arm64 and x86_64 (Android 12 or later). A channel keeps playing
+  after Home or with the screen locked, until a call, its notification, or Android's media controls
+  stop it.
+
 ### Fixed
 
+- The player's status text shortens in a narrow window instead of cutting off the controls.
 - The channel list no longer stays empty after selecting a device whose lineup loads very quickly.
 - The Fedora RPM recommends `gstreamer1-plugin-openh264`, Fedora's only software H.264 decoder.
 - The Flatpak no longer asks for an FFmpeg extension that Flathub doesn't publish. Its decoders come

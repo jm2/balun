@@ -1,0 +1,57 @@
+# Balun for Android
+
+The same GTK app as on the desktop, packaged with GTK, libadwaita, GStreamer, and FFmpeg. There is
+no Gradle project and no separate crate: `build.sh` cross-compiles the native libraries with Meson,
+builds Balun against them with Cargo, and packs the APK with the SDK's own tools.
+
+## Build
+
+On x86_64 Linux, with `ANDROID_HOME` pointing at an SDK that has `platforms;android-36`,
+`build-tools;36.0.0`, and `ndk;30.0.16248370`:
+
+```bash
+rustup target add aarch64-linux-android x86_64-linux-android
+android/build.sh arm64-v8a   # or x86_64
+adb install dist/balun-android-aarch64-debug.apk
+```
+
+It also needs Java 17 or later, Meson 1.12 ([`requirements.txt`](requirements.txt)), binutils, and
+the packages that [`android.yml`](../.github/workflows/android.yml) installs. The native libraries
+are built once per ABI under `target/android` and reused until their inputs change. `build.sh`
+then checks the APK's contents, imports, and permissions against the
+[release component policy](../docs/release-component-policy.md).
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `meson.build`, `android.cross` | Which libraries and GStreamer elements are built, and how |
+| `subprojects/*.wrap` | Their sources, pinned by SHA-256 or commit |
+| `subprojects/packagefiles/` | Patches for GLib and GTK, each with its reason, and a build file for the icons |
+| `java/`, `res/`, `AndroidManifest.xml` | The playback service, icons, and permissions |
+| [`../src/android.rs`](../src/android.rs) | The entry point and the calls into Java |
+
+GTK's own Java comes from its source tree. To update a library, change its wrap's version, URL, and
+hash; drop a patch once its fix is in the release. Dependabot does not read these files, so check
+them for security releases before each Balun release.
+
+## Releases
+
+CI builds both ABIs with a throwaway key. `release.yml` rebuilds them without the cache, and its
+`android-sign` job signs them with the key in the `android-release` environment, which only
+`main` can use: `ANDROID_KEYSTORE` (a base64 PKCS #12 keystore holding one key) and
+`ANDROID_KEYSTORE_PASSWORD`. The job checks the certificate's SHA-256, since Android installs an
+update only if the same key signed it. Keep a copy of the keystore somewhere safe.
+
+## Known gaps
+
+Tested on Android 16 and 17 only.
+
+- Network changes are not observed: after switching networks, refresh the devices. Subnet search
+  needs them, so it is unavailable.
+- FFmpeg decodes all audio and video in software. Android's own decoders lack MPEG-2 and AC-3, and
+  through GStreamer they stall on AAC and can comb 1080i H.264.
+- GTK's and libadwaita's own text stays in English, and Balun follows the system language, not
+  Android's per-app setting.
+- Back from the first page ends Balun, stopping playback.
+- On a laptop, fullscreen from a floating window does not fill the screen.

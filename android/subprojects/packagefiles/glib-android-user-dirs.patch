@@ -1,0 +1,13 @@
+Export g_set_user_dirs(), which GTK's Android runtime calls to point GLib at
+the app's private directories. From Pixiewood (sp1ritCS/gtk-android-builder).
+
+--- a/glib/gutilsprivate.h
++++ b/glib/gutilsprivate.h
+@@ -31,6 +31,7 @@
+ 
+ G_BEGIN_DECLS
+ 
++GLIB_AVAILABLE_IN_ALL
+ void g_set_user_dirs (const gchar *first_dir_type,
+                       ...) G_GNUC_NULL_TERMINATED;
+ 

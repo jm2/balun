@@ -71,7 +71,8 @@ a pinned object, the job fails; it must not fall back to the mutable tag.
 
 [`release-toolchain/rust-toolchain.toml`](../build-aux/release-toolchain/rust-toolchain.toml)
 records Rust `1.98.1` for the five rustup-based release jobs: discovery diagnostics,
-macOS, Windows, Debian, and RPM. Their pinned action receives that literal release,
+macOS, Windows, Debian, and RPM. The Android workflow reads the same manifest, but the checker
+does not cover it yet. Their pinned action receives that literal release,
 so a new `stable` release does not silently change those compilers. The initial
 selection, `1.98.0`, was the already-tested compiler floor; the [official release manifest](https://static.rust-lang.org/dist/channel-rust-1.98.0.toml)
 lists the required Linux, macOS, and Windows host targets as available.

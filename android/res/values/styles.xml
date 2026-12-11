@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- libadwaita's window background, so the splash screen matches the app. -->
+  <color name="background">#FAFAFB</color>
+  <color name="launcher_background">#FFFFFF</color>
+  <style name="Theme.Balun" parent="android:Theme.DeviceDefault.DayNight">
+    <item name="android:windowNoTitle">true</item>
+    <item name="android:windowBackground">@color/background</item>
+    <item name="android:windowSplashScreenBackground">@color/background</item>
+  </style>
+</resources>

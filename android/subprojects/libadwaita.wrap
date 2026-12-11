@@ -1,0 +1,8 @@
+[wrap-file]
+directory = libadwaita-1.10.0
+source_url = https://download.gnome.org/sources/libadwaita/1.10/libadwaita-1.10.0.tar.xz
+source_filename = libadwaita-1.10.0.tar.xz
+source_hash = b1bf56239269d101a6391ad4553c910eff9cc6170b803916405477ef60a66c84
+
+[provide]
+dependency_names = libadwaita-1

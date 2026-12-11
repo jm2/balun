@@ -655,9 +655,73 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  android:
+    name: Android package candidate
+    needs: prepare
+    uses: ./.github/workflows/android.yml
+    with:
+      ref: ${{ needs.prepare.outputs.build_ref }}
+
+  # The only job with the Android signing key, which the android-release
+  # environment releases to this workflow on main alone. Like publish, it checks
+  # out no project or build code. Android installs an update only if this key
+  # signed it.
+  android-sign:
+    name: Sign the Android packages
+    needs: [prepare, android]
+    runs-on: ubuntu-24.04
+    environment: android-release
+    permissions:
+      contents: read
+    env:
+      CERTIFICATE_SHA256: b80f3e7a914802a600db6322bc3e45014c95931409d4bf61d70cdef064e2f974
+    steps:
+      # By exact name, so another job's upload can't replace an APK.
+      - name: Download the arm64 APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: balun-android-aarch64-debug
+
+      - name: Download the x86_64 APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: balun-android-x86_64-debug
+
+      - name: Replace the throwaway signatures
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z "$ANDROID_KEYSTORE" || -z "$ANDROID_KEYSTORE_PASSWORD" ]]; then
+            echo 'The android-release environment needs ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD' >&2
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/android.keystore"
+          trap 'rm -f "$keystore"' EXIT
+          base64 -d <<< "$ANDROID_KEYSTORE" > "$keystore"
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          for arch in aarch64 x86_64; do
+            "$apksigner" sign --ks "$keystore" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --v1-signing-enabled false --v4-signing-enabled false \
+              --out "balun-android-$arch.apk" "balun-android-$arch-debug.apk"
+            # A different key would leave every installed copy unable to update.
+            "$apksigner" verify --print-certs "balun-android-$arch.apk" |
+              grep -qx "Signer #1 certificate SHA-256 digest: $CERTIFICATE_SHA256"
+          done
+
+      - name: Upload internal candidate APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: balun-android-${{ needs.prepare.outputs.version }}
+          path: |
+            balun-android-aarch64.apk
+            balun-android-x86_64.apk
+          if-no-files-found: error
+          retention-days: 7
+
   checksums:
     name: Verify artifact inventory
-    needs: [prepare, build, flatpak, macos, windows, linux-deb, linux-rpm, linux-arch]
+    needs: [prepare, build, flatpak, macos, windows, linux-deb, linux-rpm, linux-arch, android-sign]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -673,6 +737,8 @@ jobs:
           expected_assets=(
             'balun-aarch64.rpm'
             'balun-amd64.deb'
+            'balun-android-aarch64.apk'
+            'balun-android-x86_64.apk'
             'balun-arm64.deb'
             'balun-linux-aarch64.flatpak'
             'balun-linux-x86_64.flatpak'
@@ -687,7 +753,7 @@ jobs:
           release_file_list="$(mktemp)"
           trap 'rm -f "$release_file_list"' EXIT
           find . -type f \
-            \( -name '*.flatpak' -o -name '*.dmg' -o -name '*.zip' \
+            \( -name '*.apk' ! -name '*-debug.apk' -o -name '*.flatpak' -o -name '*.dmg' -o -name '*.zip' \
             -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' \
             -o -name '*.pkg.tar.zst' \) \
             -print0 > "$release_file_list"
@@ -803,6 +869,7 @@ jobs:
           prerelease: ${{ contains(needs.prepare.outputs.version, '-') }}
           fail_on_unmatched_files: true
           files: |
+            release-assets/*.apk
             release-assets/*.flatpak
             release-assets/*.dmg
             release-assets/*.zip

@@ -51,6 +51,7 @@ address so you know which tuner failed.
 | Protected (DRM) channels | ❌ Out of scope |
 | Packages (Flatpak, deb, rpm, Arch, DMG, Windows ZIP/installer) | ✅ Releases page downloads, Fedora COPR, AUR, and winget |
 | Cross-platform: Linux, macOS, Windows | ✅ Linux, macOS, and Windows verified with real tuners; live playback and audio confirmed |
+| Android 12 or later, phone and desktop mode (arm64, x86_64) | 🚧 Preview APKs; playback continues in the background; [known gaps](android/README.md#known-gaps) |
 | Private local settings | ✅ Pinned profile, schema-preserving transactions, and two-second load/close waits; a stalled save may leave the newest preferences unsaved; a notice appears when settings cannot be saved |
 | Light & dark mode | ✅ Automatic (libadwaita) |
 | i18n/l10n framework (13 catalogs, auto locale detection) | 🚧 Most window, player, and dialog copy; [remaining scope](docs/localization.md) |
@@ -185,6 +186,12 @@ Applications.
 `balun-windows-x86_64-setup.exe` or `balun-windows-aarch64-setup.exe` installs Balun. The matching
 `.zip` is a portable tree: unpack it to `balun-windows\` and run `bin\balun.exe`.
 
+### Android
+
+Android 12 or later: `balun-android-aarch64.apk` for phones, tablets, and ARM laptops, or
+`balun-android-x86_64.apk` for x86 devices. Open it on the device and allow the install, or run
+`adb install balun-android-aarch64.apk` (or the x86_64 file). Balun is not on Google Play.
+
 ---
 
 ## Building from Source
@@ -265,6 +272,11 @@ Use `--run` to launch from the build tree with only Balun's playback plugins ena
 Every platform prefers libav for MPEG-2 broadcasts; see [software
 deinterlacing](docs/playback.md#software-deinterlacing-and-idle-inhibition). H.264 and HEVC
 retain their usual hardware decoder selection.
+
+### Android
+
+`android/build.sh arm64-v8a` (or `x86_64`) builds an APK on x86_64 Linux; see
+[`android/README.md`](android/README.md).
 
 ### Windows
 
@@ -515,6 +527,8 @@ CI automatically runs on every push/PR:
 - **MSRV** — `cargo check --all-features` on the declared Rust 1.98 minimum
 - **Linux desktop** — builds, lints, and tests the desktop shell, runs `--probe-playback`, and
   drives the Wayland lifecycle smokes
+- **Android** — builds the arm64 and x86_64 APKs against cached GTK and GStreamer builds, runs
+  strict Clippy for Android, and reopens each APK to check its contents, imports, and permissions
 - **macOS and Windows compile/package smoke** — native toolkit SDKs, strict Clippy over the desktop
   and diagnostic targets in both profiles, playback transport tests, macOS app staging, Windows
   x86_64 and ARM64 ZIP staging, and installed-runtime probes
@@ -522,11 +536,12 @@ CI automatically runs on every push/PR:
   fails on `main` too, and a comparison of the macOS and Windows packages' bundled native
   libraries with Homebrew and MSYS2 that opens an issue when they move
 - **Release candidate** (manual) — verifies an annotated `v` tag against every version
-  declaration, builds internal diagnostics and 12 public binary artifacts, requires the exact
+  declaration, builds internal diagnostics and 14 public binary artifacts, requires the exact
   inventory with `SHA256SUMS.txt`, and creates a draft release from a job that checks out no
   source. The public set is two Flatpaks; Debian amd64 and arm64, RPM x86_64 and aarch64, and Arch
-  x86_64 packages; an Apple Silicon DMG; and x86_64 and ARM64 Windows ZIPs and installers. Every
-  action it runs is pinned to an immutable commit
+  x86_64 packages; an Apple Silicon DMG; x86_64 and ARM64 Windows ZIPs and installers; and arm64
+  and x86_64 Android APKs, signed by another job that checks out no source. Every action it runs
+  is pinned to an immutable commit
 
 CI and Linux release job containers use reviewed image-index digests, checked against an
 [explicit inventory](docs/build-input-pins.md). Pinning packages installed afterward and other
@@ -552,7 +567,8 @@ the expected value), and `upstream_version` plus `Version` in `build-aux/rpm/bal
 (`0.2.0-alpha.1` and `0.2.0~alpha.1`), add the `## [version]` changelog section and its compare
 link, add the
 `<release>` to the AppStream metainfo, and record the bundled native libraries' versions that the
-daily check compares against. Commit all of them, `build-aux/packaging/bundled-versions.txt`
+daily check compares against. Check the Android sources for security releases by hand
+([how](android/README.md#build)). Commit all of them, `build-aux/packaging/bundled-versions.txt`
 included (the check reads it from `main`), then confirm they agree before tagging:
 
 ```bash
@@ -565,6 +581,8 @@ deferred (H2.1); releases so far used unsigned annotated tags by maintainer appr
 repeats the check, builds every artifact from that one commit, verifies the exact inventory, and
 creates a draft GitHub release with `SHA256SUMS.txt` and the changelog section as its notes. It
 refuses to touch a release that is already published; publishing the draft is a manual step.
+The APKs are signed with the key in the `android-release` environment (`ANDROID_KEYSTORE`, base64,
+and `ANDROID_KEYSTORE_PASSWORD`); without it, no release is made.
 
 ### Release component policy
 
@@ -581,8 +599,9 @@ future enforcement boundary.
 ```text
 src/
 ├── main.rs                 # Desktop application entry point
-├── lib.rs                  # GTK-free core library
+├── lib.rs                  # Core library: GTK-free, except on Android where it is the app
 ├── app.rs                  # GTK application lifecycle (io.github.jm2.Balun)
+├── android.rs              # Android entry point and calls into Java
 ├── bin/
 │   └── balun-discover.rs   # GTK-free discovery and inspection diagnostic
 ├── domain/
@@ -644,6 +663,7 @@ scripts/
 ├── render-icons.py         # Renders every icon raster from the SVG source
 └── sync_rust_toolchain.py  # Rust floor synchronization
 
+android/                    # Android package: native library sources, Java, build script
 build-aux/
 ├── arch/                   # x86_64 Arch package recipe
 ├── flatpak/                # Flatpak manifest, pinned Cargo-source generator, permission/bundle validators

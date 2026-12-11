@@ -204,7 +204,7 @@ Setup. The deliberate differences are:
   plugins, scanners, or DLLs fail before the runtime probe.
 - **Layout.** Tributary stages a flat tree and sets `GST_PLUGIN_PATH`,
   `GST_PLUGIN_SYSTEM_PATH`, `GST_PLUGIN_SCANNER`, and `GST_REGISTRY` in-process
-  at launch. Balun's only unsafe code is the Windows IP Helper notification
+  at launch. On Windows, Balun's only unsafe code is the IP Helper notification
   module (V2.8), and writing the process environment is not possible in safe
   Rust, so the package keeps the MSYS2 prefix shape
   (`bin\balun.exe` beside every DLL, `lib\gstreamer-1.0`,

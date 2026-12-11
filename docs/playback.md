@@ -458,8 +458,10 @@ The player owns one idle-inhibition request while Playing or Buffering. Stop, ch
 device change, terminal failure, EOS, and close release it. Linux and Windows use GTK's application
 IDLE/SUSPEND request; unsupported desktop backends return no cookie and playback continues.
 macOS uses the system `caffeinate` helper because GTK's Quartz backend does not create the needed
-power assertion. Its lifetime is bounded by playback ownership and Balun's process ID. These
-requests are subject to operating-system policy and never prevent an explicit user shutdown.
+power assertion. Its lifetime is bounded by playback ownership and Balun's process ID. Android
+keeps the screen on and runs a media service with a partial wake lock, a Wi-Fi lock, and audio
+focus, so a channel keeps playing after Home or with the screen locked. These requests are subject
+to operating-system policy and never prevent an explicit user shutdown.
 
 **Reload channels** retries the selected device directly using its accepted responder, without
 requiring another broadcast discovery. It stops playback on command admission and creates a new

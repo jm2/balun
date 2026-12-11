@@ -1,0 +1,8 @@
+[wrap-file]
+directory = ministream-0.99.1
+source_url = https://download.gnome.org/sources/ministream/0.99/ministream-0.99.1.tar.xz
+source_filename = ministream-0.99.1.tar.xz
+source_hash = 4c863b588fa9a1f8e0bb46a4357cac5737682d82d09229715689145fc34aad83
+
+[provide]
+dependency_names = ministream

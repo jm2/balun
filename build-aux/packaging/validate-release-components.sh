@@ -214,6 +214,7 @@ is_scanned_text_input()
         makefile | */makefile | *.mk | \
         CMakeLists.txt | */CMakeLists.txt | *.cmake | \
         meson.build | */meson.build | meson_options.txt | */meson_options.txt | *.wrap | \
+        *.cross | *.patch | *.diff | *.java | AndroidManifest.xml | */AndroidManifest.xml | \
         configure | */configure | configure.ac | */configure.ac | \
         configure.in | */configure.in | *.m4 | \
         Justfile | */Justfile | justfile | */justfile | \

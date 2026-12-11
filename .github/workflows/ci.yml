@@ -501,6 +501,10 @@ jobs:
       - name: Build and inspect desktop through default helper
         run: scripts/build-linux.sh
 
+  android:
+    name: Android
+    uses: ./.github/workflows/android.yml
+
   platform-smoke:
     name: ${{ matrix.name }} compile smoke
     runs-on: ${{ matrix.runner }}

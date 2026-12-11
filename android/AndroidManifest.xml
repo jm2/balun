@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- build.sh adds the version and the SDK levels. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.jm2.balun">
+  <!-- build.sh checks the package against this list. -->
+  <!-- Discovery and streams. -->
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <!-- Playback.java, so playback survives Home and the lock screen. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <!-- GTK brings its own windows to the front. -->
+  <uses-permission android:name="android.permission.REORDER_TASKS"/>
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+  <!-- GStreamer loads its plugins from files, so the libraries must be unpacked. -->
+  <application
+      android:name="org.gtk.android.RuntimeApplication"
+      android:allowBackup="false"
+      android:extractNativeLibs="true"
+      android:icon="@mipmap/ic_launcher"
+      android:label="Balun"
+      android:supportsRtl="true"
+      android:theme="@style/Theme.Balun">
+    <meta-data android:name="gtk.android.lib_name" android:value="balun"/>
+    <service
+        android:name=".Playback"
+        android:exported="false"
+        android:foregroundServiceType="mediaPlayback"/>
+    <activity
+        android:name="org.gtk.android.ToplevelActivity"
+        android:configChanges="density|keyboard|keyboardHidden|layoutDirection|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+        android:enableOnBackInvokedCallback="true"
+        android:exported="true"
+        android:resizeableActivity="true"
+        android:windowSoftInputMode="adjustResize">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
