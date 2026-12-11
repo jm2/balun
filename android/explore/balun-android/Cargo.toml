@@ -25,5 +25,8 @@ gstreamer = { version = "0.25", default-features = false, features = ["v1_20"] }
 gst-plugin-gtk4 = { version = "0.15.2", features = ["gtk_v4_20"] }
 jni-sys = "0.3"
 
+[build-dependencies]
+glib-build-tools = "0.22"
+
 [profile.release]
 debug = "line-tables-only"

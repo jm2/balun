@@ -44,6 +44,11 @@ pub extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
     }
     println!("GStreamer ready {} ms after main()", started.elapsed().as_millis());
 
+    // Icons GTK lacks; see prepare.sh.
+    if let Err(error) = gtk::gio::resources_register_include!("balun-icons.gresource") {
+        println!("registering the bundled icons failed: {error}");
+    }
+
     balun::logging::init();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "Balun starting");
     let status = app::run();

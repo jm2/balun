@@ -26,7 +26,6 @@ hardware are marked as unmeasured rather than estimated.
   - Home stops the stream after 6–10 s.
   - Pressing Back and then relaunching ends the app: an abort on the emulator, a plain exit on
     the OnePlus 15.
-  - The icon theme is missing.
   - MediaCodec labels 1080i H.264 as progressive, so Balun's auto deinterlacing never engages. The
     picture is combed on the emulator but not on the OnePlus 15.
   - GTK `main` (4.25.2) aborts on one of its own built-in icons unless patched.
@@ -330,8 +329,10 @@ Logs: [Android](android-gtk-exploration/android-switch.log),
     unverified.
 - **Scaling:** GDK chose a fractional scale of 1.25 on the 200 dpi screen, and Balun's
   three-pane layout fit without changes.
-- **Icons:** Pixiewood's `adw` theme doesn't package an icon theme, so most of Balun's icons are
-  missing-image placeholders.
+- **Icons:** Android has no icon theme, so GTK showed placeholders for the 7 of Balun's 23 icons
+  that it doesn't have built in. Fixed: `balun-android/prepare.sh` finds those names and bundles
+  them from adwaita-icon-theme as a GResource, which GTK picks up under the application's resource
+  path. Checked on the emulator.
 - **Under load:** during 1080p60 CPU rendering, key events arrived up to about 8 s late, and one
   was lost.
 
@@ -517,7 +518,7 @@ Not tried.
   least on the emulator.
 - **Hardware MPEG-2 and AC-3** availability is device-specific. The emulator has neither, so
   FFmpeg did all of it.
-- **Icons.** No icon theme is packaged.
+- **Icons.** There is no icon theme; an app has to bundle every icon GTK lacks.
 - **Permissions.** These come from Balun's metainfo, whose `<internet>offline-only</internet>`
   does not produce the INTERNET permission a LAN app needs.
 - **Build inputs.** GTK, libadwaita and Pixiewood are all tracked at `main`. The GTK checkout of
@@ -556,7 +557,6 @@ and release, with startup timing close to desktop. Everyday use would still hit 
 
 - the stream dies a few seconds after leaving the app, with a misleading error;
 - relaunching after Back crashes;
-- most icons are missing;
 - interlaced H.264 through MediaCodec is combed.
 
 Beyond those:
@@ -588,8 +588,6 @@ Beyond those:
   - Add a foreground service and `MediaSession` to the generated project and see whether
     playback survives Home.
   - Try a ConnectivityManager network callback through JNI.
-- **Packaging.** Bundle a symbolic icon subset (for example adwaita-icon-theme's symbolic icons
-  as a GResource) and see whether the icon gap closes.
 - **Other targets.** A Google TV image (D-pad only, 10-foot distance).
 
 ## Decisions that look like the maintainer's (noted, not acted on)
@@ -618,7 +616,7 @@ screenshot shows broadcast content or station names.
 | `play-rs-videotestsrc.png`, `play-rs-hevc-1080p.png` | GStreamer into `gtk4paintablesink`; HEVC through MediaCodec |
 | `interlace-mediacodec-vs-avdec.png` | 1080i H.264 through MediaCodec (combed) beside MPEG-2 through avdec + yadif |
 | `play-rs-fullscreen-notice.png` | Android's first-use fullscreen notice over a GTK fullscreen window |
-| `balun-first-run.png`, `balun-find-by-address.png`, `balun-device-found-redacted.png` | Balun's UI on Android, with the missing icons |
+| `balun-first-run.png`, `balun-find-by-address.png`, `balun-device-found-redacted.png` | Balun's UI on Android, before the icons were bundled |
 | `balun-phone-width-uncollapsed.png`, `balun-phone-width-one-pane-fix.png` | Phone width at `4f5c665`, and with the breakpoint change |
 | `op15-h264-1080i.png` | 1080i H.264 test pattern on the OnePlus 15, not combed |
 | `android-first-tunes.log` | Two tunes to dead channels, then a successful one |
