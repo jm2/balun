@@ -101,6 +101,12 @@ where
             return;
         }
         let Some(controller) = controller.borrow_mut().take() else {
+            // On Android, closing from Recents removes the window while its
+            // shutdown still runs, and that shutdown quits when it ends; Android
+            // then starts Balun again for this launch. Don't cut it short.
+            if cfg!(target_os = "android") {
+                return;
+            }
             eprintln!("Balun cannot create another window after controller shutdown");
             application.quit();
             return;
