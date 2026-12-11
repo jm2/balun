@@ -1,0 +1,4 @@
+option('gst_root', type: 'string', value: '',
+  description: 'GStreamer install tree from scripts/build-gstreamer.sh; enables play-rs and packs GStreamer into the APK')
+option('balun', type: 'boolean', value: false,
+  description: 'Build Balun itself (balun-android/) against libadwaita; needs gst_root')

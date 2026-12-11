@@ -1,0 +1,20 @@
+Skip GPA transitions without a duration instead of aborting.
+
+GTK's own audio-volume-*-symbolic.svg set gpa:transition-type="animate" with
+no gpa:transition-duration; the parser defaults the duration to 0 and
+create_transition() then hits g_assert (duration > 0). Without a system icon
+theme (Android), GTK loads these built-in icons and the app aborts.
+Exploration workaround only, not a proposed fix.
+
+--- a/gtk/svg/gtksvggpa.c
++++ b/gtk/svg/gtksvggpa.c
+@@ -485,7 +485,8 @@ create_transition (SvgElement    *shape,
+   SvgAnimation *a;
+   TimeSpec *begin, *end;
+ 
+-  g_assert (duration > 0);
++  if (duration <= 0)
++    return;
+ 
+   a = svg_animation_new (ANIMATION_TYPE_ANIMATE);
+ 

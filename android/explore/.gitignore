@@ -1,0 +1,9 @@
+# Pixiewood build state, cloned dependency sources, and outputs.
+/.pixiewood/
+/subprojects/*
+!/subprojects/.gitkeep
+/.buildconfig
+/target/
+/apks/
+/balun-android/metainfo.xml
+/.android/

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application" xmlns="https://specifications.freedesktop.org/metainfo/1.0">
+  <id>io.github.jm2.balun.HelloRs</id>
+  <name>Hello Rust</name>
+  <summary>GTK Android backend smoke test</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <releases>
+    <release version="0.0.1" date="2026-12-10"/>
+  </releases>
+</component>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application" xmlns="https://specifications.freedesktop.org/metainfo/1.0">
+  <id>io.github.jm2.balun.PlayRs</id>
+  <name>Balun play toy</name>
+  <summary>Balun's playback pipeline on GTK's Android backend</summary>
+  <!-- Pixiewood only adds android.permission.INTERNET for this. -->
+  <requires>
+    <internet>always</internet>
+  </requires>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <releases>
+    <release version="0.0.1" date="2026-12-10"/>
+  </releases>
+</component>

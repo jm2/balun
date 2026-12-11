@@ -1,0 +1,22 @@
+INFO balun::playback: tune requested channel=ChannelKey { device_id: DeviceId(<redacted>), guide_number: GuideNumber(<redacted>) }
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="requested" elapsed_us=0
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="predecessor_retired" elapsed_us=7
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="handoff_accepted" elapsed_us=31391
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="graph_prepared" elapsed_us=39739
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="http_request_polled" elapsed_us=40213
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="paused_request_returned" elapsed_us=40477
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="http_response_received" elapsed_us=542020
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="http_body_received" elapsed_us=542028
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="appsrc_buffer_accepted" elapsed_us=542170
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="stream_notice_received" elapsed_us=542338
+INFO balun::playback: stream collection source=decodebin3 streams=3 collection=video video/mpeg mpegversion=2; audio audio/x-ac3; audio audio/x-ac3
+INFO balun::playback: streams selected source=decodebin3 selected=video video/mpeg mpegversion=2 width=1280 height=720 profile=main interlace-mode=progressive; audio audio/x-ac3 channels=6 rate=48000
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="audio_sink_buffer" elapsed_us=609926
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="video_sink_buffer" elapsed_us=619441
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="video_paintable_invalidated" elapsed_us=619977
+INFO balun::playback: pipeline playing latency=live=true min=0:00:00.920000000 max=none audio_sinks=autoaudiosink [audio/x-raw channels=2 rate=48000 format=S16LE]; unknown [audio/x-raw channels=2 rate
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="playing_notice_received" elapsed_us=620400
+WARN balun::playback: stream read failed timeout=false
+WARN balun::playback: playback failed category=the selected tuner is offline or unreachable
+INFO balun::playback: pipeline sink statistics at teardown sinks=autoaudiosink [no stats]; unknown [rendered=547 dropped=0]; gtk4paintablesink [rendered=698 dropped=1]
+DEBUG balun::playback::timing: tune observations ended generation=3 outcome="failed" elapsed_us=18691770

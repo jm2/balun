@@ -1,0 +1,16 @@
+# Build environment for Pixiewood's Perl-based generate/build steps (see
+# docs/android-gtk-exploration.md). The SDK, NDK and build trees stay on the host
+# under /var/tmp/balun-android-work and the worktree, mounted at the same paths.
+FROM registry.fedoraproject.org/fedora:45
+
+RUN dnf -y install --setopt=install_weak_deps=False \
+      'perl(Archive::Tar)' 'perl(Glib)' 'perl(Glib::Object::Introspection)' \
+      'perl(IPC::Run)' 'perl(JSON)' 'perl(Set::Scalar)' 'perl(XML::LibXML)' \
+      'perl(XML::LibXSLT)' appstream java-25-openjdk-devel \
+      gcc gcc-c++ glib2 glib2-devel glslc libxml2 meson ninja-build sassc \
+      git cmake unzip which file patch xz python3 python3-packaging pkgconf \
+      gperf bison flex gettext gobject-introspection-devel rustup \
+      perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-Time-Piece \
+    && dnf clean all
+# nasm for x86 codec asm; openssl-libs so the host cargo (mounted in) runs.
+RUN dnf -y install --setopt=install_weak_deps=False nasm openssl-libs && dnf clean all

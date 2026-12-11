@@ -1,0 +1,50 @@
+INFO balun::playback: tune requested channel=ChannelKey { device_id: DeviceId(<redacted>), guide_number: GuideNumber(<redacted>) }
+generation=3 phase="requested" elapsed_us=0
+generation=3 phase="predecessor_retired" elapsed_us=4
+generation=3 phase="handoff_accepted" elapsed_us=17772
+generation=3 phase="graph_prepared" elapsed_us=26592
+generation=3 phase="http_request_polled" elapsed_us=27323
+generation=3 phase="paused_request_returned" elapsed_us=27668
+generation=3 phase="http_response_received" elapsed_us=528950
+generation=3 phase="http_body_received" elapsed_us=528957
+generation=3 phase="appsrc_buffer_accepted" elapsed_us=529075
+generation=3 phase="stream_notice_received" elapsed_us=529179
+INFO balun::playback: streams selected source=decodebin3 selected=audio audio/x-ac3 channels=6 rate=48000; video video/mpeg mpegversion=2 width=1280 h
+generation=3 phase="audio_sink_buffer" elapsed_us=1634908
+generation=3 phase="video_sink_buffer" elapsed_us=1684416
+generation=3 phase="video_paintable_invalidated" elapsed_us=1684682
+generation=3 phase="playing_notice_received" elapsed_us=1748125
+INFO balun::playback: tune requested channel=ChannelKey { device_id: DeviceId(<redacted>), guide_number: GuideNumber(<redacted>) }
+DEBUG balun::playback::timing: tune observations ended generation=3 outcome="superseded" elapsed_us=9034152
+generation=4 phase="requested" elapsed_us=0
+generation=4 phase="predecessor_retired" elapsed_us=55324
+generation=4 phase="handoff_accepted" elapsed_us=87247
+generation=4 phase="graph_prepared" elapsed_us=87795
+generation=4 phase="http_request_polled" elapsed_us=88253
+generation=4 phase="paused_request_returned" elapsed_us=88452
+generation=4 phase="http_response_received" elapsed_us=589594
+generation=4 phase="http_body_received" elapsed_us=589598
+generation=4 phase="appsrc_buffer_accepted" elapsed_us=589660
+generation=4 phase="stream_notice_received" elapsed_us=589767
+INFO balun::playback: streams selected source=decodebin3 selected=audio audio/x-ac3 channels=6 rate=48000; video video/mpeg mpegversion=2 width=1280 h
+generation=4 phase="audio_sink_buffer" elapsed_us=1125350
+generation=4 phase="video_sink_buffer" elapsed_us=1138167
+generation=4 phase="video_paintable_invalidated" elapsed_us=1138268
+generation=4 phase="playing_notice_received" elapsed_us=1198577
+INFO balun::playback: tune requested channel=ChannelKey { device_id: DeviceId(<redacted>), guide_number: GuideNumber(<redacted>) }
+DEBUG balun::playback::timing: tune observations ended generation=4 outcome="superseded" elapsed_us=9490057
+generation=5 phase="requested" elapsed_us=0
+generation=5 phase="predecessor_retired" elapsed_us=54137
+generation=5 phase="handoff_accepted" elapsed_us=70517
+generation=5 phase="graph_prepared" elapsed_us=71021
+generation=5 phase="http_request_polled" elapsed_us=71436
+generation=5 phase="paused_request_returned" elapsed_us=71505
+generation=5 phase="http_response_received" elapsed_us=572252
+generation=5 phase="http_body_received" elapsed_us=572256
+generation=5 phase="appsrc_buffer_accepted" elapsed_us=572331
+generation=5 phase="stream_notice_received" elapsed_us=572464
+INFO balun::playback: streams selected source=decodebin3 selected=audio audio/x-ac3 channels=2 rate=48000; video video/mpeg mpegversion=2 width=704 he
+generation=5 phase="audio_sink_buffer" elapsed_us=1299402
+generation=5 phase="video_sink_buffer" elapsed_us=1342938
+generation=5 phase="video_paintable_invalidated" elapsed_us=1343062
+generation=5 phase="playing_notice_received" elapsed_us=1390919

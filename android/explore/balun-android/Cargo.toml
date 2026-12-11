@@ -1,0 +1,29 @@
+[package]
+name = "balun-android"
+# Matches Balun: app.rs and ui/ read env!("CARGO_PKG_VERSION") from this crate.
+version = "0.2.5"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+balun = { path = "../../..", features = ["desktop"] }
+# What Balun's binary modules (src/app.rs, src/ui) import directly.
+adw = { version = "0.9", package = "libadwaita", features = ["v1_6"] }
+gtk = { version = "0.11", package = "gtk4", features = ["v4_16"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tempfile = "3.27"
+tracing = "0.1"
+# Android glue.
+explore-android-common = { path = "../common" }
+gstreamer = { version = "0.25", default-features = false, features = ["v1_20"] }
+gst-plugin-gtk4 = { version = "0.15.2", features = ["gtk_v4_20"] }
+jni-sys = "0.3"
+
+[profile.release]
+debug = "line-tables-only"

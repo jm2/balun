@@ -1,0 +1,40 @@
+INFO balun::playback: tune requested channel=ChannelKey { device_id: DeviceId(<redacted>), guide_number: GuideNumber(<redacted>) }
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="requested" elapsed_us=0
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="predecessor_retired" elapsed_us=8
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="handoff_accepted" elapsed_us=27912
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="graph_prepared" elapsed_us=30368
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="http_request_polled" elapsed_us=30910
+DEBUG balun::playback::timing: tune startup phase generation=3 phase="paused_request_returned" elapsed_us=31074
+WARN balun::playback: stream request failed before a response connect=false timeout=true
+WARN balun::playback: playback failed category=the selected tuner is offline or unreachable
+INFO balun::playback: pipeline sink statistics at teardown sinks=none
+DEBUG balun::playback::timing: tune observations ended generation=3 outcome="failed" elapsed_us=10033340
+INFO balun::playback: tune requested channel=ChannelKey { device_id: DeviceId(<redacted>), guide_number: GuideNumber(<redacted>) }
+DEBUG balun::playback::timing: tune startup phase generation=4 phase="requested" elapsed_us=0
+DEBUG balun::playback::timing: tune startup phase generation=4 phase="predecessor_retired" elapsed_us=10
+DEBUG balun::playback::timing: tune startup phase generation=4 phase="handoff_accepted" elapsed_us=19014
+DEBUG balun::playback::timing: tune startup phase generation=4 phase="graph_prepared" elapsed_us=20184
+DEBUG balun::playback::timing: tune startup phase generation=4 phase="http_request_polled" elapsed_us=21352
+DEBUG balun::playback::timing: tune startup phase generation=4 phase="paused_request_returned" elapsed_us=21549
+WARN balun::playback: stream request failed before a response connect=false timeout=true
+WARN balun::playback: playback failed category=the selected tuner is offline or unreachable
+INFO balun::playback: pipeline sink statistics at teardown sinks=none
+DEBUG balun::playback::timing: tune observations ended generation=4 outcome="failed" elapsed_us=10024171
+INFO balun::playback: tune requested channel=ChannelKey { device_id: DeviceId(<redacted>), guide_number: GuideNumber(<redacted>) }
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="requested" elapsed_us=0
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="predecessor_retired" elapsed_us=5
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="handoff_accepted" elapsed_us=19168
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="graph_prepared" elapsed_us=19638
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="http_request_polled" elapsed_us=20049
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="paused_request_returned" elapsed_us=20186
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="http_response_received" elapsed_us=521500
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="http_body_received" elapsed_us=521511
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="appsrc_buffer_accepted" elapsed_us=521656
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="stream_notice_received" elapsed_us=521802
+INFO balun::playback: stream collection source=decodebin3 streams=3 collection=video video/mpeg mpegversion=2; audio audio/x-ac3; audio audio/x-ac3
+INFO balun::playback: streams selected source=decodebin3 selected=audio audio/x-ac3 channels=6 rate=48000; video video/mpeg mpegversion=2 width=1280 height=720 profile=main interlace-mode=progressive
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="audio_sink_buffer" elapsed_us=1204532
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="video_sink_buffer" elapsed_us=1261789
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="video_paintable_invalidated" elapsed_us=1262564
+INFO balun::playback: pipeline playing latency=live=true min=0:00:00.920000000 max=none audio_sinks=autoaudiosink [audio/x-raw channels=2 rate=48000 format=S16LE]; unknown [audio/x-raw channels=2 rate=48000 format=S16LE] video_decoder="software" deinterlacing=deinterlace method=yadif negotiated-framerate=60000/1001
+DEBUG balun::playback::timing: tune startup phase generation=5 phase="playing_notice_received" elapsed_us=1264510
