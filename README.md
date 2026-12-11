@@ -527,6 +527,8 @@ CI automatically runs on every push/PR:
 - **MSRV** — `cargo check --all-features` on the declared Rust 1.98 minimum
 - **Linux desktop** — builds, lints, and tests the desktop shell, runs `--probe-playback`, and
   drives the Wayland lifecycle smokes
+- **Android** — builds the arm64 and x86_64 APKs against cached GTK and GStreamer builds, runs
+  strict Clippy for Android, and reopens each APK to check its contents, imports, and permissions
 - **macOS and Windows compile/package smoke** — native toolkit SDKs, strict Clippy over the desktop
   and diagnostic targets in both profiles, playback transport tests, macOS app staging, Windows
   x86_64 and ARM64 ZIP staging, and installed-runtime probes
@@ -534,11 +536,12 @@ CI automatically runs on every push/PR:
   fails on `main` too, and a comparison of the macOS and Windows packages' bundled native
   libraries with Homebrew and MSYS2 that opens an issue when they move
 - **Release candidate** (manual) — verifies an annotated `v` tag against every version
-  declaration, builds internal diagnostics and 12 public binary artifacts, requires the exact
+  declaration, builds internal diagnostics and 14 public binary artifacts, requires the exact
   inventory with `SHA256SUMS.txt`, and creates a draft release from a job that checks out no
   source. The public set is two Flatpaks; Debian amd64 and arm64, RPM x86_64 and aarch64, and Arch
-  x86_64 packages; an Apple Silicon DMG; and x86_64 and ARM64 Windows ZIPs and installers. Every
-  action it runs is pinned to an immutable commit
+  x86_64 packages; an Apple Silicon DMG; x86_64 and ARM64 Windows ZIPs and installers; and arm64
+  and x86_64 Android APKs, signed by another job that checks out no source. Every action it runs
+  is pinned to an immutable commit
 
 CI and Linux release job containers use reviewed image-index digests, checked against an
 [explicit inventory](docs/build-input-pins.md). Pinning packages installed afterward and other
@@ -577,6 +580,8 @@ deferred (H2.1); releases so far used unsigned annotated tags by maintainer appr
 repeats the check, builds every artifact from that one commit, verifies the exact inventory, and
 creates a draft GitHub release with `SHA256SUMS.txt` and the changelog section as its notes. It
 refuses to touch a release that is already published; publishing the draft is a manual step.
+The APKs are signed with the key in the `android-release` environment (`ANDROID_KEYSTORE`, base64,
+and `ANDROID_KEYSTORE_PASSWORD`); without it, no release is made.
 
 ### Release component policy
 

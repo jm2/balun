@@ -113,6 +113,8 @@ No trusted signing identities are designated; H2.1 and H2.3 remain unchecked
 and paused. On 2026-09-24 the maintainer kept signing deferred and also deferred
 the rest of H2.2 ([#184]) and H2.4 ([#186]); their landed slices stay.
 Independent correctness fixes may continue.
+On 2026-12-11 the maintainer designated one key for Android releases (V2.10), held in the
+`android-release` environment; other signing stays paused.
 
 - [ ] **H2.1 — Enforce release source identity.** Define trusted signers and
   reviewed-source ancestry, enforce the chosen tag policy before building,

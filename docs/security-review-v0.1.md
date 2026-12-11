@@ -506,7 +506,8 @@ It does not finish H3.4's consolidated review or decide H3.5's recovery policy.
 
 - `ci.yml` and `release.yml`: top-level `permissions: contents: read`, no
   GitHub token permission elevation in any job, `persist-credentials: false`
-  on every checkout, no secrets, no `pull_request_target`; `dtolnay/rust-toolchain` and `msys2/setup-msys2`
+  on every checkout, no secrets except Android release signing (see 2026-12-11 below),
+  no `pull_request_target`; `dtolnay/rust-toolchain` and `msys2/setup-msys2`
   pinned by SHA; actionlint pinned by SHA-256; markdownlint, taplo, and
   yamllint pinned by version; a `cargo audit` job; `--locked` on every cargo
   step; `Cargo.lock` committed; Dependabot for cargo, rust-toolchain, and
@@ -672,6 +673,9 @@ Still open:
 
 - **Unsafe code:** only `src/android.rs`, compiled for Android alone: the entry point, environment
   setup before any other thread starts, and JNI calls, each with a SAFETY note.
+- **Signing:** one release key, in the `android-release` environment that only `release.yml` on
+  `main` can use. Its job checks out no code, takes the two APKs by exact artifact name, and
+  checks the signing certificate's SHA-256. Pull requests and CI use a throwaway key.
 - **Permissions:** network, a media foreground service, a wake lock, and task reordering for
   GTK. `android/build.sh` reopens each APK and requires exactly that list, exactly the staged
   files, and no import beyond the built libraries and Android's own.
