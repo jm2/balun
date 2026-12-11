@@ -187,6 +187,24 @@ impl ResponsiveLayout {
         self.apply();
     }
 
+    /// Follow a newly accepted selection. Playback has stopped, so leave the
+    /// player for the channel list. Only a different device also moves between
+    /// Devices and Channels: a reload or refresh selects the same device again,
+    /// and must not undo the user going Back to Devices.
+    fn follow_selection(
+        &self,
+        previous: Option<balun::domain::DeviceId>,
+        current: Option<balun::domain::DeviceId>,
+    ) {
+        let mut state = self.state.get();
+        state.inner_show_content = false;
+        if current != previous {
+            state.outer_show_content = current.is_some();
+        }
+        self.state.set(state);
+        self.apply();
+    }
+
     fn show_channels(&self) {
         let mut state = self.state.get();
         state.outer_show_content = true;
@@ -1621,11 +1639,12 @@ fn spawn_snapshot_reducer(
     gtk::glib::MainContext::default().spawn_local(async move {
         while snapshots.changed().await.is_ok() {
             let candidate = Arc::clone(&snapshots.borrow_and_update());
-            let (can_replace, selection_changed) = {
+            let (can_replace, selection_changed, previous_device) = {
                 let current = accepted.borrow();
                 (
                     candidate.can_replace(&current),
                     candidate.selection_generation() > current.selection_generation(),
+                    current.selected_device(),
                 )
             };
             if !can_replace {
@@ -1637,9 +1656,7 @@ fn spawn_snapshot_reducer(
             }
 
             if selection_changed {
-                // A newly authoritative device selection starts at its own
-                // channel list even if the previous device was playing.
-                layout.show_channels();
+                layout.follow_selection(previous_device, candidate.selected_device());
             }
 
             // A confirmation shown under an earlier observation generation
@@ -1656,7 +1673,6 @@ fn spawn_snapshot_reducer(
             }
             device_sidebar.apply_snapshot(&candidate);
             channel_sidebar.apply_snapshot(&candidate);
-            layout.set_device_selected(candidate.selected_device().is_some());
             let discovery = candidate.discovery();
             let exact_searches = candidate.exact_searches();
             accepted.replace(candidate);
@@ -3366,6 +3382,7 @@ mod tests {
                 // stop for the mutation.
                 let phase = Rc::new(Cell::new(0_u8));
                 let device_selection = device_sidebar.selection().clone();
+                let outer = device_and_content.clone();
                 let player_status = Rc::clone(&player_view);
                 let driver_handle = handle.clone();
                 let refresh_state = Arc::clone(&refresh_calls);
@@ -3397,6 +3414,16 @@ mod tests {
                         .map(|model| model.n_items())
                         .unwrap_or(0);
                     match phase.get() {
+                        // Fullscreen forces the player page, so going Back to
+                        // Devices could not be tested there.
+                        0 if window_weak.upgrade().is_some_and(|w| w.is_fullscreen()) => {
+                            fail_window_smoke(
+                                &driver_failure,
+                                &driver_application,
+                                "the window smoke needs a compositor that keeps windows windowed"
+                                    .into(),
+                            );
+                        }
                         0 => {
                             if driver_handle
                                 .try_send(ControllerCommand::RefreshLocalDiscovery)
@@ -3441,6 +3468,17 @@ mod tests {
                                 );
                                 return gtk::glib::ControlFlow::Continue;
                             }
+                            if !outer.shows_content() {
+                                fail_window_smoke(
+                                    &driver_failure,
+                                    &driver_application,
+                                    "selecting a device must show its channels".into(),
+                                );
+                                return gtk::glib::ControlFlow::Continue;
+                            }
+                            // Go Back to Devices. Reloading the same device
+                            // must not undo that.
+                            outer.set_show_content(false);
                             stop_baseline.set(stop_calls);
                             reload_generation.set(Some(snapshot.selection_generation()));
                             reload_button.emit_clicked();
@@ -3466,6 +3504,14 @@ mod tests {
                             && reducer_generation == snapshot.selection_generation()
                             && reload_button.is_sensitive() =>
                         {
+                            if outer.shows_content() {
+                                fail_window_smoke(
+                                    &driver_failure,
+                                    &driver_application,
+                                    "reloading the same device undid Back to Devices".into(),
+                                );
+                                return gtk::glib::ControlFlow::Continue;
+                            }
                             if refresh_state.load(Ordering::SeqCst) != 1 {
                                 fail_window_smoke(
                                     &driver_failure,
@@ -3510,6 +3556,14 @@ mod tests {
                             && reducer_generation == snapshot.selection_generation()
                             && stop_calls > stop_baseline.get() =>
                         {
+                            if !outer.shows_content() {
+                                fail_window_smoke(
+                                    &driver_failure,
+                                    &driver_application,
+                                    "selecting another device must show its channels".into(),
+                                );
+                                return gtk::glib::ControlFlow::Continue;
+                            }
                             // The admission stop (and any fail-safe repeat for
                             // the new selection generation) has fired. Baseline
                             // again with the reducer settled, so only the
@@ -3536,6 +3590,14 @@ mod tests {
                             && refresh_state.load(Ordering::SeqCst) == 2
                             && stop_calls > stop_baseline.get() =>
                         {
+                            if outer.shows_content() {
+                                fail_window_smoke(
+                                    &driver_failure,
+                                    &driver_application,
+                                    "losing the selected device must return to Devices".into(),
+                                );
+                                return gtk::glib::ControlFlow::Continue;
+                            }
                             if player_status.playback_status().label() != "Stopped" {
                                 fail_window_smoke(
                                     &driver_failure,

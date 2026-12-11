@@ -304,17 +304,6 @@ dbus-run-session -- \
         playback::fake_device_e2e::tests::fake_device_production_session_failure_releases_the_tuner -- \
         --exact --ignored --nocapture
 
-# The window release smoke asserts GTK's Wayland backend, so it runs only
-# under the selected headless Wayland compositor; the optional Xvfb fallback
-# keeps every other lifecycle smoke usable.
-if [ "$selected_backend" = wayland ]; then
-    dbus-run-session -- \
-        timeout --signal=TERM --kill-after=5s 60s \
-        cargo test --locked --features desktop --bin balun \
-            ui::window::tests::fake_device_window_releases_tuners_on_device_change_mutation_and_close -- \
-            --exact --ignored --nocapture
-fi
-
 dbus-run-session -- \
     timeout --signal=TERM --kill-after=5s 30s \
     cargo test --locked --features desktop --bin balun \
@@ -368,8 +357,9 @@ dbus-run-session -- \
 
 # Weston kiosk-shell intentionally keeps every top-level window fullscreen,
 # and a bare Xvfb server has no window manager to acknowledge fullscreen state.
-# Use a fresh headless Wayland desktop shell for the one real enter/exit round
-# trip after all established kiosk lifecycle/video smokes have completed.
+# Use a fresh headless Wayland desktop shell, after the kiosk smokes, for the
+# real enter/exit round trip and for the window release smoke, whose Back
+# navigation fullscreen would override.
 if [ "$selected_backend" = wayland ]; then
     stop_compositor
     start_wayland \
@@ -381,6 +371,11 @@ if [ "$selected_backend" = wayland ]; then
         timeout --signal=TERM --kill-after=5s 30s \
         cargo test --locked --features desktop --bin balun \
             ui::window::tests::wayland_fullscreen_round_trip_protects_and_restores_navigation -- \
+            --exact --ignored --nocapture
+    dbus-run-session -- \
+        timeout --signal=TERM --kill-after=5s 60s \
+        cargo test --locked --features desktop --bin balun \
+            ui::window::tests::fake_device_window_releases_tuners_on_device_change_mutation_and_close -- \
             --exact --ignored --nocapture
 fi
 
