@@ -1,7 +1,8 @@
-# The Android packages, for ci.yml and release.yml. ubuntu-24.04 already has the Android SDK,
-# NDK, and Java that android/build.sh names, though it keeps only the newest NDK of each
-# major version. The APKs carry a throwaway signature; only release.yml's android-sign job
-# has the real key.
+# The Android package, for ci.yml and release.yml: one APK with the arm64 and
+# x86_64 libraries. ubuntu-24.04 already has the Android SDK, NDK, and Java that
+# android/build.sh names, though it keeps only the newest NDK of each major
+# version. The APK carries a throwaway signature; only release.yml's
+# android-sign job has the real key.
 name: Android
 
 on:
@@ -17,17 +18,9 @@ permissions:
 
 jobs:
   apk:
-    name: APK ${{ matrix.abi }}
+    name: APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - abi: arm64-v8a
-            arch: aarch64
-          - abi: x86_64
-            arch: x86_64
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,44 +53,66 @@ jobs:
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ steps.release-rust.outputs.toolchain }}
-          targets: ${{ matrix.arch }}-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
           components: clippy
 
-      # GTK and GStreamer take most of the build and rarely change. Save them as
-      # soon as they're built, whatever happens to Balun after.
+      # GTK and GStreamer take most of the build and rarely change. Each ABI's
+      # libraries are saved as soon as they're built, whatever happens after.
       - name: Name the native libraries
         if: inputs.ref == ''
         id: libraries
-        run: echo "key=android-${{ matrix.abi }}-$(android/build.sh ${{ matrix.abi }} inputs)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "arm64=android-arm64-v8a-$(android/build.sh arm64-v8a inputs)" >> "$GITHUB_OUTPUT"
+          echo "x86_64=android-x86_64-$(android/build.sh x86_64 inputs)" >> "$GITHUB_OUTPUT"
 
-      - name: Restore the native libraries
+      - name: Restore the arm64 libraries
         if: inputs.ref == ''
-        id: restore
+        id: restore-arm64
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/android/${{ matrix.abi }}/root
-          key: ${{ steps.libraries.outputs.key }}
+          path: target/android/arm64-v8a/root
+          key: ${{ steps.libraries.outputs.arm64 }}
 
-      - name: Build the native libraries
-        run: android/build.sh ${{ matrix.abi }} libraries
+      - name: Build the arm64 libraries
+        run: android/build.sh arm64-v8a libraries
 
-      - name: Save the native libraries
-        if: inputs.ref == '' && steps.restore.outputs.cache-hit != 'true'
+      - name: Save the arm64 libraries
+        if: inputs.ref == '' && steps.restore-arm64.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/android/${{ matrix.abi }}/root
-          key: ${{ steps.libraries.outputs.key }}
+          path: target/android/arm64-v8a/root
+          key: ${{ steps.libraries.outputs.arm64 }}
+
+      - name: Restore the x86_64 libraries
+        if: inputs.ref == ''
+        id: restore-x86_64
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/android/x86_64/root
+          key: ${{ steps.libraries.outputs.x86_64 }}
+
+      - name: Build the x86_64 libraries
+        run: android/build.sh x86_64 libraries
+
+      - name: Save the x86_64 libraries
+        if: inputs.ref == '' && steps.restore-x86_64.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/android/x86_64/root
+          key: ${{ steps.libraries.outputs.x86_64 }}
 
       - name: Lint Balun for Android
-        run: android/build.sh ${{ matrix.abi }} check
+        run: |
+          android/build.sh arm64-v8a check
+          android/build.sh x86_64 check
 
       - name: Build the APK
-        run: android/build.sh ${{ matrix.abi }}
+        run: android/build.sh
 
       - name: Upload the APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: balun-android-${{ matrix.arch }}-debug
-          path: dist/balun-android-${{ matrix.arch }}-debug.apk
+          name: balun-android-debug
+          path: dist/balun-android-debug.apk
           if-no-files-found: error
           retention-days: 7
