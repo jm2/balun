@@ -65,7 +65,9 @@ impl ResponsiveLayoutDecision {
 impl ResponsiveLayoutState {
     const fn decision(self) -> ResponsiveLayoutDecision {
         ResponsiveLayoutDecision {
-            outer_collapsed: self.medium_width || self.fullscreen,
+            // libadwaita applies only the last matching breakpoint, so the
+            // compact one replaces the medium one instead of adding to it.
+            outer_collapsed: self.medium_width || self.compact_width || self.fullscreen,
             inner_collapsed: self.compact_width || self.fullscreen,
             outer_show_content: self.fullscreen || self.outer_show_content,
             inner_show_content: self.fullscreen || self.inner_show_content,
@@ -2348,6 +2350,23 @@ mod tests {
         assert!(state.decision().devices_presented());
         state.fullscreen = true;
         assert!(!state.decision().devices_presented());
+    }
+
+    #[test]
+    fn compact_width_alone_collapses_both_sidebars() {
+        let state = ResponsiveLayoutState {
+            medium_width: false,
+            compact_width: true,
+            fullscreen: false,
+            outer_show_content: false,
+            inner_show_content: false,
+            outer_content_can_pop: true,
+            inner_content_can_pop: true,
+        };
+        let decision = state.decision();
+        assert!(decision.outer_collapsed);
+        assert!(decision.inner_collapsed);
+        assert!(decision.devices_presented());
     }
 
     #[test]
