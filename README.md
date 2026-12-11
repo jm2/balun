@@ -190,7 +190,7 @@ Applications.
 
 Android 12 or later: `balun-android-aarch64.apk` for phones, tablets, and ARM laptops, or
 `balun-android-x86_64.apk` for x86 devices. Open it on the device and allow the install, or run
-`adb install`. Balun is not on Google Play.
+`adb install balun-android-aarch64.apk` (or the x86_64 file). Balun is not on Google Play.
 
 ---
 
@@ -567,7 +567,8 @@ the expected value), and `upstream_version` plus `Version` in `build-aux/rpm/bal
 (`0.2.0-alpha.1` and `0.2.0~alpha.1`), add the `## [version]` changelog section and its compare
 link, add the
 `<release>` to the AppStream metainfo, and record the bundled native libraries' versions that the
-daily check compares against. Commit all of them, `build-aux/packaging/bundled-versions.txt`
+daily check compares against. Check the Android sources for security releases by hand
+([how](android/README.md#build)). Commit all of them, `build-aux/packaging/bundled-versions.txt`
 included (the check reads it from `main`), then confirm they agree before tagging:
 
 ```bash

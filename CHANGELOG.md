@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Preview Android packages for arm64 and x86_64 (Android 12 or later). A channel keeps playing
-  after Home or with the screen locked, until its notification or Android's media controls stop it.
+  after Home or with the screen locked, until a call, its notification, or Android's media controls
+  stop it.
 
 ### Fixed
 

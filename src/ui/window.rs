@@ -546,14 +546,18 @@ pub(crate) fn build(
     window
 }
 
-/// Set by the app's Quit, whose close request is not a Back press.
+/// Set while the app's Quit closes the window, so its request is not a Back press.
 #[cfg(target_os = "android")]
 static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Let the next close request quit rather than act as Back.
+/// Close `window` for the app's Quit. GTK emits the close request inside
+/// `close()`, so the flag covers that request alone: if an open dialog takes
+/// it instead, the next Back still steps back.
 #[cfg(target_os = "android")]
-pub(crate) fn quit_on_close() {
+pub(crate) fn close_to_quit(window: &gtk::Window) {
     QUITTING.store(true, std::sync::atomic::Ordering::Relaxed);
+    window.close();
+    QUITTING.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// GTK turns Android's Back into a request to close the window. Close a menu,

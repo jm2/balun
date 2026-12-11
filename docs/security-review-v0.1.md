@@ -681,8 +681,8 @@ Still open:
   files, and no import beyond the built libraries and Android's own.
 - **Background playback:** the service runs only while a channel plays and holds a partial wake
   lock, a Wi-Fi lock, and audio focus. Its notification names no channel or device. It stops
-  playback on its pause or stop control, permanent loss of audio focus, unplugged headphones, or
-  when Android refuses to run it.
+  playback on its pause or stop control, a call or another player taking or refusing audio focus,
+  unplugged headphones, or when Android refuses to run it.
 - **Data:** settings sit in the app's private directory; Android backup is off.
 - **Not covered:** Android 12 to 15, a packaged runtime probe, and third-party notices (H1.3).
   The daily bundled-library check doesn't cover the Android sources; they are checked by hand.

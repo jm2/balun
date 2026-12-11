@@ -65,7 +65,8 @@ where
                 // settings wait. Startup cancellation also joins the controller.
                 if let Some(window) = existing_window(application) {
                     #[cfg(target_os = "android")]
-                    ui::window::quit_on_close();
+                    ui::window::close_to_quit(&window);
+                    #[cfg(not(target_os = "android"))]
                     window.close();
                 } else if quit_starting.get() {
                     quit_cancel.cancel();

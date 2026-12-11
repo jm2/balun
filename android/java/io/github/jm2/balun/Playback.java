@@ -23,6 +23,7 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.view.WindowManager;
+import java.lang.ref.WeakReference;
 
 /**
  * What playback needs from Android, driven by src/android.rs.
@@ -38,6 +39,8 @@ public final class Playback extends Service {
     /** All used on Android's main thread only. */
     private static boolean playing;
     private static boolean watchingActivities;
+    /** The activity GTK shows now; Android may have replaced the one that started playback. */
+    private static WeakReference<Activity> shown = new WeakReference<>(null);
     private static Playback service;
 
     private MediaSession session;
@@ -67,13 +70,14 @@ public final class Playback extends Service {
         activity.runOnUiThread(
                 () -> {
                     playing = description != null;
-                    keepScreenOn(activity);
+                    watchActivities(activity);
+                    Activity current = shown.get();
+                    keepScreenOn(current != null ? current : activity);
                     if (!playing) {
                         // A service that hasn't started yet sees `playing` when it does.
                         if (service != null) service.stopSelf();
                         return;
                     }
-                    watchRecreatedActivities(activity.getApplication());
                     try {
                         activity.startForegroundService(
                                 new Intent(activity, Playback.class)
@@ -94,14 +98,20 @@ public final class Playback extends Service {
         }
     }
 
-    /** Android recreates the activity for some settings changes; GTK moves to the new one. */
-    private static void watchRecreatedActivities(Application application) {
+    /**
+     * Android recreates the activity for some settings changes, and GTK moves to the new one.
+     * Both this and setPlaying() run on the UI thread, so whichever runs last decides.
+     */
+    private static void watchActivities(Activity activity) {
         if (watchingActivities) return;
         watchingActivities = true;
+        shown = new WeakReference<>(activity);
+        Application application = activity.getApplication();
         application.registerActivityLifecycleCallbacks(
                 new Application.ActivityLifecycleCallbacks() {
                     @Override
                     public void onActivityCreated(Activity activity, Bundle state) {
+                        shown = new WeakReference<>(activity);
                         keepScreenOn(activity);
                     }
 
@@ -207,10 +217,11 @@ public final class Playback extends Service {
                                         .setMediaSession(session.getSessionToken())
                                         .setShowActionsInCompactView(0))
                         .build());
-        // Android grants focus to a foreground service, so ask only now. Another
-        // app that starts playing for good takes over, as from any player.
+        // Android grants focus to a foreground service, so ask only now. Live TV
+        // can't pause, so a call or another player that takes the sound stops it,
+        // and so does a refusal, as during a call.
         if (focus == null) {
-            focus =
+            AudioFocusRequest request =
                     new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                             .setAudioAttributes(
                                     new AudioAttributes.Builder()
@@ -219,10 +230,19 @@ public final class Playback extends Service {
                                             .build())
                             .setOnAudioFocusChangeListener(
                                     change -> {
-                                        if (change == AudioManager.AUDIOFOCUS_LOSS) stopPlayback();
+                                        if (change == AudioManager.AUDIOFOCUS_LOSS
+                                                || change
+                                                        == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                                            stopPlayback();
+                                        }
                                     })
                             .build();
-            getSystemService(AudioManager.class).requestAudioFocus(focus);
+            if (getSystemService(AudioManager.class).requestAudioFocus(request)
+                    == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                focus = request;
+            } else {
+                stopPlayback();
+            }
         }
         if (!playing) stopSelf();
         return START_NOT_STICKY;

@@ -35,8 +35,13 @@ unsafe extern "C" {
 /// Run Balun. GTK's runtime looks this symbol up by name.
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
+    // Before Balun starts a thread of its own.
+    let saves_settings = prepare_environment();
     copy_output_to_logcat();
-    prepare_environment();
+    if !saves_settings {
+        // Logging hasn't started yet.
+        eprintln!("GTK's app directory has moved; Balun will not save settings");
+    }
     crate::logging::init();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "Balun starting");
 
@@ -60,18 +65,21 @@ pub extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
     unsafe { libc::_exit(status.into()) }
 }
 
-/// Give the process what a desktop session would have set.
-fn prepare_environment() {
+/// Give the process what a desktop session would have set. GLib, GStreamer, and
+/// fontconfig read it, fontconfig to find its font cache. Returns whether HOME
+/// was set, which settings need.
+fn prepare_environment() -> bool {
     // GTK's runtime unpacks the APK's assets into `<app>/files` and names
     // `<app>/files/share` here. Settings live under HOME, so take nothing else.
     let app_dir = glib::system_data_dirs()
         .first()
         .filter(|share| share.ends_with("files/share"))
         .and_then(|share| Some(share.parent()?.parent()?.to_path_buf()));
-    if app_dir.is_none() {
-        eprintln!("GTK's app directory has moved; Balun will not save settings");
-    }
-    // SAFETY: none of Balun's threads that read the environment exist yet.
+    let saves_settings = app_dir.is_some();
+    // SAFETY: Balun has started no thread yet. Android's runtime threads are
+    // running and Bionic does not lock the environment against them, but they
+    // don't read it once the app has started. GStreamer's own Android setup
+    // (`gst/gstandroid.c`) writes HOME and its cache paths the same way.
     unsafe {
         if let Some(app_dir) = app_dir {
             std::env::set_var("HOME", &app_dir);
@@ -84,6 +92,7 @@ fn prepare_environment() {
         // Android does not let an app start GStreamer's plugin scanner.
         std::env::set_var("GST_REGISTRY_FORK", "no");
     }
+    saves_settings
 }
 
 /// The directory Android unpacked the APK's native libraries into.
@@ -140,8 +149,9 @@ pub(crate) fn set_playing(window: &gtk::Window, labels: Option<&PlayerLabels>) {
     // here. The names and signatures match Android's API and Playback.java.
     let called = unsafe {
         let java = Java(gdk_android_display_get_env(ptr::null_mut()));
-        let activity = gdk_android_toplevel_get_activity(surface.as_ptr().cast());
         java.in_frame(|java| {
+            // A new local reference, which the frame releases.
+            let activity = gdk_android_toplevel_get_activity(surface.as_ptr().cast());
             java.set_playing(
                 activity,
                 labels
@@ -168,16 +178,21 @@ pub extern "system" fn Java_io_github_jm2_balun_Playback_stopPlayback(
     _env: *mut JNIEnv,
     _class: jclass,
 ) {
-    glib::MainContext::default().invoke(|| {
-        let application = gtk::gio::Application::default().and_downcast::<gtk::Application>();
-        for window in application
-            .iter()
-            .flat_map(|application| application.windows())
-        {
-            let action = format!("win.{STOP_PLAYBACK}");
-            let _ = gtk::prelude::WidgetExt::activate_action(&window, &action, None);
-        }
-    });
+    // This is Android's UI thread, so hand the stop to the GTK thread, at the
+    // priority of input: while video plays, GTK redraws and never reaches idle.
+    // Dropping the handle leaves the task to run.
+    drop(
+        glib::MainContext::default().spawn_with_priority(glib::Priority::DEFAULT, async {
+            let application = gtk::gio::Application::default().and_downcast::<gtk::Application>();
+            for window in application
+                .iter()
+                .flat_map(|application| application.windows())
+            {
+                let action = format!("win.{STOP_PLAYBACK}");
+                let _ = gtk::prelude::WidgetExt::activate_action(&window, &action, None);
+            }
+        }),
+    );
 }
 
 /// The window action behind Android's media controls.
