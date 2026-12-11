@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from the runtime's `codecs-extra` extension, as before.
 - Windows narrower than 700 px show one page at a time instead of squeezing the device and channel
   lists side by side.
+- The channel list no longer stays empty after selecting a device whose lineup loads very quickly.
 
 ## [0.2.5] — 2026-12-06
 

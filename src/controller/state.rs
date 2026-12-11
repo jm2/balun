@@ -845,14 +845,18 @@ impl ApplicationSnapshot {
                 })
     }
 
+    /// Loading a lineup also fills in that device's metadata. Reducers see only
+    /// the latest publication, so when selections have advanced, any of the
+    /// skipped ones may have completed and enriched its device.
     fn selection_completion_may_enrich(&self, device_id: DeviceId, previous: &Self) -> bool {
-        self.selection_generation == previous.selection_generation
-            && self.selected_device == Some(device_id)
-            && previous.selected_lineup.status == SelectedLineupStatus::Loading
-            && matches!(
-                self.selected_lineup.status,
-                SelectedLineupStatus::Ready | SelectedLineupStatus::Failed(_)
-            )
+        self.selection_generation > previous.selection_generation
+            || self.selection_generation == previous.selection_generation
+                && self.selected_device == Some(device_id)
+                && previous.selected_lineup.status == SelectedLineupStatus::Loading
+                && matches!(
+                    self.selected_lineup.status,
+                    SelectedLineupStatus::Ready | SelectedLineupStatus::Failed(_)
+                )
     }
 }
 
@@ -1400,6 +1404,71 @@ mod tests {
         .unwrap();
 
         assert!(ready.can_replace(&loading));
+    }
+
+    /// The window reads only the latest publication, so a lineup that loads
+    /// before the main loop runs again arrives without its Loading state.
+    #[test]
+    fn a_selection_whose_loading_state_was_skipped_still_replaces_the_previous_one() {
+        let (first, second) = (first_id(), second_id());
+        let discovery_generation = OperationGeneration::new(3);
+        let address = "192.0.2.10:65001".parse().unwrap();
+        let bare = |id| DeviceSummary::new(id, None, None, None, address, vec![address]).unwrap();
+        let enriched = |id| {
+            let name = Some("Enriched tuner".to_owned());
+            let model = Some("Synthetic model".to_owned());
+            DeviceSummary::new(id, name, model, Some(4), address, vec![address]).unwrap()
+        };
+        let snapshot = |revision, selection, devices: [DeviceSummary; 2], selected, lineup| {
+            ApplicationSnapshot::new(
+                SnapshotRevision::new(revision),
+                discovery_generation,
+                OperationGeneration::new(selection),
+                DiscoveryState::ready(discovery_generation, 0),
+                devices,
+                selected,
+                lineup,
+            )
+            .unwrap()
+        };
+        let ready = |id, selection| {
+            let channels = [channel(id, "7.1")];
+            SelectedLineupState::ready(id, OperationGeneration::new(selection), channels).unwrap()
+        };
+
+        let unselected = snapshot(
+            1,
+            0,
+            [bare(first), bare(second)],
+            None,
+            SelectedLineupState::unselected(OperationGeneration::INITIAL),
+        );
+        let first_ready = snapshot(
+            3,
+            1,
+            [enriched(first), bare(second)],
+            Some(first),
+            ready(first, 1),
+        );
+        assert!(first_ready.can_replace(&unselected));
+
+        // Both of the first selection's publications were skipped.
+        let second_loading = snapshot(
+            4,
+            2,
+            [enriched(first), bare(second)],
+            Some(second),
+            SelectedLineupState::loading(second, OperationGeneration::new(2)),
+        );
+        assert!(second_loading.can_replace(&unselected));
+        assert!(!unselected.can_replace(&first_ready));
+
+        // A newer selection still cannot move a device within one discovery.
+        let moved_address = "192.0.2.11:65001".parse().unwrap();
+        let moved = DeviceSummary::new(first, None, None, None, moved_address, vec![moved_address])
+            .unwrap();
+        let moved = snapshot(3, 1, [moved, bare(second)], Some(first), ready(first, 1));
+        assert!(!moved.can_replace(&unselected));
     }
 
     #[test]
