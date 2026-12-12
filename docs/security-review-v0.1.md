@@ -674,8 +674,9 @@ Still open:
 - **Unsafe code:** only `src/android.rs`, compiled for Android alone: the entry point, environment
   setup before any other thread starts, and JNI calls, each with a SAFETY note.
 - **Signing:** one release key, in the `android-release` environment that only `release.yml` on
-  `main` or a `v` tag can use. Its job checks out no code, takes the APK by its exact artifact
-  name, and checks the signing certificate's SHA-256. Pull requests and CI use a throwaway key.
+  the `main` branch or a `v*` tag can use. Its job checks out no code, takes the APK by its exact
+  artifact name, and checks the signing certificate's SHA-256. Pull requests and CI use a
+  throwaway key.
 - **Permissions:** network, a media foreground service, a wake lock, and task reordering for
   GTK. `android/build.sh` reopens the APK and requires exactly that list, exactly the staged
   files, and no import beyond the built libraries and Android's own.
@@ -699,8 +700,8 @@ Still open:
   checking them against the attested sums, and refuses a draft holding any other file.
 - **Workflows:** `scripts/check_workflow_pins.py` fails CI for an action not pinned to a commit or
   a checkout that keeps its token.
-- **Signing key:** `android-release` admits `main` and `v` tags. Whoever can push a `v` tag can
-  run that tag's `release.yml` with the key; only the maintainer can push.
+- **Signing key:** `android-release` admits the `main` branch and `v*` tags. Whoever can push a
+  `v` tag can run that tag's `release.yml` with the key; only the maintainer can push.
 - **Not covered:** tag signing (no designated signers) and build inputs beyond the workflow and
   commit (H2.2).
 

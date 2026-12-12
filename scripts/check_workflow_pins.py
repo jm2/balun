@@ -9,6 +9,7 @@ import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+# GitHub matches owner and repository names in any case.
 CHECKOUT = "actions/checkout@"
 
 
@@ -36,7 +37,8 @@ def problems(name, workflow):
                 found.append(f"{where}: step {number}: {uses} is not pinned to a full commit")
             # Only YAML's false: a quoted "false" or a missing key keeps the token in .git/config.
             settings = step.get("with") or {}
-            if uses.startswith(CHECKOUT) and settings.get("persist-credentials") is not False:
+            checkout = uses.lower().startswith(CHECKOUT)
+            if checkout and settings.get("persist-credentials") is not False:
                 found.append(f"{where}: step {number}: checkout without persist-credentials: false")
     return found
 

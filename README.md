@@ -593,8 +593,8 @@ provenance and verifies it as users would, and creates a draft GitHub release wi
 `SHA256SUMS.txt` and the changelog section as its notes. It refuses to touch a release that is
 already published, or a draft holding other files; publishing the draft is a manual step. The APK
 is signed with the key in the `android-release` environment (`ANDROID_KEYSTORE`, base64, and
-`ANDROID_KEYSTORE_PASSWORD`), which only `main` and `v` tags can use; without it, no release is
-made.
+`ANDROID_KEYSTORE_PASSWORD`), which only the `main` branch and `v*` tags can use; without it, no
+release is made.
 
 ### Release component policy
 

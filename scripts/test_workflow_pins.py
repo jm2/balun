@@ -52,6 +52,14 @@ class WorkflowPinsTests(unittest.TestCase):
         self.assert_refused(workflow({"uses": f"actions/checkout@{SHA}"}),
                             "persist-credentials: false")
 
+    def test_checkout_is_recognised_in_any_case(self):
+        for action in ("Actions/Checkout", "ACTIONS/CHECKOUT", "actions/Checkout"):
+            with self.subTest(action=action):
+                self.assert_refused(workflow({"uses": f"{action}@{SHA}"}),
+                                    "persist-credentials: false")
+                self.assertEqual(policy.problems("w.yml", workflow(
+                    {"uses": f"{action}@{SHA}", "with": {"persist-credentials": False}})), [])
+
     def test_malformed_workflows_are_refused(self):
         for parsed in (None, [], {"on": "push"}, {"jobs": {}}):
             with self.subTest(parsed=parsed):
