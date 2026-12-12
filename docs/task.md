@@ -210,8 +210,9 @@ On 2026-12-11 the maintainer designated one key for Android releases (V2.10), he
 Maintainer direction on 2026-12-11: Android ships the GTK app through GTK's Android backend
 (V2.10, V2.11), apart from V2.7's GTK-free mobile and TV work.
 
-- [ ] **V2.10 — Ship Android packages ([#64]).** Build the GTK app as signed arm64 and x86_64
-  APKs in CI and releases ([how](../android/README.md)); confirm a release on a phone and a laptop.
+- [ ] **V2.10 — Ship Android packages ([#64]).** Build the GTK app as one signed APK for arm64
+  and x86_64 in CI and releases ([how](../android/README.md)); confirm a release on a phone and
+  a laptop.
 
 - [ ] **V2.11 — Observe network changes on Android ([#64]).** Give Android V2.8's change
   semantics, so stale addresses expire and subnet search becomes available.

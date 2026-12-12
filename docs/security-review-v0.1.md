@@ -674,10 +674,10 @@ Still open:
 - **Unsafe code:** only `src/android.rs`, compiled for Android alone: the entry point, environment
   setup before any other thread starts, and JNI calls, each with a SAFETY note.
 - **Signing:** one release key, in the `android-release` environment that only `release.yml` on
-  `main` can use. Its job checks out no code, takes the two APKs by exact artifact name, and
+  `main` can use. Its job checks out no code, takes the APK by its exact artifact name, and
   checks the signing certificate's SHA-256. Pull requests and CI use a throwaway key.
 - **Permissions:** network, a media foreground service, a wake lock, and task reordering for
-  GTK. `android/build.sh` reopens each APK and requires exactly that list, exactly the staged
+  GTK. `android/build.sh` reopens the APK and requires exactly that list, exactly the staged
   files, and no import beyond the built libraries and Android's own.
 - **Background playback:** the service runs only while a channel plays and holds a partial wake
   lock, a Wi-Fi lock, and audio focus. Its notification names no channel or device. It stops

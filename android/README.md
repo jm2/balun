@@ -11,14 +11,15 @@ On x86_64 Linux, with `ANDROID_HOME` pointing at an SDK that has `platforms;andr
 
 ```bash
 rustup target add aarch64-linux-android x86_64-linux-android
-android/build.sh arm64-v8a   # or x86_64
-adb install dist/balun-android-aarch64-debug.apk
+android/build.sh           # or name one ABI to build: arm64-v8a or x86_64
+adb install dist/balun-android-debug.apk
 ```
 
 It also needs Java 17 or later, Meson 1.12 ([`requirements.txt`](requirements.txt)), binutils, and
 the packages that [`android.yml`](../.github/workflows/android.yml) installs. The native libraries
-are built once per ABI under `target/android` and reused until their inputs change. `build.sh`
-then checks the APK's contents, imports, and permissions against the
+are built once per ABI under `target/android` and reused until their inputs change. The APK holds
+both ABIs' libraries, and Android installs only the device's. `build.sh` then checks the APK's
+contents, imports, and permissions against the
 [release component policy](../docs/release-component-policy.md).
 
 ## Layout
@@ -37,8 +38,8 @@ them for security releases before each Balun release.
 
 ## Releases
 
-CI builds both ABIs with a throwaway key. `release.yml` rebuilds them without the cache, and its
-`android-sign` job signs them with the key in the `android-release` environment, which only
+CI builds the APK with a throwaway key. `release.yml` rebuilds it without the cache, and its
+`android-sign` job signs it with the key in the `android-release` environment, which only
 `main` can use: `ANDROID_KEYSTORE` (a base64 PKCS #12 keystore holding one key) and
 `ANDROID_KEYSTORE_PASSWORD`. The job checks the certificate's SHA-256, since Android installs an
 update only if the same key signed it. Keep a copy of the keystore somewhere safe.
