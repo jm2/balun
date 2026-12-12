@@ -82,7 +82,8 @@ It marks the composition incomplete because this native-runtime scope does
 not claim a complete Cargo or non-native resource inventory. The format follows
 the [official CycloneDX 1.6 schema](https://github.com/CycloneDX/specification/blob/55343ba19dee1785acf1ce9191540d5fd7b590db/schema/bom-1.6.schema.json).
 No signing, source-authentication policy, builder attestation, or provenance
-statement is generated. H2.1/H2.3 remain paused by maintainer direction.
+statement is generated. Release files carry build provenance since 2026-12-12 (H2.3); this
+inventory does not.
 
 ## Independent observation
 

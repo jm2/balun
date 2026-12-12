@@ -39,10 +39,10 @@ them for security releases before each Balun release.
 ## Releases
 
 CI builds the APK with a throwaway key. `release.yml` rebuilds it without the cache, and its
-`android-sign` job signs it with the key in the `android-release` environment, which only
-`main` can use: `ANDROID_KEYSTORE` (a base64 PKCS #12 keystore holding one key) and
-`ANDROID_KEYSTORE_PASSWORD`. The job checks the certificate's SHA-256, since Android installs an
-update only if the same key signed it. Keep a copy of the keystore somewhere safe.
+`android-sign` job signs it with the key in the `android-release` environment, which only the
+`main` branch and `v*` tags can use: `ANDROID_KEYSTORE` (a base64 PKCS #12 keystore holding one
+key) and `ANDROID_KEYSTORE_PASSWORD`. The job checks the certificate's SHA-256, since Android
+installs an update only if the same key signed it. Keep a copy of the keystore somewhere safe.
 
 ## Known gaps
 

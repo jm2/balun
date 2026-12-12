@@ -111,7 +111,15 @@ fetches the MPEG-TS stream and feeds the built-in `appsrc`.
 Pre-built packages for Linux (Flatpak, `.deb`, `.rpm`, Arch), macOS (`.dmg`), and Windows
 (`.exe` installer, `.zip`) are available on the [Releases](https://github.com/jm2/balun/releases)
 page; Fedora users can install from COPR instead. Download
-`SHA256SUMS.txt` with a Releases package and verify its SHA-256 entry before installing.
+`SHA256SUMS.txt` with a Releases package and verify its SHA-256 entry before installing. Releases
+after 0.2.5 also have GitHub build provenance, which ties each file to the release workflow and
+its tag; check it with the [GitHub CLI](https://cli.github.com/):
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS.txt
+gh attestation verify balun-amd64.deb --repo jm2/balun --source-ref refs/tags/vX.Y.Z \
+    --signer-workflow jm2/balun/.github/workflows/release.yml
+```
 
 ### Fedora (COPR)
 
@@ -535,13 +543,14 @@ CI automatically runs on every push/PR:
 - **Scheduled** (daily) — the security audit again, so an advisory published between pushes
   fails on `main` too, and a comparison of the macOS and Windows packages' bundled native
   libraries with Homebrew and MSYS2 that opens an issue when they move
-- **Release candidate** (manual) — verifies an annotated `v` tag against every version
-  declaration, builds internal diagnostics and 13 public binary artifacts, requires the exact
-  inventory with `SHA256SUMS.txt`, and creates a draft release from a job that checks out no
-  source. The public set is two Flatpaks; Debian amd64 and arm64, RPM x86_64 and aarch64, and Arch
-  x86_64 packages; an Apple Silicon DMG; x86_64 and ARM64 Windows ZIPs and installers; and an
-  Android APK for arm64 and x86_64, signed by another job that checks out no source. Every action
-  it runs is pinned to an immutable commit
+- **Release candidate** (manual) — runs on an annotated `v` tag of a `main` commit, verifies it
+  against every version declaration, builds internal diagnostics and 13 public binary artifacts,
+  requires the exact inventory with `SHA256SUMS.txt`, attests and verifies each artifact's build
+  provenance, and creates a draft release from a job that checks out no source. The public set is
+  two Flatpaks; Debian amd64 and arm64, RPM x86_64 and aarch64, and Arch x86_64 packages; an
+  Apple Silicon DMG; x86_64 and ARM64 Windows ZIPs and installers; and an Android APK for arm64
+  and x86_64, signed by another job that checks out no source. Every action it runs is pinned to
+  an immutable commit
 
 CI and Linux release job containers use reviewed image-index digests, checked against an
 [explicit inventory](docs/build-input-pins.md). Pinning packages installed afterward and other
@@ -576,13 +585,16 @@ python3 -B scripts/bundled_versions.py --write
 python3 scripts/release_check.py --tag v0.2.5
 ```
 
-Push an annotated `v` tag and run the **Release candidate** workflow with it. Tag signing is
-deferred (H2.1); releases so far used unsigned annotated tags by maintainer approval. The workflow
-repeats the check, builds every artifact from that one commit, verifies the exact inventory, and
-creates a draft GitHub release with `SHA256SUMS.txt` and the changelog section as its notes. It
-refuses to touch a release that is already published; publishing the draft is a manual step.
-The APK is signed with the key in the `android-release` environment (`ANDROID_KEYSTORE`, base64,
-and `ANDROID_KEYSTORE_PASSWORD`); without it, no release is made.
+Push an annotated `v` tag on a commit of `main` and run the **Release candidate** workflow on it:
+`gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`. Tag signing is deferred (H2.1); releases
+use unsigned annotated tags by maintainer approval. The workflow repeats the check, builds every
+artifact from that one commit, verifies the exact inventory, attests each artifact's build
+provenance and verifies it as users would, and creates a draft GitHub release with
+`SHA256SUMS.txt` and the changelog section as its notes. It refuses to touch a release that is
+already published, or a draft holding other files; publishing the draft is a manual step. The APK
+is signed with the key in the `android-release` environment (`ANDROID_KEYSTORE`, base64, and
+`ANDROID_KEYSTORE_PASSWORD`), which only the `main` branch and `v*` tags can use; without it, no
+release is made.
 
 ### Release component policy
 

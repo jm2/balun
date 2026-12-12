@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Going back to Devices in a narrow window is no longer undone when the channel list loads or the
   devices refresh.
 
+### Security
+
+- Every release file has GitHub build provenance naming the release tag and its commit. Check one
+  with `gh attestation verify FILE --repo jm2/balun`. Releases run only from a tag on `main`.
+
 ## [0.2.5] — 2026-12-06
 
 ### Fixed
