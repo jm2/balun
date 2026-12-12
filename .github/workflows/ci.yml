@@ -115,6 +115,9 @@ jobs:
       - name: Test release version agreement policy
         run: python3 scripts/test_release_check.py
 
+      - name: Test release source policy
+        run: scripts/test-release-source.sh
+
       - name: Test bundled native library version check
         run: python3 -B scripts/test_bundled_versions.py
 
@@ -400,6 +403,11 @@ jobs:
         run: |
           "$RUNNER_TEMP/yamllint/bin/python" -B scripts/check_builder_images.py
           "$RUNNER_TEMP/yamllint/bin/python" -B scripts/test_builder_images.py
+
+      - name: Check workflow action pins and checkout tokens
+        run: |
+          "$RUNNER_TEMP/yamllint/bin/python" -B scripts/check_workflow_pins.py
+          "$RUNNER_TEMP/yamllint/bin/python" -B scripts/test_workflow_pins.py
 
       - name: Check reviewed release compiler selection
         run: |

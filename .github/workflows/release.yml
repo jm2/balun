@@ -1,5 +1,10 @@
 name: Release candidate
 
+# A maintainer runs this on an annotated tag of a main commit, naming the tag twice:
+#   gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z
+# The run is the tag's own, so the build provenance attested for every release
+# file names the tag and the commit that was built (scripts/release-source.sh).
+#
 # Every action this workflow runs is pinned to a full commit SHA (Dependabot
 # keeps the pins and their version comments current) so a release is built
 # and published only by reviewed, immutable code.
@@ -8,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing annotated release tag (for example, v0.1.0)
+        description: Existing annotated release tag (for example, v0.1.0), also the ref to run on (--ref)
         required: true
         type: string
 
@@ -18,6 +23,14 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # The public release files, exactly: checksums, verify-provenance and publish refuse any
+  # other set.
+  RELEASE_ASSETS: >-
+    balun-aarch64.rpm balun-amd64.deb balun-android.apk balun-arm64.deb
+    balun-linux-aarch64.flatpak balun-linux-x86_64.flatpak balun-macos-aarch64.dmg
+    balun-windows-aarch64-setup.exe balun-windows-aarch64.zip
+    balun-windows-x86_64-setup.exe balun-windows-x86_64.zip
+    balun-x86_64.pkg.tar.zst balun-x86_64.rpm
 
 jobs:
   prepare:
@@ -41,11 +54,14 @@ jobs:
           fi
           echo "tag=${REQUESTED_TAG}" >> "${GITHUB_OUTPUT}"
 
+      # The run's own ref, the tag, with the whole history: its commit must be on main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ steps.tag.outputs.tag }}
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Test release source policy
+        run: scripts/test-release-source.sh
 
       - name: Test pinned release component policy
         run: build-aux/packaging/test-release-component-policy.sh
@@ -84,12 +100,10 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          if [[ "$(git cat-file -t "refs/tags/${TAG}")" != "tag" ]]; then
-            echo "Release tag ${TAG} must be annotated" >&2
-            exit 1
-          fi
+          # The run is the annotated tag's own, and its commit is checked out and on main.
+          scripts/release-source.sh "${TAG}"
 
-          build_ref="$(git rev-parse HEAD)"
+          build_ref="${GITHUB_SHA}"
           # Every version declaration (Cargo.toml, Cargo.lock, the Arch
           # PKGBUILD pkgver, the RPM spec, CHANGELOG, AppStream) must agree
           # with the tag before any package is built.
@@ -725,21 +739,7 @@ jobs:
       - name: Require the exact release inventory and write SHA256SUMS
         run: |
           cd artifacts
-          expected_assets=(
-            'balun-aarch64.rpm'
-            'balun-amd64.deb'
-            'balun-android.apk'
-            'balun-arm64.deb'
-            'balun-linux-aarch64.flatpak'
-            'balun-linux-x86_64.flatpak'
-            'balun-macos-aarch64.dmg'
-            'balun-windows-aarch64-setup.exe'
-            'balun-windows-aarch64.zip'
-            'balun-windows-x86_64-setup.exe'
-            'balun-windows-x86_64.zip'
-            'balun-x86_64.pkg.tar.zst'
-            'balun-x86_64.rpm'
-          )
+          read -r -a expected_assets <<< "${RELEASE_ASSETS}"
           release_file_list="$(mktemp)"
           trap 'rm -f "$release_file_list"' EXIT
           find . -type f \
@@ -794,12 +794,84 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Upload SHA256SUMS for attestation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sha256sums-${{ needs.prepare.outputs.version }}
+          path: release-assets/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that can request an OIDC token. It checks out no code and signs build
+  # provenance for every file SHA256SUMS.txt lists, naming this workflow, the tag and its
+  # commit.
+  attest:
+    name: Attest build provenance
+    needs: [prepare, checksums]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download SHA256SUMS
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sha256sums-${{ needs.prepare.outputs.version }}
+
+      - name: Attest every release file
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS.txt
+
+  # Every release file is checked as a user would check it (README.md): its provenance must
+  # name this repository's release workflow, the tag, the tag's commit, and a GitHub runner.
+  verify-provenance:
+    name: Verify build provenance
+    needs: [prepare, checksums, attest]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - name: Download the verified release set
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-assets-${{ needs.prepare.outputs.version }}
+          path: release-assets
+
+      - name: Verify every file against the tag and its commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.build_ref }}
+        run: |
+          cd release-assets
+          read -r -a expected_assets <<< "${RELEASE_ASSETS}"
+          for name in "${expected_assets[@]}"; do
+            # A new attestation can take a moment to be served.
+            for attempt in 1 2 3 4 5 6; do
+              if gh attestation verify "${name}" --repo "${REPOSITORY}" \
+                  --signer-workflow "${REPOSITORY}/.github/workflows/release.yml" \
+                  --source-ref "refs/tags/${TAG}" --source-digest "${SOURCE_SHA}" \
+                  --deny-self-hosted-runners > /dev/null; then
+                echo "${name}: provenance verified (refs/tags/${TAG} at ${SOURCE_SHA})"
+                continue 2
+              fi
+              sleep $(( attempt * 10 ))
+            done
+            echo "${name}: provenance does not verify for refs/tags/${TAG} at ${SOURCE_SHA}" >&2
+            exit 1
+          done
+
   # The only job with a repository write token. It checks out no project or
   # build code, uses immutable action revisions only, and creates a draft
-  # release so nothing is public until a maintainer publishes it.
+  # release so nothing is public until a maintainer publishes it. It uploads
+  # exactly the release files, after checking them against the attested sums.
   publish:
     name: Create draft release
-    needs: [prepare, checksums]
+    needs: [prepare, checksums, verify-provenance]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -810,16 +882,50 @@ jobs:
           name: release-assets-${{ needs.prepare.outputs.version }}
           path: release-assets
 
+      - name: Download the attested SHA256SUMS
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sha256sums-${{ needs.prepare.outputs.version }}
+          path: attested
+
       - name: Download the release notes
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-notes-${{ needs.prepare.outputs.version }}
           path: release-notes
 
+      - name: Check the release files against the attested SHA256SUMS
+        id: assets
+        run: |
+          read -r -a expected_assets <<< "${RELEASE_ASSETS}"
+          sorted() { printf '%s\n' "$@" | LC_ALL=C sort; }
+          if ! diff <(sorted "${expected_assets[@]}" SHA256SUMS.txt) \
+              <(find release-assets -mindepth 1 -printf '%P\n' | LC_ALL=C sort); then
+            echo "The release set is not exactly the ${#expected_assets[@]} files and SHA256SUMS.txt (diff above)" >&2
+            exit 1
+          fi
+          if ! cmp attested/SHA256SUMS.txt release-assets/SHA256SUMS.txt; then
+            echo 'The release set has another SHA256SUMS.txt than the one attested' >&2
+            exit 1
+          fi
+          if ! diff <(sorted "${expected_assets[@]}") \
+              <(awk '{ sub(/^\*/, "", $2); print $2 }' release-assets/SHA256SUMS.txt | LC_ALL=C sort); then
+            echo 'SHA256SUMS.txt does not list exactly the release files (diff above)' >&2
+            exit 1
+          fi
+          (cd release-assets && sha256sum --strict --check SHA256SUMS.txt)
+          {
+            echo 'files<<EOF'
+            printf 'release-assets/%s\n' "${expected_assets[@]}" SHA256SUMS.txt
+            echo EOF
+          } >> "${GITHUB_OUTPUT}"
+
       # A rerun must never rewrite assets on a release a maintainer has already
       # published: only a missing release or exactly one unpublished draft for
-      # this tag may proceed.
-      - name: Refuse to modify a published release
+      # this tag, holding nothing but files this run replaces, may proceed. The
+      # release action replaces files by name and keeps the rest, so any other
+      # file in the draft would be published unchecked.
+      - name: Refuse a published release, or a draft with other files
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -828,24 +934,40 @@ jobs:
           # A failed lookup must not look like "no release exists".
           if ! listing="$(
             gh api --paginate "repos/${REPOSITORY}/releases" \
-              --jq ".[] | select(.tag_name == \"${TAG}\") | .draft"
+              --jq ".[] | select(.tag_name == \"${TAG}\") | \"\(.id) \(.draft)\""
           )"; then
             echo "Could not list the releases for ${TAG}; refusing to publish unchecked" >&2
             exit 1
           fi
-          mapfile -t drafts < <(grep -v '^$' <<< "${listing}" || true)
-          case "${#drafts[@]}:${drafts[0]:-}" in
-            0:) echo "No release exists for ${TAG}; a draft will be created" ;;
-            1:true) echo "One unpublished draft exists for ${TAG}; its assets will be replaced" ;;
-            1:false)
-              echo "Release ${TAG} is already published; refusing to modify it" >&2
-              exit 1
+          mapfile -t releases < <(grep -v '^$' <<< "${listing}" || true)
+          case "${#releases[@]}" in
+            0)
+              echo "No release exists for ${TAG}; a draft will be created"
+              exit 0
               ;;
+            1) read -r release_id draft <<< "${releases[0]}" ;;
             *)
-              echo "Found ${#drafts[@]} releases for ${TAG}; refusing to guess which to update" >&2
+              echo "Found ${#releases[@]} releases for ${TAG}; refusing to guess which to update" >&2
               exit 1
               ;;
           esac
+          if [[ "${draft}" != true ]]; then
+            echo "Release ${TAG} is already published; refusing to modify it" >&2
+            exit 1
+          fi
+          if ! names="$(gh api --paginate "repos/${REPOSITORY}/releases/${release_id}/assets" --jq '.[].name')"; then
+            echo "Could not list the draft's files for ${TAG}; refusing to publish unchecked" >&2
+            exit 1
+          fi
+          read -r -a expected_assets <<< "${RELEASE_ASSETS}"
+          mapfile -t extra < <(LC_ALL=C comm -23 <(grep -v '^$' <<< "${names}" | LC_ALL=C sort -u || true) \
+            <(printf '%s\n' "${expected_assets[@]}" SHA256SUMS.txt | LC_ALL=C sort -u))
+          if (( ${#extra[@]} > 0 )); then
+            echo "The draft for ${TAG} holds files this run would not replace; delete them, then run again:" >&2
+            printf '  %s\n' "${extra[@]}" >&2
+            exit 1
+          fi
+          echo "One unpublished draft exists for ${TAG}; its files will be replaced"
 
       - name: Create or update the draft release for the validated tag
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
@@ -858,13 +980,4 @@ jobs:
           draft: true
           prerelease: ${{ contains(needs.prepare.outputs.version, '-') }}
           fail_on_unmatched_files: true
-          files: |
-            release-assets/*.apk
-            release-assets/*.flatpak
-            release-assets/*.dmg
-            release-assets/*.zip
-            release-assets/*-setup.exe
-            release-assets/*.deb
-            release-assets/*.rpm
-            release-assets/*.pkg.tar.zst
-            release-assets/SHA256SUMS.txt
+          files: ${{ steps.assets.outputs.files }}

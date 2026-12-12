@@ -674,8 +674,8 @@ Still open:
 - **Unsafe code:** only `src/android.rs`, compiled for Android alone: the entry point, environment
   setup before any other thread starts, and JNI calls, each with a SAFETY note.
 - **Signing:** one release key, in the `android-release` environment that only `release.yml` on
-  `main` can use. Its job checks out no code, takes the APK by its exact artifact name, and
-  checks the signing certificate's SHA-256. Pull requests and CI use a throwaway key.
+  `main` or a `v` tag can use. Its job checks out no code, takes the APK by its exact artifact
+  name, and checks the signing certificate's SHA-256. Pull requests and CI use a throwaway key.
 - **Permissions:** network, a media foreground service, a wake lock, and task reordering for
   GTK. `android/build.sh` reopens the APK and requires exactly that list, exactly the staged
   files, and no import beyond the built libraries and Android's own.
@@ -686,6 +686,23 @@ Still open:
 - **Data:** settings sit in the app's private directory; Android backup is off.
 - **Not covered:** Android 12 to 15, a packaged runtime probe, and third-party notices (H1.3).
   The daily bundled-library check doesn't cover the Android sources; they are checked by hand.
+
+## Release provenance (2026-12-12, H2.1 and H2.3)
+
+- **Source:** a release runs on its annotated tag (`--ref`), and the tagged commit must be on
+  `main`. `scripts/release-source.sh` refuses a branch run, a lightweight or misnamed tag, a tag
+  moved since the run began, another checkout, and a commit off `main`;
+  `scripts/test-release-source.sh` covers each, in CI and before every release.
+- **Provenance:** `attest`, the only job that can request an OIDC token, attests every file in
+  `SHA256SUMS.txt`. `verify-provenance` checks each file as users would: `release.yml`, the tag,
+  its commit, and a GitHub-hosted runner. `publish` uploads exactly the release files, after
+  checking them against the attested sums, and refuses a draft holding any other file.
+- **Workflows:** `scripts/check_workflow_pins.py` fails CI for an action not pinned to a commit or
+  a checkout that keeps its token.
+- **Signing key:** `android-release` admits `main` and `v` tags. Whoever can push a `v` tag can
+  run that tag's `release.yml` with the key; only the maintainer can push.
+- **Not covered:** tag signing (no designated signers) and build inputs beyond the workflow and
+  commit (H2.2).
 
 ## Follow-ups
 

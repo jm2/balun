@@ -61,8 +61,8 @@ P4.5 records publication of "Balun v0.1.0 Alpha" on 2026-09-05 with the
 12-artifact inventory and `SHA256SUMS.txt`. The initial tag was unsigned by
 maintainer approval, and v0.1.1 was published the same day from an unsigned
 annotated tag; packaged live-tuner acceptance was still incomplete. Signing stays
-deferred with H2.1 (maintainer direction, 2026-09-24), so later releases may also
-use unsigned annotated tags until H2.1 resumes.
+deferred with H2.1 (maintainer direction, 2026-09-24), so later releases also use
+unsigned annotated tags until signers are designated.
 
 ## H0 — Confirmed defects for v0.1.x
 
@@ -109,16 +109,20 @@ Maintainer direction on 2026-09-24: H1.4 is deferred.
 ## H2 — Beta release assurance
 
 Maintainer direction on 2026-09-17: hold all new signing and provenance work.
-No trusted signing identities are designated; H2.1 and H2.3 remain unchecked
-and paused. On 2026-09-24 the maintainer kept signing deferred and also deferred
+No trusted signing identities are designated, and H2.1 and H2.3 were
+paused. On 2026-09-24 the maintainer kept signing deferred and also deferred
 the rest of H2.2 ([#184]) and H2.4 ([#186]); their landed slices stay.
 Independent correctness fixes may continue.
 On 2026-12-11 the maintainer designated one key for Android releases (V2.10), held in the
-`android-release` environment; other signing stays paused.
+`android-release` environment; other signing stays paused. On 2026-12-12 the maintainer resumed
+H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays paused.
 
 - [ ] **H2.1 — Enforce release source identity.** Define trusted signers and
   reviewed-source ancestry, enforce the chosen tag policy before building,
   and test rejection paths while retaining the initial alpha exception.
+  Landed 2026-12-12: a release runs on its annotated tag, whose commit must be on `main`
+  (`scripts/release-source.sh`, rejection paths tested). Open: trusted signers; tags stay
+  unsigned.
 
 - [ ] **H2.2 — Pin release build inputs.** Extend the [container pins](build-input-pins.md)
   to native packages, tools, and transitive installer dependencies; record
@@ -127,6 +131,9 @@ On 2026-12-11 the maintainer designated one key for Android releases (V2.10), he
 - [ ] **H2.3 — Attach build provenance.** After H2.1/H2.2, bind source and
   builder/input identity to final artifact digests, publish verifiable
   attestations, and test mismatched source or payload rejection.
+  Landed 2026-12-12: every release file has a GitHub attestation naming `release.yml`, the tag,
+  its commit, and a GitHub-hosted runner, verified as users verify it before the draft. Open:
+  native build input identity (H2.2) and an automated mismatch test.
 
 - [ ] **H2.4 — Contain native archive inspection.** After [member preflight](linux-archive-snapshots.md),
   add native parser isolation and extraction/header-query budgets. Retain the
