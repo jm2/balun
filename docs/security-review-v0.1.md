@@ -671,8 +671,9 @@ Still open:
 
 ## Android packages (2026-12-11, V2.10)
 
-- **Unsafe code:** only `src/android.rs`, compiled for Android alone: the entry point, environment
-  setup before any other thread starts, and JNI calls, each with a SAFETY note.
+- **Unsafe code:** only `src/android.rs`, compiled for Android alone: the entry point, which gives
+  GLib, fontconfig, and GStreamer the app's directories directly rather than through the process
+  environment (Android's threads are already running), and JNI calls, each with a SAFETY note.
 - **Signing:** one release key, in the `android-release` environment that only `release.yml` on
   the `main` branch or a `v*` tag can use. Its job checks out no code, takes the APK by its exact
   artifact name, and checks the signing certificate's SHA-256. Pull requests and CI use a

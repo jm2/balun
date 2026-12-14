@@ -3,11 +3,12 @@
 use adw::prelude::*;
 use balun::controller::ControllerRuntime;
 use balun::playback::{PlaybackRuntime, ToolkitPreparation, configure_before_toolkit};
-use balun::settings::SettingsStore;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+#[cfg(target_os = "android")]
+use crate::android::settings_store;
 use crate::ui;
 use crate::ui::settings_session::SettingsSession;
 
@@ -122,20 +123,27 @@ where
             let settings = tokio::select! {
                 biased;
                 () = cancelled.cancelled() => None,
-                settings = SettingsSession::open_async(SettingsStore::at_default_location()) => Some(settings),
+                settings = SettingsSession::open_async(settings_store()) => Some(settings),
             };
             if let Some(settings) = settings {
                 // Native initialization retains the separately accepted H3.5
                 // limits. Settings I/O has already completed or timed out.
                 let playback = PlaybackRuntime::initialize();
                 let window = ui::window::build(
-                    &application, controller, playback, settings, shutdown_failed,
+                    &application,
+                    controller,
+                    playback,
+                    settings,
+                    shutdown_failed,
                 );
                 window_ready(&window);
                 window.present();
             } else {
                 controller.begin_shutdown();
-                if !matches!(gtk::gio::spawn_blocking(move || controller.join()).await, Ok(Ok(()))) {
+                if !matches!(
+                    gtk::gio::spawn_blocking(move || controller.join()).await,
+                    Ok(Ok(()))
+                ) {
                     shutdown_failed.set(true);
                     eprintln!("Balun controller shutdown failed during startup");
                 }
@@ -147,6 +155,11 @@ where
     });
 
     (application, shutdown_failed)
+}
+
+#[cfg(not(target_os = "android"))]
+fn settings_store() -> Option<balun::settings::SettingsStore> {
+    balun::settings::SettingsStore::at_default_location()
 }
 
 fn existing_window(application: &adw::Application) -> Option<gtk::Window> {
