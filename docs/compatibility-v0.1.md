@@ -1,7 +1,7 @@
 # Balun v0.1 Compatibility Notes
 
 - Status: Active
-- Last updated: 2026-09-04
+- Last updated: 2026-12-14
 
 This document records sanitized, reproducible observations that refine the
 v0.1 implementation plan. Device IDs, network addresses, channel names,
@@ -466,6 +466,23 @@ sites for Balun v0.1:
 | Secondary | HDHR5-4K | 4 | 20260326 | ATSC 1.0, ATSC 3.0 | Routed scan, exact address | MPEG-2 / AC-3 (ATSC 1.0); HEVC / AC-4 (ATSC 3.0 fails closed) | Native sinks; missing AC-4 names codec | < 15 ms |
 | Deferred | HDHR5-4DT | 4 | — | DVB-T/T2/C | Inaccessible | Deferred (outside v0.1 scope) | — | — |
 
+## Android preview acceptance
+
+Development builds of the Android package (V2.10) ran against the primary-site tuners:
+
+- 2026-12-11, an arm64 phone on Android 16: discovery, the lineup, and about 9½ minutes of live
+  ATSC 1.0 through Home, the screen timing out, the lock screen, and waking, with no dropped
+  frames. Stopping freed the tuner within 4 seconds.
+- 2026-12-11, an arm64 laptop on Android 17 with a touchpad: a 15-minute session of 1080i ATSC 1.0
+  with clean audio and no dropped frames, window resizing, Home without a break in the stream,
+  touchpad scrolling, and Back or close releasing the tuner.
+- 2026-12-14, an x86_64 emulator on Android 16 (API 36): the follow-up build installed over an
+  earlier build's data kept its settings, found both devices, and played 720p MPEG-2 video with
+  5.1 AC-3 audio through the APK's own decoders. The same build on the phone, now on Android 17,
+  updated in place and kept its settings; it was not played there.
+
+No release APK has been tested, and Android 12 to 15 have not been tried.
+
 ## Boundaries of this result
 
 These observations establish local discovery, stable device separation across
@@ -480,6 +497,7 @@ yet establish:
 - Protected CableCARD channel playback (deliberately out of scope).
 - The second Windows host discovery verification.
 - Deferred Australian HDHR5-4DT compatibility.
+- Android 12 to 15, and a released Android package.
 
 Those remain explicit rows in the real-hardware matrix in
 [`plan-v0.1.md`](plan-v0.1.md) and the backlog in [`task.md`](task.md).
