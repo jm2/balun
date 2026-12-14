@@ -299,6 +299,7 @@ mod tests {
             index: Some(index),
             oper_status: if_addrs::IfOperStatus::Up,
             is_p2p: false,
+            mac_addr: None,
             #[cfg(windows)]
             adapter_name: "synthetic-adapter".to_owned(),
         }
@@ -356,6 +357,7 @@ mod tests {
             index: Some(7),
             oper_status: IfOperStatus::Up,
             is_p2p: false,
+            mac_addr: None,
             adapter_name: "synthetic-adapter".to_owned(),
         };
         let endpoints = endpoints_from_interfaces(vec![active.clone()]);
