@@ -11,7 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A preview Android package: one APK for arm64 and x86_64, Android 12 or later. A channel keeps
   playing after Home or with the screen locked, until a call, its notification, or Android's media
-  controls stop it.
+  controls stop it. It includes the licences of the libraries and Rust crates inside it.
+- The daily check for updates to the native libraries also follows upstream releases of the
+  libraries in the Android package that a stream reaches.
 
 ### Fixed
 

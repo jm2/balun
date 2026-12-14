@@ -671,8 +671,9 @@ Still open:
 
 ## Android packages (2026-12-11, V2.10)
 
-- **Unsafe code:** only `src/android.rs`, compiled for Android alone: the entry point, environment
-  setup before any other thread starts, and JNI calls, each with a SAFETY note.
+- **Unsafe code:** only `src/android.rs`, compiled for Android alone: the entry point, which gives
+  GLib, fontconfig, and GStreamer the app's directories directly rather than through the process
+  environment (Android's threads are already running), and JNI calls, each with a SAFETY note.
 - **Signing:** one release key, in the `android-release` environment that only `release.yml` on
   the `main` branch or a `v*` tag can use. Its job checks out no code, takes the APK by its exact
   artifact name, and checks the signing certificate's SHA-256. Pull requests and CI use a
@@ -685,8 +686,11 @@ Still open:
   playback on its pause or stop control, a call or another player taking or refusing audio focus,
   unplugged headphones, or when Android refuses to run it.
 - **Data:** settings sit in the app's private directory; Android backup is off.
-- **Not covered:** Android 12 to 15, a packaged runtime probe, and third-party notices (H1.3).
-  The daily bundled-library check doesn't cover the Android sources; they are checked by hand.
+- **Licences:** the APK carries the licence files of each library built from `android/subprojects`
+  and of each Rust crate linked into Balun, under `assets/licenses`.
+- **Not covered:** Android 12 to 15, a packaged runtime probe, and an inventory or SBOM (H1.3).
+  The daily bundled-library check follows upstream releases of the Android libraries a stream
+  reaches; the others are checked by hand.
 
 ## Release provenance (2026-12-12, H2.1 and H2.3)
 

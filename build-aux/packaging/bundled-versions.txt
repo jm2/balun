@@ -1,7 +1,15 @@
-# The native libraries a stream reaches in Balun's macOS and Windows packages,
-# as their sources offered them at the last release: scripts/bundled_versions.py
-# --write records them, and the daily Bundled libraries workflow (--check) opens
-# an issue when they move. Source<TAB>package<TAB>version.
+# The native libraries a stream reaches in Balun's macOS, Windows, and Android
+# packages, as their sources offered them at the last release (for Android, the
+# newest upstream release): scripts/bundled_versions.py --write records them, and
+# the daily Bundled libraries workflow (--check) opens an issue when they move.
+# Source<TAB>package<TAB>version.
+android	ffmpeg	9.0.3
+android	freetype	2.15
+android	glib	2.90.2
+android	gstreamer	1.28.10
+android	gtk	4.24.2
+android	harfbuzz	15.2
+android	pango	1.58.3
 homebrew	dav1d	1.5.5
 homebrew	faad2	2.11.4
 homebrew	ffmpeg	9.1

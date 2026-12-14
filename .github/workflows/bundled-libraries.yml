@@ -1,8 +1,9 @@
 # The macOS DMG and the Windows ZIP and installer bundle Homebrew's and MSYS2's GStreamer,
-# FFmpeg, GLib, and GTK: none of them gets a distribution's security updates. Daily, compare
-# what those sources offer with build-aux/packaging/bundled-versions.txt (recorded at the
-# last release) and keep one issue open listing what moved, so the packages get rebuilt and
-# released. A version-drift alert, not H1.4's advisory response (docs/task.md).
+# FFmpeg, GLib, and GTK, and the APK builds them from pinned sources: none of them gets a
+# distribution's security updates. Daily, compare what those sources offer, and the newest
+# upstream releases for Android, with build-aux/packaging/bundled-versions.txt (recorded at
+# the last release) and keep one issue open listing what moved, so the packages get rebuilt
+# and released. A version-drift alert, not H1.4's advisory response (docs/task.md).
 name: Bundled libraries
 
 on:
@@ -36,15 +37,17 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -uo pipefail
-          title="Bundled libraries changed: rebuild the macOS and Windows packages"
+          title="Bundled libraries changed: rebuild the macOS, Windows, and Android packages"
           # The step's shell runs with -e: take the status in an OR-list.
           status=0
           python3 -B scripts/bundled_versions.py --check > report.md || status=$?
           cat report.md
           # 0: no changes; 3: changes; anything else (2: a source could not be
           # queried, 1: the script failed) fails the job and leaves the issue alone.
-          number=$(gh issue list --repo "$REPOSITORY" --state open --search "in:title \"$title\"" \
-                     --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          # Match the title's first part, so an issue opened before Android was tracked is reused.
+          number=$(gh issue list --repo "$REPOSITORY" --state open \
+                     --search 'in:title "Bundled libraries changed"' --json number,title \
+                     --jq 'map(select(.title | startswith("Bundled libraries changed:"))) | .[0].number // empty')
           case $status in
             0)
               # Nothing moved since the recorded versions: a report from before the
@@ -58,9 +61,10 @@ jobs:
             *) echo "bundled_versions.py exited $status; no issue updated" >&2; exit 1 ;;
           esac
           {
-            echo "Native libraries in Balun's macOS and Windows packages changed since the last release."
-            echo "When a change fixes a security problem Balun reaches (check the package's changelog or"
-            echo "advisory), rebuild and release (README, Cutting a release); the release records the new"
+            echo "Native libraries in Balun's macOS and Windows packages, or upstream releases of the"
+            echo "Android package's, changed since the last release. When a change fixes a security problem"
+            echo "Balun reaches (check the package's changelog or advisory), raise the Android wrap if it is"
+            echo "one, then rebuild and release (README, Cutting a release); the release records the new"
             echo "versions with \`scripts/bundled_versions.py --write\`."
             echo
             cat report.md
@@ -78,7 +82,7 @@ jobs:
               { echo "The list changed (run ${GITHUB_RUN_ID}):"; echo; cat report.md; } > comment.md
               gh issue comment "$number" --repo "$REPOSITORY" --body-file comment.md
             fi
-            gh issue edit "$number" --repo "$REPOSITORY" --body-file body.md
+            gh issue edit "$number" --repo "$REPOSITORY" --title "$title" --body-file body.md
           else
             gh issue create --repo "$REPOSITORY" --title "$title" --label dependencies --body-file body.md
           fi

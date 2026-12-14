@@ -9,10 +9,13 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io::{BufRead, BufReader};
 use std::os::fd::FromRawFd;
-use std::path::PathBuf;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::OnceLock;
 
 use balun::localization::controls::PlayerLabels;
+use balun::settings::SettingsStore;
 use gtk::glib;
 use gtk::prelude::*;
 use jni_sys::{JNIEnv, jclass, jobject, jvalue};
@@ -22,9 +25,21 @@ unsafe extern "C" {
     fn gdk_android_toplevel_get_activity(toplevel: *mut c_void) -> jobject;
 }
 
+unsafe extern "C" {
+    // GLib's, exported by android/subprojects/packagefiles/glib-android-user-dirs.patch.
+    fn g_set_user_dirs(first_dir_type: *const c_char, ...);
+}
+
 #[link(name = "fontconfig")]
 unsafe extern "C" {
-    fn FcInit() -> c_int;
+    fn FcConfigCreate() -> *mut c_void;
+    fn FcConfigParseAndLoadFromMemory(
+        config: *mut c_void,
+        buffer: *const c_char,
+        complain: c_int,
+    ) -> c_int;
+    fn FcConfigSetCurrent(config: *mut c_void) -> c_int;
+    fn FcConfigDestroy(config: *mut c_void);
 }
 
 #[link(name = "log")]
@@ -35,25 +50,28 @@ unsafe extern "C" {
 /// Run Balun. GTK's runtime looks this symbol up by name.
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
-    // Before Balun starts a thread of its own.
-    let saves_settings = prepare_environment();
-    copy_output_to_logcat();
-    if !saves_settings {
-        // Logging hasn't started yet.
-        eprintln!("GTK's app directory has moved; Balun will not save settings");
+    // A desktop session would name these directories in the environment, but
+    // Android's threads are already running and Bionic does not lock it, so
+    // each library is told directly instead. GLib first, before anything asks.
+    let app_dir = app_directory();
+    if let Some(app_dir) = &app_dir {
+        set_glib_directories(app_dir);
     }
+    copy_output_to_logcat();
     crate::logging::init();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "Balun starting");
+    if app_dir.is_none() {
+        tracing::error!("GTK's app directory has moved; Balun will not save settings");
+    }
 
     // Scan the system fonts while Android still shows its splash screen. GTK
     // would do it at its first text layout, where a scan of over five seconds
     // makes Android report that Balun isn't responding.
-    // SAFETY: `FcInit` takes no arguments and may run on any thread.
-    unsafe { FcInit() };
+    load_fonts(app_dir.as_deref());
 
     // The GTK 4 sink is linked in rather than loaded as a plugin, so it must
     // be registered before Balun looks for it.
-    match gstreamer::init().map(|()| gstgtk4::plugin_register_static()) {
+    match start_gstreamer().map(|()| gstgtk4::plugin_register_static()) {
         Ok(Ok(())) => {}
         Ok(Err(error)) => tracing::error!("The video sink could not be registered: {error}"),
         Err(error) => tracing::error!("GStreamer could not start: {error}"),
@@ -65,34 +83,114 @@ pub extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
     unsafe { libc::_exit(status.into()) }
 }
 
-/// Give the process what a desktop session would have set. GLib, GStreamer, and
-/// fontconfig read it, fontconfig to find its font cache. Returns whether HOME
-/// was set, which settings need.
-fn prepare_environment() -> bool {
-    // GTK's runtime unpacks the APK's assets into `<app>/files` and names
-    // `<app>/files/share` here. Settings live under HOME, so take nothing else.
+static APP_DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
+
+/// The app's private directory, `<app>`. GTK's runtime unpacks the APK's assets
+/// into `<app>/files` and names `<app>/files/share` as GLib's system data
+/// directory. Settings live there, so take nothing else.
+fn app_directory() -> Option<PathBuf> {
     let app_dir = glib::system_data_dirs()
         .first()
         .filter(|share| share.ends_with("files/share"))
-        .and_then(|share| Some(share.parent()?.parent()?.to_path_buf()));
-    let saves_settings = app_dir.is_some();
-    // SAFETY: Balun has started no thread yet. Android's runtime threads are
-    // running and Bionic does not lock the environment against them, but they
-    // don't read it once the app has started. GStreamer's own Android setup
-    // (`gst/gstandroid.c`) writes HOME and its cache paths the same way.
+        .and_then(|share| Some(share.parent()?.parent()?.to_path_buf()))?;
+    Some(APP_DIRECTORY.get_or_init(|| app_dir).clone())
+}
+
+/// Where settings are kept: `<app>/.config/balun`, as `~/.config/balun` was
+/// with HOME set to the app directory.
+pub(crate) fn settings_store() -> Option<SettingsStore> {
+    let app_dir = APP_DIRECTORY.get()?;
+    Some(SettingsStore::new(app_dir.join(".config").join("balun")))
+}
+
+/// Make the app directory GLib's home and `<app>/cache` its cache, beside the
+/// configuration and data directories GTK's runtime has set. GStreamer keeps
+/// its registry in that cache.
+fn set_glib_directories(app_dir: &Path) {
+    let (Some(home), Some(cache)) = (c_path(app_dir), c_path(&app_dir.join("cache"))) else {
+        return;
+    };
+    // SAFETY: pairs of a known key and a C string, ended by a null pointer.
+    // GLib copies the values under its own lock.
     unsafe {
-        if let Some(app_dir) = app_dir {
-            std::env::set_var("HOME", &app_dir);
-            std::env::set_var("XDG_CACHE_HOME", app_dir.join("cache"));
-            std::env::set_var("GST_REGISTRY_1_0", app_dir.join("cache/gstreamer.bin"));
-        }
-        if let Some(libraries) = library_directory() {
-            std::env::set_var("GST_PLUGIN_SYSTEM_PATH_1_0", libraries);
-        }
-        // Android does not let an app start GStreamer's plugin scanner.
-        std::env::set_var("GST_REGISTRY_FORK", "no");
+        g_set_user_dirs(
+            c"HOME".as_ptr(),
+            home.as_ptr(),
+            c"XDG_CACHE_HOME".as_ptr(),
+            cache.as_ptr(),
+            ptr::null::<c_char>(),
+        );
     }
-    saves_settings
+}
+
+/// Load fontconfig's own fallback for Android, the system font directories,
+/// with its cache in `<app>/cache`: no configuration file ships, and without
+/// a writable cache fontconfig scans every font at each launch.
+fn load_fonts(app_dir: Option<&Path>) {
+    let cache = app_dir
+        .and_then(|dir| dir.join("cache").join("fontconfig").to_str().map(xml_text))
+        .map(|dir| format!("<cachedir>{dir}</cachedir>"))
+        .unwrap_or_default();
+    let config = format!(
+        "<fontconfig><dir>/system/fonts/</dir><dir>/product/fonts/</dir>{cache}</fontconfig>"
+    );
+    let Ok(config) = CString::new(config) else {
+        return;
+    };
+    // SAFETY: the configuration is used only while this function holds its
+    // reference; `FcConfigSetCurrent` takes one of its own, and scans the
+    // fonts first.
+    let loaded = unsafe {
+        let fonts = FcConfigCreate();
+        if fonts.is_null() {
+            return;
+        }
+        let loaded = FcConfigParseAndLoadFromMemory(fonts, config.as_ptr(), 1) != 0
+            && FcConfigSetCurrent(fonts) != 0;
+        FcConfigDestroy(fonts);
+        loaded
+    };
+    if !loaded {
+        tracing::warn!("The font configuration did not load; fonts will be scanned again later");
+    }
+}
+
+/// Start GStreamer with its plugins found beside Balun, where Android unpacks
+/// an APK's libraries, and without the plugin scanner, which Android does not
+/// let an app start.
+fn start_gstreamer() -> Result<(), gstreamer::glib::Error> {
+    let mut args = vec![
+        c"balun".to_owned(),
+        c"--gst-disable-registry-fork".to_owned(),
+    ];
+    if let Some(libraries) = library_directory().as_deref().and_then(c_path) {
+        let mut arg = c"--gst-plugin-path=".to_owned().into_bytes();
+        arg.extend_from_slice(libraries.as_bytes());
+        args.extend(CString::new(arg).ok());
+    }
+    let mut pointers: Vec<*mut c_char> = args.iter().map(|arg| arg.as_ptr().cast_mut()).collect();
+    let mut argc = c_int::try_from(pointers.len()).unwrap_or(1);
+    let mut argv = pointers.as_mut_ptr();
+    let mut error = ptr::null_mut();
+    // SAFETY: `argv` holds `argc` C strings that outlive the call. GStreamer
+    // may reorder and shorten the array; it copies the values it keeps.
+    let started = unsafe { gstreamer::ffi::gst_init_check(&mut argc, &mut argv, &mut error) };
+    if started == 0 {
+        // SAFETY: on failure GStreamer hands over a new error.
+        return Err(unsafe { gstreamer::glib::translate::from_glib_full(error) });
+    }
+    // GStreamer is running; this tells gstreamer-rs so.
+    gstreamer::init()
+}
+
+fn c_path(path: &Path) -> Option<CString> {
+    CString::new(path.as_os_str().as_bytes()).ok()
+}
+
+fn xml_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// The directory Android unpacked the APK's native libraries into.
