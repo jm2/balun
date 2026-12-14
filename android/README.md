@@ -33,8 +33,9 @@ contents, imports, and permissions against the
 | [`../src/android.rs`](../src/android.rs) | The entry point and the calls into Java |
 
 GTK's own Java comes from its source tree. To update a library, change its wrap's version, URL, and
-hash; drop a patch once its fix is in the release. Dependabot does not read these files, so check
-them for security releases before each Balun release.
+hash; drop a patch once its fix is in the release. Dependabot does not read these files. The daily
+Bundled libraries check reports new releases of GStreamer, FFmpeg, GLib, GTK, Pango, HarfBuzz, and
+FreeType; check the others for security releases before each Balun release.
 
 ## Releases
 

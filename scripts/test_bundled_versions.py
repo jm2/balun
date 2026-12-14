@@ -24,7 +24,7 @@ REPOSITORIES = tuple(bundled_versions.MSYS2_REPOSITORIES)
 
 
 class FakeSources:
-    """formulae.brew.sh answers and MSYS2 repository contents built from a version table."""
+    """formulae.brew.sh and Repology answers and MSYS2 repository contents from a version table."""
 
     def __init__(self, versions, *, revisions=None, repositories=None):
         self.versions = dict(versions)
@@ -34,6 +34,11 @@ class FakeSources:
 
     def fetch(self, url):
         name = urllib.parse.unquote(url.rsplit("/", 1)[1].removesuffix(".json"))
+        if url.startswith("https://repology.org/"):
+            if ("android", name) not in self.versions:
+                return []
+            return [{"repo": "one", "version": self.versions[("android", name)], "status": "newest"},
+                    {"repo": "two", "version": "0.1", "status": "outdated"}]
         return {"name": name,
                 "versions": {"stable": self.versions[("homebrew", name)]},
                 "revision": self.revisions.get(name, 0)}
@@ -60,7 +65,7 @@ def unchanged_sources():
 def run(argv, sources):
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
-        status = bundled_versions.main(argv, sources.fetch, sources.read)
+        status = bundled_versions.main(argv, sources.fetch, sources.read, lambda seconds: None)
     return status, out.getvalue(), err.getvalue()
 
 
@@ -90,6 +95,25 @@ class BaselineTest(unittest.TestCase):
 
 
 class SourceTest(unittest.TestCase):
+    def test_upstream_is_the_newest_release_without_trailing_zero_parts(self):
+        answers = {"ffmpeg": [{"version": "9.1.0", "status": "newest"},
+                              {"version": "9.1", "status": "newest"},
+                              {"version": "9.0.3", "status": "legacy"},
+                              {"version": "9.2-dev", "status": "devel"}],
+                   "gstreamer": [{"version": "1.28.10", "status": "newest"},
+                                 {"version": "1.28.9", "status": "newest"}],
+                   "glib": [{"version": "2.90.2", "status": "outdated"}]}
+        pauses = []
+        found = bundled_versions.upstream_versions(
+            lambda url: answers.get(url.rsplit("/", 1)[1], []), pauses.append)
+        self.assertEqual(found, {"ffmpeg": "9.1", "gstreamer": "1.28.10"})
+        # Repology asks for one request a second.
+        self.assertEqual(pauses, [1] * (len(bundled_versions.ANDROID) - 1))
+
+    def test_an_unexpected_repology_answer_is_a_query_error(self):
+        with self.assertRaises(bundled_versions.QueryError):
+            bundled_versions.upstream_versions(lambda url: {"error": "busy"}, lambda seconds: None)
+
     def test_a_homebrew_revision_is_part_of_the_version(self):
         versions = {("homebrew", p): "1.0" for p in bundled_versions.HOMEBREW}
         found = bundled_versions.homebrew_versions(FakeSources(versions, revisions={"ffmpeg": 2}).fetch)
@@ -150,6 +174,22 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(status, 3)
         self.assertEqual(rows, [f"| `ffmpeg` | MSYS2 (Windows) | {recorded()[('msys2', 'ffmpeg')]} | "
                                 f"{recorded()[('msys2', 'ffmpeg')]} (CLANG64), 99.0-1 (CLANGARM64) |"])
+
+    def test_a_new_upstream_release_is_reported_for_android(self):
+        sources = unchanged_sources()
+        sources.versions[("android", "pango")] = "99.1"
+        status, out, _ = run(["--check"], sources)
+        rows = [line for line in out.splitlines() if line.startswith("| `")]
+        self.assertEqual(status, 3)
+        recorded_pango = recorded()[("android", "pango")]
+        self.assertEqual(rows, [f"| `pango` | Upstream (Android) | {recorded_pango} | 99.1 |"])
+
+    def test_an_android_library_without_a_newest_release_stops_the_check(self):
+        sources = unchanged_sources()
+        del sources.versions[("android", "gtk")]
+        status, out, err = run(["--check"], sources)
+        self.assertEqual((status, out), (2, ""))
+        self.assertIn("gtk (Upstream (Android))", err)
 
     def test_an_unlisted_package_stops_both_modes_without_writing(self):
         sources = unchanged_sources()

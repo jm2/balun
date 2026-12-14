@@ -686,7 +686,8 @@ Still open:
   unplugged headphones, or when Android refuses to run it.
 - **Data:** settings sit in the app's private directory; Android backup is off.
 - **Not covered:** Android 12 to 15, a packaged runtime probe, and third-party notices (H1.3).
-  The daily bundled-library check doesn't cover the Android sources; they are checked by hand.
+  The daily bundled-library check follows upstream releases of the Android libraries a stream
+  reaches; the others are checked by hand.
 
 ## Release provenance (2026-12-12, H2.1 and H2.3)
 

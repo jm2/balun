@@ -541,8 +541,8 @@ CI automatically runs on every push/PR:
   and diagnostic targets in both profiles, playback transport tests, macOS app staging, Windows
   x86_64 and ARM64 ZIP staging, and installed-runtime probes
 - **Scheduled** (daily) — the security audit again, so an advisory published between pushes
-  fails on `main` too, and a comparison of the macOS and Windows packages' bundled native
-  libraries with Homebrew and MSYS2 that opens an issue when they move
+  fails on `main` too, and a comparison of the bundled native libraries with Homebrew, MSYS2, and
+  (for Android) upstream releases that opens an issue when they move
 - **Release candidate** (manual) — runs on an annotated `v` tag of a `main` commit, verifies it
   against every version declaration, builds internal diagnostics and 13 public binary artifacts,
   requires the exact inventory with `SHA256SUMS.txt`, attests and verifies each artifact's build
@@ -576,9 +576,10 @@ the expected value), and `upstream_version` plus `Version` in `build-aux/rpm/bal
 (`0.2.0-alpha.1` and `0.2.0~alpha.1`), add the `## [version]` changelog section and its compare
 link, add the
 `<release>` to the AppStream metainfo, and record the bundled native libraries' versions that the
-daily check compares against. Check the Android sources for security releases by hand
-([how](android/README.md#build)). Commit all of them, `build-aux/packaging/bundled-versions.txt`
-included (the check reads it from `main`), then confirm they agree before tagging:
+daily check compares against. Raise the Android sources it reports and check the others for
+security releases by hand ([how](android/README.md#build)). Commit all of them,
+`build-aux/packaging/bundled-versions.txt` included (the check reads it from `main`), then confirm
+they agree before tagging:
 
 ```bash
 python3 -B scripts/bundled_versions.py --write

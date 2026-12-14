@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   playing after Home or with the screen locked, until a call, its notification, or Android's media
   controls stop it.
 
+- The daily check for updates to the native libraries also follows upstream releases of the
+  libraries in the Android package that a stream reaches.
+
 ### Fixed
 
 - The player's status text shortens in a narrow window instead of cutting off the controls.

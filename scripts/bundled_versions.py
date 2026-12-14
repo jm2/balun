@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""Track the native libraries in Balun's macOS and Windows packages that a stream reaches.
+"""Track the native libraries in Balun's macOS, Windows, and Android packages that a stream reaches.
 
-The DMG bundles Homebrew's GStreamer, FFmpeg, GLib, and GTK, and the Windows ZIP and
-installer bundle MSYS2's. Neither gets a distribution's security updates: a fix reaches
+The DMG bundles Homebrew's GStreamer, FFmpeg, GLib, and GTK, the Windows ZIP and
+installer bundle MSYS2's, and the APK builds them from the sources pinned in
+``android/subprojects``. None gets a distribution's security updates: a fix reaches
 users only when Balun is rebuilt and released. This script compares what Homebrew and
-MSYS2 offer now with ``build-aux/packaging/bundled-versions.txt``, the versions recorded
-at the last release:
+MSYS2 offer now, and the newest upstream releases as Repology reports them, with
+``build-aux/packaging/bundled-versions.txt``, the versions recorded at the last release:
 
   scripts/bundled_versions.py --check   # print the changes (Markdown); exit 3 if any
   scripts/bundled_versions.py --write   # record the current versions (at a release)
 
 Exit status 2: a source could not be queried or did not list every package (no report is
 better than a wrong one, and the baseline is left as it was). Homebrew's versions come
-from formulae.brew.sh, and MSYS2's from the CLANG64 and CLANGARM64 repository databases
-on repo.msys2.org (zstd: Python 3.14's, or the zstd command). The Flatpak and the native
-Linux packages use their runtime's or distribution's libraries and are not tracked.
+from formulae.brew.sh, MSYS2's from the CLANG64 and CLANGARM64 repository databases on
+repo.msys2.org (zstd: Python 3.14's, or the zstd command), and upstream's from
+repology.org, one request a second as it asks. The Flatpak and the native Linux packages
+use their runtime's or distribution's libraries and are not tracked.
 
 This is a version-drift alert, not H1.4's advisory response: it does not decide whether
 a change fixes anything Balun reaches.
@@ -29,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -51,8 +54,12 @@ MSYS2 = [  # base names; CLANG64 and CLANGARM64 must both carry them
     "mpg123", "libde265", "openh264", "fdk-aac",
     "glib2", "gtk4", "pango", "harfbuzz", "freetype",
 ]
-SOURCES = {"homebrew": HOMEBREW, "msys2": MSYS2}
-SOURCE_NAMES = {"homebrew": "Homebrew (macOS)", "msys2": "MSYS2 (Windows)"}
+ANDROID = [  # Repology project names; GStreamer's plugin sets and gst-libav release with it
+    "gstreamer", "ffmpeg", "glib", "gtk", "pango", "harfbuzz", "freetype",
+]
+SOURCES = {"android": ANDROID, "homebrew": HOMEBREW, "msys2": MSYS2}
+SOURCE_NAMES = {"android": "Upstream (Android)", "homebrew": "Homebrew (macOS)",
+                "msys2": "MSYS2 (Windows)"}
 # The two Windows builds' repositories and their package-name prefixes. Each is read on
 # its own: packages.msys2.org's search reports the newest version in any repository.
 MSYS2_REPOSITORIES = {"clang64": "mingw-w64-clang-x86_64-", "clangarm64": "mingw-w64-clang-aarch64-"}
@@ -151,9 +158,37 @@ def msys2_versions(read=repository_versions) -> dict[str, str]:
     return versions
 
 
-def current(fetch=fetch_json, read=repository_versions) -> dict[tuple[str, str], str]:
+def release_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) if part.isdigit() else -1 for part in version.split("."))
+
+
+def upstream_versions(fetch=fetch_json, pause=time.sleep) -> dict[str, str]:
+    """The newest release of each Android library, from Repology's "newest" packages.
+
+    Packagers spell one release differently (9.1 and 9.1.0), so trailing zero parts go.
+    """
+    versions = {}
+    for number, name in enumerate(ANDROID):
+        if number:
+            pause(1)
+        packages = fetch(f"https://repology.org/api/v1/project/{urllib.parse.quote(name)}")
+        if not isinstance(packages, list):
+            raise QueryError(f"Repology: unexpected answer for {name}")
+        newest = {p["version"] for p in packages if isinstance(p, dict)
+                  and p.get("status") == "newest" and isinstance(p.get("version"), str)}
+        if newest:
+            version = max(newest, key=release_key).split(".")
+            while len(version) > 1 and version[-1] == "0":
+                version.pop()
+            versions[name] = ".".join(version)
+    return versions
+
+
+def current(fetch=fetch_json, read=repository_versions,
+            pause=time.sleep) -> dict[tuple[str, str], str]:
     """{(source, package): version} for every source."""
-    found = {("homebrew", p): v for p, v in homebrew_versions(fetch).items()}
+    found = {("android", p): v for p, v in upstream_versions(fetch, pause).items()}
+    found.update({("homebrew", p): v for p, v in homebrew_versions(fetch).items()})
     found.update({("msys2", p): v for p, v in msys2_versions(read).items()})
     return found
 
@@ -178,10 +213,11 @@ def read_baseline(text: str) -> dict[tuple[str, str], str]:
 
 def render_baseline(found: dict[tuple[str, str], str]) -> str:
     lines = [
-        "# The native libraries a stream reaches in Balun's macOS and Windows packages,",
-        "# as their sources offered them at the last release: scripts/bundled_versions.py",
-        "# --write records them, and the daily Bundled libraries workflow (--check) opens",
-        "# an issue when they move. Source<TAB>package<TAB>version.",
+        "# The native libraries a stream reaches in Balun's macOS, Windows, and Android",
+        "# packages, as their sources offered them at the last release (for Android, the",
+        "# newest upstream release): scripts/bundled_versions.py --write records them, and",
+        "# the daily Bundled libraries workflow (--check) opens an issue when they move.",
+        "# Source<TAB>package<TAB>version.",
     ]
     lines += [f"{s}\t{p}\t{v}" for (s, p), v in sorted(found.items())]
     return "\n".join(lines) + "\n"
@@ -198,14 +234,15 @@ def report(base: dict[tuple[str, str], str], found: dict[tuple[str, str], str]) 
     return "\n".join(lines) + "\n"
 
 
-def main(argv: list[str] | None = None, fetch=fetch_json, read=repository_versions) -> int:
+def main(argv: list[str] | None = None, fetch=fetch_json, read=repository_versions,
+         pause=time.sleep) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--write", action="store_true")
     args = parser.parse_args(argv)
     try:
-        found = current(fetch, read)
+        found = current(fetch, read, pause)
     except QueryError as e:
         print(f"bundled-versions: {e}", file=sys.stderr)
         return 2
