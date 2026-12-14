@@ -96,7 +96,8 @@ native_libraries() {
 }
 
 # 2. Balun: GTK's Android runtime opens libbalun.so and calls its `main`.
-balun_library() {
+# A subshell, so its exports don't reach the next ABI's Meson.
+balun_library() (
   env_triple=${triple//-/_}
   export "CARGO_TARGET_${env_triple^^}_LINKER=$toolchain/bin/$triple$min_sdk-clang"
   export "CC_$env_triple=$toolchain/bin/$triple$min_sdk-clang"
@@ -110,7 +111,7 @@ balun_library() {
     (cd "$repo" && cargo rustc --locked --release --lib --crate-type cdylib --features desktop \
       --target "$triple" --target-dir "$out/cargo")
   fi
-}
+)
 
 # 3. Balun and the libraries it needs, for the package's lib/$abi.
 stage_libraries() {
