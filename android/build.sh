@@ -14,7 +14,7 @@ build_tools=36.0.0
 platform=android-36
 min_sdk=31
 # Raise this when a change below alters the native libraries.
-libraries_revision=1
+libraries_revision=2
 
 # GStreamer plugins: the elements in docs/playback.md. Libraries they and Balun
 # link come along; nothing else does.
@@ -91,6 +91,16 @@ native_libraries() {
       meson install -C "$out/meson" --destdir "$root" --no-rebuild --strip --quiet
     )
     cp -r "$out"/src/subprojects/gtk-4*/gdk/android/glue/java "$root/java"
+    # Each library's licence, by source directory. FreeType's and libjpeg's
+    # point to the texts named last; gl-headers is only headers.
+    for source in "$out"/src/subprojects/*/; do
+      name=$(basename "$source")
+      [ "$name" != packagefiles ] && [ "$name" != gl-headers ] || continue
+      notices=("$source"{COPYING,LICENSE,LICENCE,docs/FTL.TXT,README.ijg}*)
+      [ ${#notices[@]} != 0 ] || { echo "$name has no licence file" >&2; exit 1; }
+      mkdir -p "$root/licenses/$name"
+      cp -rL "${notices[@]}" "$root/licenses/$name/"
+    done
     echo "$inputs" > "$root/inputs"
   fi
 }
@@ -159,6 +169,24 @@ for name in $(grep -rhoE '[a-z0-9-]+-symbolic' "$repo"/src/{app.rs,ui} | sort -u
 done
 cp -r "$repo/data/icons/hicolor" "$apk/assets/share/icons/"
 cp "$repo/LICENSE" "$apk/assets/"
+# The licences of everything else inside: the native libraries (the same
+# sources for every ABI), then the Rust crates linked into Balun.
+cp -rL "$root/licenses" "$apk/assets/"
+for abi in "${abis[@]}"; do
+  select_abi "$abi"
+  (cd "$repo" && cargo tree --locked -e normal,no-proc-macro --features desktop --target "$triple" \
+    --prefix none --format '{p}|{l}')
+done | sed 's/ (\*)$//' | sort -u | while IFS='|' read -r package licence; do
+  read -r name version _ <<< "$package"
+  [ "$name" != balun ] || continue
+  crate=$name-${version#v}
+  echo "$crate: $licence" >> "$apk/assets/licenses/rust-crates.txt"
+  sources=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"$crate")
+  [ ${#sources[@]} != 0 ] || { echo "no source for $crate" >&2; exit 1; }
+  notices=("${sources[0]}"/{COPYING,LICENSE,LICENCE,NOTICE,UNLICENSE}*)
+  [ ${#notices[@]} = 0 ] || { mkdir -p "$apk/assets/licenses/rust/$crate" &&
+    cp -rL "${notices[@]}" "$apk/assets/licenses/rust/$crate/"; }
+done
 glib-compile-schemas --targetdir "$apk/assets/share/glib-2.0/schemas" "$root/share/glib-2.0/schemas"
 cp -r "$here"/res/* "$apk/res/"
 cp "$repo/data/icons/hicolor/512x512/apps/io.github.jm2.Balun.png" \

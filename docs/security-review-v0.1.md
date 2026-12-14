@@ -686,7 +686,9 @@ Still open:
   playback on its pause or stop control, a call or another player taking or refusing audio focus,
   unplugged headphones, or when Android refuses to run it.
 - **Data:** settings sit in the app's private directory; Android backup is off.
-- **Not covered:** Android 12 to 15, a packaged runtime probe, and third-party notices (H1.3).
+- **Licences:** the APK carries the licence files of each library built from `android/subprojects`
+  and of each Rust crate linked into Balun, under `assets/licenses`.
+- **Not covered:** Android 12 to 15, a packaged runtime probe, and an inventory or SBOM (H1.3).
   The daily bundled-library check follows upstream releases of the Android libraries a stream
   reaches; the others are checked by hand.
 
