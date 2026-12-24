@@ -707,14 +707,25 @@ jobs:
           fi
           keystore="$RUNNER_TEMP/android.keystore"
           trap 'rm -f "$keystore"' EXIT
-          base64 -d <<< "$ANDROID_KEYSTORE" > "$keystore"
-          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          (umask 077 && base64 -d <<< "$ANDROID_KEYSTORE" > "$keystore")
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          if [[ ! -x "$apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;37.0.0" > /dev/null
+          fi
           "$apksigner" sign --ks "$keystore" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --v1-signing-enabled false --v4-signing-enabled false \
             --out balun-android.apk balun-android-debug.apk
           # A different key would leave every installed copy unable to update.
-          "$apksigner" verify --print-certs balun-android.apk |
-            grep -qx "Signer #1 certificate SHA-256 digest: $CERTIFICATE_SHA256"
+          # apksigner 36 prints "Signer #1 certificate SHA-256 digest: ...", and 37
+          # prints "V3.0 Signer: certificate SHA-256 digest: ...", so match any prefix.
+          certs=$("$apksigner" verify --print-certs balun-android.apk)
+          { echo "### balun-android.apk"; echo "$certs"; } >> "$GITHUB_STEP_SUMMARY"
+          found=$(sed -n 's/^.* certificate SHA-256 digest: //p' <<< "$certs" | sort -u)
+          pin=${CERTIFICATE_SHA256//:/}
+          if [[ "$found" != "${pin,,}" ]]; then
+            echo "balun-android.apk isn't signed with only CERTIFICATE_SHA256; found: '$found'" >&2
+            exit 1
+          fi
 
       - name: Upload the internal candidate APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
