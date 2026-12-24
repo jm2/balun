@@ -21,11 +21,12 @@ below is historical; remote tuners are now added by subnet search, exact address
 | macOS | CI and development host | ✅ Both primary-site devices | ✅ Development build, one host | Built: Apple Silicon DMG |
 | Android (preview) | CI and development host | ✅ Both primary-site devices | ✅ Development builds: arm64 phone and laptop, x86_64 emulator ([notes](compatibility-v0.1.md#android-preview-acceptance)) | Built: one APK for arm64 and x86_64 |
 
-The table names the `0.1.0` inventory built, inspected, reopened, and checksummed by the release
-workflow and published as "Balun v0.1.0 Alpha" on the
-[Releases](https://github.com/jm2/balun/releases) page on 2026-09-05. The
-Live TV column records development-build evidence. The maintainer separately accepted the v0.1.1
-packages on Linux, macOS, and Windows ([P4.1](compatibility-v0.1.md#packaged-live-tuner-acceptance)).
+The desktop rows name the `0.1.0` inventory built, inspected, reopened, and checksummed by the
+release workflow and published as "Balun v0.1.0 Alpha" on the
+[Releases](https://github.com/jm2/balun/releases) page on 2026-09-05; the preview Android APK was
+added in `0.3.0`. The Live TV column records development-build evidence. The maintainer separately
+accepted the v0.1.1 packages on Linux, macOS, and Windows
+([P4.1](compatibility-v0.1.md#packaged-live-tuner-acceptance)).
 Architecture-specific entries do not extend the physical-tuner evidence to every CPU and format.
 The Windows and macOS packages stage reviewed decoder closures; Flatpak uses its runtime, and the
 native Linux packages use the distribution's installed runtime.
