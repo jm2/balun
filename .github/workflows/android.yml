@@ -41,6 +41,11 @@ jobs:
           if [ ! -d "$ANDROID_HOME/ndk/$ndk" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" > /dev/null
           fi
+          build_tools="$(sed -n 's/^build_tools=//p' android/build.sh)"
+          test -n "$build_tools"
+          if [ ! -d "$ANDROID_HOME/build-tools/$build_tools" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;$build_tools" > /dev/null
+          fi
 
       - name: Read the reviewed release compiler
         id: release-rust

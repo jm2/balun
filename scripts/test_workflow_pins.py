@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Rejection paths of check_workflow_pins.py, and the repository's own workflows."""
+"""Rejection paths of check_workflow_pins.py, the repository's workflows, and Android signing."""
 
+import os
 from pathlib import Path
+import re
+import subprocess
 import tempfile
+import textwrap
 import unittest
+
+import yaml
 
 import check_workflow_pins as policy
 
+ROOT = Path(__file__).resolve().parent.parent
 SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
 
 
@@ -18,6 +25,20 @@ def workflow(*steps, job=None):
 
 def checkout(**settings):
     return {"uses": f"actions/checkout@{SHA}", "with": settings}
+
+
+def run_script(text, name):
+    """The shell script of the step called NAME, without its indentation."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == f"- name: {name}")
+    run = next(i for i in range(start, len(lines)) if lines[i].strip() == "run: |")
+    indent = len(lines[run]) - len(lines[run].lstrip())
+    script = []
+    for line in lines[run + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        script.append(line)
+    return textwrap.dedent("\n".join(script))
 
 
 class WorkflowPinsTests(unittest.TestCase):
@@ -78,6 +99,114 @@ class WorkflowPinsTests(unittest.TestCase):
         found, count = policy.check()
         self.assertEqual(found, [])
         self.assertGreater(count, 0)
+
+
+class AndroidSigningTest(unittest.TestCase):
+    """release.yml's "Replace the throwaway signature", with a stand-in for apksigner."""
+
+    OURS, OTHER = "4f" * 32, "c6" * 32
+    # What `apksigner verify --print-certs` writes, from build-tools 36 and 37.
+    OLD = (
+        "Signer #1 certificate DN: CN=Balun\n"
+        "Signer #1 certificate SHA-256 digest: {}\n"
+        "Signer #1 certificate SHA-1 digest: 00\n"
+    )
+    NEW = (
+        "V3.0 Signer: certificate DN: CN=Balun\n"
+        "V3.0 Signer: certificate SHA-256 digest: {}\n"
+        "V3.0 Signer: certificate SHA-1 digest: 00\n"
+    )
+
+    def build_tools_version(self):
+        parsed = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+        return str(parsed["jobs"]["android-sign"]["env"]["BUILD_TOOLS"])
+
+    def sign(self, certs, pin=OURS, verifies=True, keystore="a2V5", password="stand-in"):
+        """Run the release signing step with a stub apksigner printing CERTS."""
+        version = self.build_tools_version()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            tools = tmp / f"sdk/build-tools/{version}"
+            tools.mkdir(parents=True)
+            (tmp / "balun-android-debug.apk").write_text("", encoding="utf-8")
+            (tmp / "certs").write_text(certs, encoding="utf-8")
+            (tools / "apksigner").write_text(
+                '#!/bin/sh\n'
+                'if [ "$1" = sign ]; then\n'
+                '  : > "$RUNNER_TEMP/signed"\n'
+                '  : > balun-android.apk\n'
+                '  exit 0\n'
+                'fi\n'
+                f'cat "$RUNNER_TEMP/certs"; exit {0 if verifies else 1}\n',
+                encoding="utf-8",
+            )
+            (tools / "apksigner").chmod(0o755)
+            summary = tmp / "summary"
+            env = {
+                "PATH": os.environ["PATH"],
+                "ANDROID_HOME": str(tmp / "sdk"),
+                "BUILD_TOOLS": version,
+                "RUNNER_TEMP": str(tmp),
+                "GITHUB_STEP_SUMMARY": str(summary),
+                "CERTIFICATE_SHA256": pin,
+                "ANDROID_KEYSTORE": keystore,
+                "ANDROID_KEYSTORE_PASSWORD": password,
+            }
+            text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+            done = subprocess.run(
+                ["bash", "-e", "-c", run_script(text, "Replace the throwaway signature")],
+                cwd=tmp,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertFalse((tmp / "android.keystore").exists(), "the keystore was left behind")
+            summary_text = summary.read_text(encoding="utf-8") if summary.exists() else ""
+            return done, (tmp / "signed").exists(), summary_text
+
+    def test_build_tools_version_matches_android_build_script(self):
+        script = (ROOT / "android/build.sh").read_text(encoding="utf-8")
+        match = re.search(r"^build_tools=([0-9]+\.[0-9]+\.[0-9]+)$", script, re.M)
+        self.assertIsNotNone(match, "android/build.sh must declare build_tools")
+        self.assertEqual(self.build_tools_version(), match.group(1))
+
+    def test_a_release_accepts_build_tools_36_and_37_with_pinned_certificate(self):
+        colons = ":".join(["4F"] * 32)  # as keytool prints it
+        for form in (self.OLD, self.NEW):
+            for pin in (self.OURS, colons):
+                with self.subTest(form=form.splitlines()[0], pin=pin[:5]):
+                    done, signed, summary = self.sign(form.format(self.OURS), pin=pin)
+                    self.assertEqual((done.returncode, signed), (0, True), done.stderr)
+                    self.assertIn(self.OURS, summary)
+
+    def test_a_release_refuses_a_wrong_certificate(self):
+        for form in (self.OLD, self.NEW):
+            with self.subTest(form=form.splitlines()[0]):
+                done, _, _ = self.sign(form.format(self.OTHER))
+                self.assertEqual(done.returncode, 1)
+                self.assertIn("isn't signed with only CERTIFICATE_SHA256", done.stderr)
+
+    def test_a_release_refuses_multiple_unparseable_or_failing_verify(self):
+        for certs in (
+            self.NEW.format(self.OURS) + self.OLD.format(self.OTHER),
+            self.NEW.format(self.OURS) + f"New kind: certificate SHA-256 digest: {self.OTHER}\n",
+            "nothing it can read\n",
+            "",
+        ):
+            with self.subTest(certs=certs[:40]):
+                done, _, _ = self.sign(certs)
+                self.assertEqual(done.returncode, 1, certs)
+        done, _, _ = self.sign(self.NEW.format(self.OURS), verifies=False)
+        self.assertNotEqual(done.returncode, 0)
+
+    def test_a_release_refuses_missing_secrets(self):
+        for keystore, password in (("", "stand-in"), ("a2V5", "")):
+            with self.subTest(keystore=bool(keystore), password=bool(password)):
+                done, signed, _ = self.sign(
+                    self.NEW.format(self.OURS), keystore=keystore, password=password
+                )
+                self.assertEqual((done.returncode, signed), (1, False))
 
 
 if __name__ == "__main__":

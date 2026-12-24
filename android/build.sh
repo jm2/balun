@@ -10,7 +10,7 @@ set -euo pipefail
 shopt -s globstar nullglob
 
 ndk_version=30.0.16248370
-build_tools=36.0.0
+build_tools=37.0.0
 platform=android-36
 min_sdk=31
 # Raise this when a change below alters the native libraries.
@@ -221,6 +221,14 @@ result=$repo/dist/balun-android-debug.apk
 # apksigner also aligns the package.
 "$tools/apksigner" sign --ks "$keystore" --ks-pass pass:android --v1-signing-enabled false \
   --v4-signing-enabled false --out "$result" "$apk/balun.apk"
+# Exercise the same certificate parsing release.yml uses, so an apksigner format
+# change fails CI before a tagged release.
+certs=$("$tools/apksigner" verify --print-certs "$result")
+found=$(sed -n 's/^.* certificate SHA-256 digest: //p' <<< "$certs" | sort -u)
+[[ "$found" =~ ^[0-9a-f]{64}$ ]] || {
+  echo "could not read one certificate digest from $tools/apksigner; got: '${found:-<none>}'" >&2
+  exit 1
+}
 
 # 5. Reopen the package: exactly what was staged, the reviewed permissions, and
 # nothing the release component policy denies.

@@ -7,7 +7,7 @@ builds Balun against them with Cargo, and packs the APK with the SDK's own tools
 ## Build
 
 On x86_64 Linux, with `ANDROID_HOME` pointing at an SDK that has `platforms;android-36`,
-`build-tools;36.0.0`, and `ndk;30.0.16248370`:
+`build-tools;37.0.0`, and `ndk;30.0.16248370`:
 
 ```bash
 rustup target add aarch64-linux-android x86_64-linux-android
