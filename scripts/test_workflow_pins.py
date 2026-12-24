@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Rejection paths of check_workflow_pins.py, and the repository's own workflows."""
+"""Rejection paths of check_workflow_pins.py, the repository's own workflows,
+and release.yml's Android signing step with a stand-in for apksigner."""
 
+import os
 from pathlib import Path
+import subprocess  # nosec B404 -- checked-in workflow step run on local fixtures
 import tempfile
+import textwrap
 import unittest
 
 import check_workflow_pins as policy
 
+ROOT = Path(__file__).resolve().parent.parent
 SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
 
 
@@ -78,6 +83,100 @@ class WorkflowPinsTests(unittest.TestCase):
         found, count = policy.check()
         self.assertEqual(found, [])
         self.assertGreater(count, 0)
+
+
+def run_script(text, name):
+    """The shell script of the step called NAME, without its indentation."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == f"- name: {name}")
+    run = next(i for i in range(start, len(lines)) if lines[i].strip() == "run: |")
+    indent = len(lines[run]) - len(lines[run].lstrip())
+    script = []
+    for line in lines[run + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        script.append(line)
+    return textwrap.dedent("\n".join(script))
+
+
+class AndroidSigningTest(unittest.TestCase):
+    """release.yml's 'Replace the throwaway signature', with a stand-in for apksigner."""
+
+    OURS, OTHER = "4f" * 32, "c6" * 32
+    # What `apksigner verify --print-certs` writes, from build-tools 36 and 37.
+    OLD = (
+        "Signer #1 certificate DN: CN=Balun\n"
+        "Signer #1 certificate SHA-256 digest: {}\n"
+        "Signer #1 certificate SHA-1 digest: 00\n"
+    )
+    NEW = (
+        "V3.0 Signer: certificate DN: CN=Balun\n"
+        "V3.0 Signer: certificate SHA-256 digest: {}\n"
+        "V3.0 Signer: certificate SHA-1 digest: 00\n"
+    )
+
+    def sign(self, certs, pin=OURS, verifies=True):
+        """Run the step with an apksigner that prints CERTS: the step's result and
+        whether the package was signed."""
+        with tempfile.TemporaryDirectory() as scratch:
+            tmp = Path(scratch)
+            tools = tmp / "sdk/build-tools/37.0.0"
+            tools.mkdir(parents=True)
+            (tmp / "balun-android-debug.apk").write_bytes(b"apk")
+            (tmp / "certs").write_text(certs, encoding="utf-8")
+            apksigner = tools / "apksigner"
+            apksigner.write_text(
+                '#!/bin/sh\n'
+                'if [ "$1" = sign ]; then\n'
+                '  : > "$RUNNER_TEMP/signed"\n'
+                '  : > balun-android.apk\n'
+                '  exit 0\n'
+                'fi\n'
+                f'cat "$RUNNER_TEMP/certs"; exit {0 if verifies else 1}\n',
+                encoding="utf-8",
+            )
+            apksigner.chmod(0o755)
+            summary = tmp / "summary"
+            env = {
+                "PATH": os.environ["PATH"],
+                "ANDROID_HOME": str(tmp / "sdk"),
+                "RUNNER_TEMP": str(tmp),
+                "GITHUB_STEP_SUMMARY": str(summary),
+                "CERTIFICATE_SHA256": pin,
+                "ANDROID_KEYSTORE": "a2V5",
+                "ANDROID_KEYSTORE_PASSWORD": "stand-in",
+            }
+            text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+            done = subprocess.run(  # nosec B603 -- checked-in workflow step on local fixtures
+                ["bash", "-e", "-c", run_script(text, "Replace the throwaway signature")],
+                cwd=tmp,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertFalse((tmp / "android.keystore").exists(), "the key was left behind")
+            return done, (tmp / "signed").exists()
+
+    def test_a_release_needs_the_pinned_certificate(self):
+        colons = ":".join(["4F"] * 32)  # as keytool writes it
+        for form in (self.OLD, self.NEW):
+            for pin in (self.OURS, colons):
+                done, signed = self.sign(form.format(self.OURS), pin=pin)
+                self.assertEqual((done.returncode, signed), (0, True), done.stderr)
+            done, _ = self.sign(form.format(self.OTHER))
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("isn't signed with only CERTIFICATE_SHA256", done.stderr)
+
+    def test_a_release_refuses_a_second_or_unreadable_certificate(self):
+        for certs in (
+            self.NEW.format(self.OURS) + self.OLD.format(self.OTHER),
+            self.NEW.format(self.OURS) + f"New kind: certificate SHA-256 digest: {self.OTHER}\n",
+            "nothing it can read\n",
+            "",
+        ):
+            self.assertEqual(self.sign(certs)[0].returncode, 1, certs)
+        self.assertNotEqual(self.sign(self.NEW.format(self.OURS), verifies=False)[0].returncode, 0)
 
 
 if __name__ == "__main__":

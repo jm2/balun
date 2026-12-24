@@ -10,7 +10,7 @@ set -euo pipefail
 shopt -s globstar nullglob
 
 ndk_version=30.0.16248370
-build_tools=36.0.0
+build_tools=37.0.0
 platform=android-36
 min_sdk=31
 # Raise this when a change below alters the native libraries.
