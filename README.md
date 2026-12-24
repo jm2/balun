@@ -16,7 +16,7 @@ address so you know which tuner failed.
 
 ![Balun main window](data/screenshots/balun-main-window.png)
 
-> **v0.2.5.** Balun plays live TV on Linux, macOS, and Windows and has been verified against real
+> **v0.3.0.** Balun plays live TV on Linux, macOS, and Windows and has been verified against real
 > tuners. Pre-built packages are on the [Releases](https://github.com/jm2/balun/releases) page;
 > the countable status is in [`docs/task.md`](docs/task.md).
 
@@ -583,7 +583,7 @@ they agree before tagging:
 
 ```bash
 python3 -B scripts/bundled_versions.py --write
-python3 scripts/release_check.py --tag v0.2.5
+python3 scripts/release_check.py --tag v0.3.0
 ```
 
 Push an annotated `v` tag on a commit of `main` and run the **Release candidate** workflow on it:
