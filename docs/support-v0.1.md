@@ -1,7 +1,7 @@
 # Balun v0.1 support matrix
 
-- Status: v0.2.5 Alpha released 2026-12-06
-- Last updated: 2026-12-14
+- Status: v0.3.0 Alpha released 2026-12-23
+- Last updated: 2026-12-23
 
 This matrix is derived from the sanitized evidence in
 [`compatibility-v0.1.md`](compatibility-v0.1.md) and the ledger in [`task.md`](task.md). A cell
@@ -19,7 +19,7 @@ below is historical; remote tuners are now added by subnet search, exact address
 | Linux | CI and development host | ✅ Both primary-site devices | ✅ Development build, one host | Built: Flatpak x86_64/aarch64; deb amd64/arm64; rpm x86_64/aarch64; Arch x86_64 |
 | Windows | CI and development hosts | ✅ One host; second host awaits retest | ✅ Development build, one host | Built: ZIP and installer for x86_64 and ARM64 |
 | macOS | CI and development host | ✅ Both primary-site devices | ✅ Development build, one host | Built: Apple Silicon DMG |
-| Android (preview) | CI and development host | ✅ Both primary-site devices | ✅ Development builds: arm64 phone and laptop, x86_64 emulator ([notes](compatibility-v0.1.md#android-preview-acceptance)) | Built: one APK for arm64 and x86_64, not yet released |
+| Android (preview) | CI and development host | ✅ Both primary-site devices | ✅ Development builds: arm64 phone and laptop, x86_64 emulator ([notes](compatibility-v0.1.md#android-preview-acceptance)) | Built: one APK for arm64 and x86_64 |
 
 The table names the `0.1.0` inventory built, inspected, reopened, and checksummed by the release
 workflow and published as "Balun v0.1.0 Alpha" on the

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-23
+
 ### Added
 
 - A preview Android package: one APK for arm64 and x86_64, Android 12 or later. A channel keeps
@@ -27,10 +29,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Going back to Devices in a narrow window is no longer undone when the channel list loads or the
   devices refresh.
 
+### Changed
+
+- Updated Rust dependencies (`tokio`, `gtk4`, `if-addrs`, `windows-sys`, `tracing-subscriber`,
+  `getrandom`, and others).
+
 ### Security
 
 - Every release file has GitHub build provenance naming the release tag and its commit. Check one
   with `gh attestation verify FILE --repo jm2/balun`. Releases run only from a tag on `main`.
+- Updated `serde_json` for RUSTSEC-2026-0649 and RUSTSEC-2026-0650, and replaced yanked `serde`
+  1.0.229.
+- Bundled GStreamer 1.28.10 (fixing CVE-2026-125674 in the MPEG-TS parser and other advisories) and
+  GLib 2.90.3 (fixing CVE-2026-86469 and CVE-2026-140063) across the macOS, Windows, and Android
+  packages, and updated the Android package's Expat (2.11.0), PCRE2 (10.50), libjpeg-turbo (3.2.2),
+  and Pango (1.59.0).
 
 ## [0.2.5] — 2026-12-06
 
@@ -305,7 +318,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ATSC 3.0** — HEVC video needs gst-libav or a platform decoder, and AC-4 audio has no open
   decoder, so those channels fail closed and cannot be transcoded.
 
-[Unreleased]: https://github.com/jm2/balun/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/jm2/balun/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/jm2/balun/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/jm2/balun/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/jm2/balun/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/jm2/balun/compare/v0.2.2...v0.2.3

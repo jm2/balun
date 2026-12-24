@@ -50,6 +50,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.3.0" date="2026-12-23">
+      <description>
+        <p>Add a preview Android package and GitHub build provenance for release files, improve compact-window navigation and Fedora/Flatpak decoder packaging, and bundle updated libraries with security fixes.</p>
+      </description>
+    </release>
     <release version="0.2.5" date="2026-12-06">
       <description>
         <p>Fix lines across moving video on interlaced MPEG-2 channels when the GPU decodes the video.</p>
