@@ -18,7 +18,8 @@ adb install dist/balun-android-debug.apk
 It also needs Java 17 or later, Meson 1.12 ([`requirements.txt`](requirements.txt)), binutils, and
 the packages that [`android.yml`](../.github/workflows/android.yml) installs. The native libraries
 are built once per ABI under `target/android` and reused until their inputs change. The APK holds
-both ABIs' libraries, and Android installs only the device's. `build.sh` then checks the APK's
+both ABIs' libraries, and Android installs only the device's, and under `assets/licenses` the
+licence of each library and Rust crate inside. `build.sh` then checks the APK's
 contents, imports, and permissions against the
 [release component policy](../docs/release-component-policy.md).
 
@@ -28,13 +29,14 @@ contents, imports, and permissions against the
 | --- | --- |
 | `meson.build`, `android.cross` | Which libraries and GStreamer elements are built, and how |
 | `subprojects/*.wrap` | Their sources, pinned by SHA-256 or commit |
-| `subprojects/packagefiles/` | Patches for GLib and GTK, each with its reason, and a build file for the icons |
+| `subprojects/packagefiles/` | Patches for GLib and GTK, each with its reason, and build files for the icons and expat |
 | `java/`, `res/`, `AndroidManifest.xml` | The playback service, icons, and permissions |
 | [`../src/android.rs`](../src/android.rs) | The entry point and the calls into Java |
 
 GTK's own Java comes from its source tree. To update a library, change its wrap's version, URL, and
-hash; drop a patch once its fix is in the release. Dependabot does not read these files, so check
-them for security releases before each Balun release.
+hash; drop a patch once its fix is in the release. Dependabot does not read these files. The daily
+Bundled libraries check reports new releases of GStreamer, FFmpeg, GLib, GTK, Pango, HarfBuzz, and
+FreeType; check the others for security releases before each Balun release.
 
 ## Releases
 
