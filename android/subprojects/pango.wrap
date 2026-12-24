@@ -1,8 +1,8 @@
 [wrap-file]
-directory = pango-1.58.3
-source_url = https://download.gnome.org/sources/pango/1.58/pango-1.58.3.tar.xz
-source_filename = pango-1.58.3.tar.xz
-source_hash = bab2411e28bfa926997be9846761ca67f6eb333f57d3bd6ef27fc576f9a38aac
+directory = pango-1.59.0
+source_url = https://download.gnome.org/sources/pango/1.59/pango-1.59.0.tar.xz
+source_filename = pango-1.59.0.tar.xz
+source_hash = 83e24a8cb7fa42c7a679789bd9793179c9f1777524f25e301b77efd7d1f2bbc0
 
 [provide]
 dependency_names = pango, pangoft2, pangofc, pangocairo, pangoot
