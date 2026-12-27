@@ -193,14 +193,24 @@ impl DiscoveryService for DiscoveryClient {
 }
 
 /// The production network-change source: the native watcher thread on
-/// Linux, macOS, and Windows, started only when the actor subscribes, or
-/// nothing elsewhere.
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+/// Linux, macOS, Windows, and Android, started only when the actor
+/// subscribes, or nothing elsewhere.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    windows
+))]
 fn default_network_change_source() -> Arc<dyn NetworkChangeSource> {
     Arc::new(super::network::NativeNetworkChangeSource::new())
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    windows
+)))]
 fn default_network_change_source() -> Arc<dyn NetworkChangeSource> {
     Arc::new(UnavailableNetworkChangeSource)
 }

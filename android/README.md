@@ -50,8 +50,11 @@ installs an update only if the same key signed it. Keep a copy of the keystore s
 
 Tested on Android 16 and 17 only.
 
-- Network changes are not observed: after switching networks, refresh the devices. Subnet search
-  needs them, so it is unavailable.
+- Android gives an app no network-change notifications from the kernel, so Balun reads the network
+  addresses once a second instead (not yet tried on a device). A tuner address found through one
+  that is gone expires, but a change undone within that second goes unseen, and so does a new
+  default network that leaves every address in place, such as mobile data taking over from Wi-Fi
+  without internet access. Subnet search needs those, so it stays unavailable.
 - FFmpeg decodes all audio and video in software. Android's own decoders lack MPEG-2 and AC-3, and
   through GStreamer they stall on AAC and can comb 1080i H.264.
 - GTK's and libadwaita's own text stays in English, and Balun follows the system language, not

@@ -4,9 +4,9 @@
 //! interfaces itself. A [`NetworkChangeSource`] hands it one channel of
 //! already debounced [`NetworkChange`]s and one [`ObservationWatch`] saying
 //! whether observation is healthy, both produced on a dedicated thread on
-//! Linux, macOS, and Windows and absent everywhere else, so the actor's
-//! behaviour with no source is exactly its behaviour on a platform without
-//! one.
+//! Linux, macOS, Windows, and Android and absent everywhere else, so the
+//! actor's behaviour with no source is exactly its behaviour on a platform
+//! without one. Android's source delivers changes but never reports ready.
 
 use tokio::sync::mpsc;
 
@@ -46,7 +46,12 @@ impl NetworkChangeSource for UnavailableNetworkChangeSource {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    windows
+))]
 mod native {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -59,6 +64,8 @@ mod native {
     use tokio_util::sync::CancellationToken;
 
     use super::{NetworkChangeSource, NetworkSubscription};
+    #[cfg(target_os = "android")]
+    use crate::discovery::AndroidNetworkChangeWatcher as PlatformWatcher;
     #[cfg(target_os = "linux")]
     use crate::discovery::LinuxNetworkChangeWatcher as PlatformWatcher;
     #[cfg(target_os = "macos")]
@@ -67,6 +74,7 @@ mod native {
     use crate::discovery::WindowsNetworkChangeWatcher as PlatformWatcher;
     use crate::discovery::{
         InterfaceInventory, NetworkChange, NetworkChangeWatchError, ObservationGate,
+        ObservationWatch,
     };
 
     const WATCHER_THREAD_NAME: &str = "balun-network";
@@ -82,8 +90,10 @@ mod native {
 
     /// The production change source: one thread owning the platform
     /// subscription (rtnetlink on Linux, a routing socket on macOS, IP Helper
-    /// notifications on Windows), the debouncer, the interface inventory,
-    /// and the readiness it publishes.
+    /// notifications on Windows, a poll of the interface inventory on
+    /// Android), the debouncer, the interface inventory, and the readiness it
+    /// publishes. On Android that readiness is not offered (see
+    /// `offered_readiness`).
     ///
     /// Constructing it does nothing. The first `subscribe` spawns the thread;
     /// dropping the source stops and joins it.
@@ -141,9 +151,28 @@ mod native {
             }
             Some(NetworkSubscription {
                 changes: receiver,
-                observation: self.gate.watch(),
+                observation: offered_readiness(&self.gate),
             })
         }
+    }
+
+    /// The readiness this source offers the controller, which admits a typed
+    /// subnet search only while it is ready. That search's contract requires
+    /// adapter, address, and route changes to be observed
+    /// (`docs/typed-subnet-discovery.md`, "Network-change admission").
+    #[cfg(not(target_os = "android"))]
+    fn offered_readiness(gate: &ObservationGate) -> ObservationWatch {
+        gate.watch()
+    }
+
+    /// Android's poller sees adapters and addresses but not a route change
+    /// that leaves every address in place, such as the default network
+    /// moving from Wi-Fi to mobile data. Its changes are still delivered, so
+    /// stale addresses expire, but it never reports ready, so subnet search
+    /// stays unavailable there.
+    #[cfg(target_os = "android")]
+    fn offered_readiness(_gate: &ObservationGate) -> ObservationWatch {
+        ObservationWatch::unavailable()
     }
 
     impl Drop for NativeNetworkChangeSource {
@@ -324,7 +353,12 @@ mod native {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    windows
+))]
 pub use native::NativeNetworkChangeSource;
 
 #[cfg(test)]

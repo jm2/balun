@@ -8,7 +8,12 @@ mod runtime;
 mod state;
 
 pub use handoff::{StreamHandoff, StreamHandoffError, StreamHandoffReceiver, StreamSelection};
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    windows
+))]
 pub use network::NativeNetworkChangeSource;
 pub use network::{NetworkChangeSource, NetworkSubscription, UnavailableNetworkChangeSource};
 pub use remembered::{ExactSearchOutcome, ExactTargetTracker, RediscoveryQueue, RediscoveryStep};

@@ -227,6 +227,10 @@ Maintainer direction on 2026-12-11: Android ships the GTK app through GTK's Andr
 
 - [ ] **V2.11 — Observe network changes on Android ([#64]).** Give Android V2.8's change
   semantics, so stale addresses expire and subnet search becomes available.
+  Landed 2026-12-27: Android polls the interface inventory once a second through V2.8's
+  debouncer, so stale addresses expire. Polling cannot see a route-only change, so the source
+  offers no readiness and subnet search stays off. Open: a route signal or an accepted gap, and a
+  device run.
 
 ## Historical v0.1.0 records
 

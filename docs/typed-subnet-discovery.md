@@ -164,6 +164,16 @@ subscribes before reading its baseline, reports one change after resubscribing,
 gives up after bounded consecutive failures, and publishes the readiness
 [Implementation](#implementation-v24) describes beside its debounced changes.
 
+Android lets an app bind no `NETLINK_ROUTE` socket (API 30 and later), so its
+source reads the interface inventory once a second and reports each difference
+to the same debouncer, with the same baseline, loss, and failure handling, and
+an unreadable poll ends the attempt. Polling misses a change undone between two
+polls and any route change that leaves every address in place, such as the
+default network moving from Wi-Fi to mobile data. The Android source therefore
+offers no readiness (`offered_readiness` in `src/controller/network.rs`): its
+changes expire stale addresses, and typed search stays unavailable there until a
+route signal exists or the maintainer accepts that gap.
+
 ## Integration and acceptance
 
 Linux route-derived admission, with its interface pinning, topology
