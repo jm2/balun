@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 
 use balun::controller::{ChannelSummary, DeviceSummary};
 use balun::domain::{ChannelKey, DeviceId};
-use balun::localization::device_sidebar;
+use balun::localization::device_sidebar::DeviceRowText;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 
@@ -22,31 +22,11 @@ struct DeviceRowProjection {
 
 impl DeviceRowProjection {
     fn from_summary(summary: &DeviceSummary) -> Self {
-        let primary_name = summary
-            .friendly_name()
-            .or(summary.model_number())
-            .unwrap_or("HDHomeRun");
-        let title = format!("{primary_name} · {}", summary.device_id());
-
-        let mut details = Vec::with_capacity(4);
-        if let Some(model) = summary
-            .model_number()
-            .filter(|model| *model != primary_name)
-        {
-            details.push(model.to_owned());
-        }
-        if let Some(count) = summary.tuner_count() {
-            details.push(device_sidebar::tuner_count(count).into_owned());
-        }
-        details.push(summary.preferred_locator().to_string());
-        if summary.locator_count() > 1 {
-            details.push(device_sidebar::address_count(summary.locator_count()).into_owned());
-        }
-
+        let text = DeviceRowText::new(summary);
         Self {
             device_id: summary.device_id(),
-            title,
-            subtitle: details.join(" · "),
+            title: text.title,
+            subtitle: text.subtitle,
         }
     }
 }

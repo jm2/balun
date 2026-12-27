@@ -156,7 +156,10 @@ pub fn status(status: DiscoveryStatus) -> (Cow<'static, str>, Cow<'static, str>)
     status_in(&rust_i18n::locale(), status)
 }
 
-fn status_in(locale: &str, status: DiscoveryStatus) -> (Cow<'static, str>, Cow<'static, str>) {
+pub(super) fn status_in(
+    locale: &str,
+    status: DiscoveryStatus,
+) -> (Cow<'static, str>, Cow<'static, str>) {
     let text = |key: &'static str| -> Cow<'static, str> { rust_i18n::t!(key, locale = locale) };
     let (title, description) = match status {
         DiscoveryStatus::Idle => ("subnet_search.stopped_title", "subnet_search.stopped"),
@@ -197,7 +200,7 @@ pub fn banner(status: DiscoveryStatus) -> Option<Cow<'static, str>> {
     banner_in(&rust_i18n::locale(), status)
 }
 
-fn banner_in(locale: &str, status: DiscoveryStatus) -> Option<Cow<'static, str>> {
+pub(super) fn banner_in(locale: &str, status: DiscoveryStatus) -> Option<Cow<'static, str>> {
     let key = match status {
         DiscoveryStatus::Idle | DiscoveryStatus::Refreshing => return None,
         DiscoveryStatus::Ready => "subnet_search.banner_complete",

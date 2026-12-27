@@ -176,7 +176,8 @@ channel_sidebar:
   no_favorites: "The selected device has no favorite channels."
   no_match: "No channel number or name matches the search."
 
-# A counted message has one form per CLDR plural category its language uses.
+# A counted message has one form per CLDR plural category its language uses. A row's
+# title and subtitle join their parts with detail_separator; %{shortcut} is F5.
 device_sidebar:
   tuner_count:
     one: "%{count} tuner"
@@ -184,6 +185,46 @@ device_sidebar:
   address_count:
     one: "%{count} address"
     other: "%{count} addresses"
+  devices: "HDHomeRun devices"
+  discovering: "Discovering devices"
+  refresh_tooltip: "Refresh devices (%{shortcut})"
+  refresh: "Refresh devices"
+  stop: "Stop device discovery"
+  device: "HDHomeRun device"
+  detail_separator: " · "
+  row_with_details: "%{title}, %{details}"
+  banner_exact_reply: "HDHomeRun device reply received."
+  banner_exact_none: "No valid HDHomeRun reply was received."
+  banner_address_limit: "Device address limit reached for this session."
+  banner_exact_failed: "Exact-address device search failed."
+  banner_local_none: "No valid HDHomeRun replies were received."
+  banner_local_failed: "Local device discovery failed."
+  banner_devices_removed: "Network changed; devices that lost every address were removed."
+  banner_addresses_dropped: "Network changed; stale device addresses were dropped."
+  exact_stopped_title: "Device search stopped"
+  exact_stopped: "No exact-address discovery request is running."
+  exact_searching_title: "Finding HDHomeRun device"
+  exact_searching: "Waiting for a reply from the entered address."
+  exact_ready_title: "Device reply received"
+  exact_ready: "The exact-address discovery request completed."
+  exact_none_title: "No valid HDHomeRun reply received"
+  exact_none: "Check that the entered address is reachable, then try again."
+  local_searching_title: "Searching for HDHomeRun devices"
+  local_searching: "Waiting for replies from this local network."
+  local_none_title: "No HDHomeRun devices found"
+  local_none: "Check that a tuner is reachable, then refresh again."
+  local_ignored: "No usable tuner was found; one or more replies were ignored."
+  local_no_reply_title: "No valid HDHomeRun replies received"
+  exact_failed_title: "Device search failed"
+  failed_title: "Device discovery failed"
+  idle_title: "No HDHomeRun devices"
+  idle: "Choose Refresh to search your local network."
+  interfaces: "Balun could not inspect this computer's network interfaces."
+  exact_interfaces: "The exact-address device search could not be completed."
+  local_network: "The local discovery scan could not be completed."
+  exact_network: "The exact-address discovery request could not be completed."
+  address_limit: "This session has reached its limit for distinct device addresses."
+  internal: "Device discovery stopped because of an internal error."
 
 failure:
   busy_title: "No tuner available"

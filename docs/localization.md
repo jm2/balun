@@ -249,3 +249,20 @@ interpolated once and never translated or expanded as placeholders.
 
 Portable tests check the template's order, literal names, platform shortcuts, distinct
 failure copy, and that every state has translated text in all thirteen catalogs.
+
+## Device sidebar
+
+The device pane's list, spinner, Refresh and Stop actions, and row icon have translated
+tooltips and accessible names; the Refresh tooltip names `F5` on every platform. The empty
+pages for local and exact-address discovery, their failures, and the banners kept above
+listed devices are translated, as are the network-change notices. Subnet and incomplete
+searches keep the subnet-search copy described above.
+
+A device row's title joins the device name and DeviceID, and its subtitle joins the model,
+tuner count, preferred address, and address count, with the catalog's separator (` · `, or
+`・` in Japanese). Counts use the plural forms above. The row's accessible name is a catalog
+template of its title and subtitle. Names, model numbers, DeviceIDs, and addresses are
+interpolated once and never translated or expanded as placeholders.
+
+Portable tests check row text, plural counts, literal names, the Refresh shortcut, and that
+every discovery outcome has translated copy in all thirteen catalogs.
