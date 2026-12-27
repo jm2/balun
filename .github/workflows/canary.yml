@@ -1,0 +1,34 @@
+name: Package canary
+
+# A weekly dry run of the release packages: package.yml builds and checks every package a
+# release ships, with the jobs release.yml runs, from the latest commit of main. A maintainer
+# can also run it on a branch before tagging:
+#   gh workflow run canary.yml --ref main
+#
+# Nothing is signed, attested, or published. This workflow can only read the repository: no
+# id-token, no contents: write, no secrets, and no android-release environment. The APK keeps
+# the throwaway signature android.yml gives every build; only release.yml's android-sign job
+# replaces it with the release key.
+
+on:
+  schedule:
+    # Mondays at 04:37 UTC.
+    - cron: '37 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Canary
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package.yml
+    with:
+      ref: ${{ github.sha }}
+      version: canary

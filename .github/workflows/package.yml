@@ -146,7 +146,8 @@ jobs:
         with:
           bundle: balun-linux-${{ matrix.arch }}.flatpak
           manifest-path: build-aux/flatpak/io.github.jm2.Balun.yml
-          cache-key: flatpak-${{ matrix.arch }}-${{ hashFiles('**/Cargo.lock') }}
+          # The version keeps a release from restoring a cache the canary saved on main.
+          cache-key: flatpak-${{ matrix.arch }}-${{ inputs.version }}-${{ hashFiles('**/Cargo.lock') }}
           arch: ${{ matrix.arch }}
           upload-artifact: false
 
