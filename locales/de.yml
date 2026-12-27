@@ -78,6 +78,21 @@ device_dialogs:
   remembered: "Gerät gespeichert."
   remembered_session: "Gerät nur für diese Sitzung gespeichert; die Einstellungen sind schreibgeschützt."
   remember_unavailable: "Die Adresse dieses Geräts kann nicht gespeichert werden."
+  find_searching: "Die eingegebene Adresse wird nach einem HDHomeRun-Gerät durchsucht."
+  find_busy_address: "Balun ist beschäftigt; versuchen Sie die Geräteadresse gleich noch einmal."
+  find_busy_name: "Balun ist beschäftigt; versuchen Sie den Gerätenamen gleich noch einmal."
+  find_found: "HDHomeRun-Gerät gefunden."
+  find_replaced: "Die Gerätesuche über die Adresse wurde vor ihrem Abschluss ersetzt."
+  find_no_reply: "Von der eingegebenen Adresse kam keine gültige HDHomeRun-Antwort."
+  find_address_limit: "Das Adresslimit für Geräte wurde in dieser Sitzung erreicht."
+  find_failed: "Die Gerätesuche über die Adresse ist fehlgeschlagen."
+  find_stopped: "Die Gerätesuche über die Adresse wurde gestoppt."
+  resolution_busy: >-
+    Die Namensauflösung ist ausgelastet. Verwenden Sie eine IP-Adresse oder versuchen Sie es später erneut.
+  resolution_timeout: "Die Auflösung des Gerätenamens hat zu lange gedauert."
+  resolution_failed: "Der Gerätename konnte nicht aufgelöst werden."
+  resolution_no_address: "Der Gerätename hat keine verwendbare Unicast-Adresse."
+  shutting_down: "Balun wird beendet."
 
 subnet_search:
   button: "Subnetz durchsuchen"

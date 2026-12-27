@@ -1,5 +1,6 @@
 //! Top-level adaptive three-pane window and controller/GLib bridge.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashSet, VecDeque};
 use std::net::IpAddr;
@@ -16,7 +17,9 @@ use balun::discovery::{
     DiscoveryEntry, ExactDiscoveryTarget, HostnameResolutionError, HostnameTarget,
 };
 use balun::discovery::{ObservationGeneration, TypedSubnetScope};
-use balun::localization::device_dialogs::{ForgetLabels, RememberLabels, forget_description};
+use balun::localization::device_dialogs::{
+    self, FindNotices, ForgetLabels, RememberLabels, forget_description,
+};
 use balun::localization::subnet_search::SubnetNotices;
 use balun::playback::{PlaybackInitializationError, PlaybackRuntime};
 use balun::settings::RememberedTarget;
@@ -1074,8 +1077,7 @@ fn connect_exact_discovery(
                             admitted_tracker.borrow_mut().admit(target, ticket);
                             admitted_cancel_button.set_visible(true);
                             admitted_cancel_button.set_sensitive(true);
-                            admitted_wiring
-                                .toast("Searching the entered address for an HDHomeRun device.");
+                            admitted_wiring.toast(&FindNotices::current().searching);
                         }
                         Err(_) => {
                             admitted_exact_button.set_sensitive(true);
@@ -1085,8 +1087,7 @@ fn connect_exact_discovery(
                                     &admitted_wiring.accepted.borrow(),
                                 ),
                             );
-                            admitted_wiring
-                                .toast("Balun is busy; try the device address again in a moment.");
+                            admitted_wiring.toast(&FindNotices::current().busy_address);
                         }
                     }
                 },
@@ -1604,7 +1605,7 @@ fn resolve_hostname_into_queue(wiring: Rc<RediscoveryWiring>, host: HostnameTarg
     let receiver = match wiring.controller.try_resolve_hostname(host.clone()) {
         Ok(receiver) => receiver,
         Err(_) => {
-            wiring.toast("Balun is busy; try the device name again in a moment.");
+            wiring.toast(&FindNotices::current().busy_name);
             return;
         }
     };
@@ -1673,7 +1674,7 @@ fn await_resolution(
                 advance_rediscovery(&wiring, discovery);
             }
             Err(error) => {
-                wiring.toast(resolution_failure_copy(error));
+                wiring.toast(&device_dialogs::resolution_failure(error));
                 // A finished resolution is the other moment queue capacity
                 // becomes available, so take the same step as a success:
                 // submit deferred names and resend a target whose send
@@ -1685,41 +1686,9 @@ fn await_resolution(
     });
 }
 
-const fn resolution_failure_copy(error: HostnameResolutionError) -> &'static str {
-    match error {
-        HostnameResolutionError::Busy => {
-            "Name resolution is busy. Try an IP address or retry later."
-        }
-        HostnameResolutionError::Timeout => "Resolving the device name timed out.",
-        HostnameResolutionError::Lookup(_) => "The device name could not be resolved.",
-        HostnameResolutionError::NoUsableAddress => {
-            "The device name has no usable unicast address."
-        }
-        HostnameResolutionError::ControllerStopped => "Balun is shutting down.",
-    }
-}
-
-const EXACT_SEARCH_REPLACED_COPY: &str =
-    "The exact-address device search was replaced before it completed.";
-
-const fn exact_settlement_failure_toast(discovery: DiscoveryState) -> Option<&'static str> {
-    match (discovery.kind(), discovery.status()) {
-        (DiscoveryKind::Exact, DiscoveryStatus::NoResponse) => {
-            Some("No valid HDHomeRun reply was received from the entered address.")
-        }
-        (
-            DiscoveryKind::Exact,
-            DiscoveryStatus::Failed(DiscoveryFailure::ExactTargetLimitReached),
-        ) => Some("The device address limit was reached for this session."),
-        (DiscoveryKind::Exact, DiscoveryStatus::Failed(_)) => {
-            Some("The exact-address device search failed.")
-        }
-        (DiscoveryKind::Exact, DiscoveryStatus::Idle) => {
-            Some("The exact-address device search was stopped.")
-        }
-        (DiscoveryKind::Exact, DiscoveryStatus::Ready | DiscoveryStatus::Refreshing) => None,
-        _ => Some(EXACT_SEARCH_REPLACED_COPY),
-    }
+/// The toast for an exact-address search that settled without a reply.
+fn exact_settlement_failure_toast(discovery: DiscoveryState) -> Option<Cow<'static, str>> {
+    device_dialogs::find_failure(discovery.kind(), discovery.status())
 }
 
 /// Main-context reactions the reducer runs after accepting a snapshot.
@@ -1790,14 +1759,16 @@ fn spawn_snapshot_reducer(
                 ExactSearchOutcome::Pending => {}
                 ExactSearchOutcome::Reachable(target) => {
                     rediscovery.remember(RememberedTarget::Address(target));
-                    rediscovery.toast("HDHomeRun device found.");
+                    rediscovery.toast(&FindNotices::current().found);
                 }
                 ExactSearchOutcome::Settled => {
                     if let Some(copy) = exact_settlement_failure_toast(discovery) {
-                        rediscovery.toast(copy);
+                        rediscovery.toast(&copy);
                     }
                 }
-                ExactSearchOutcome::Superseded => rediscovery.toast(EXACT_SEARCH_REPLACED_COPY),
+                ExactSearchOutcome::Superseded => {
+                    rediscovery.toast(&FindNotices::current().replaced);
+                }
             }
             advance_rediscovery(&rediscovery, discovery);
         }
@@ -2259,7 +2230,8 @@ mod tests {
     fn exact_address_settlement_has_bounded_failure_feedback() {
         let generation = balun::controller::OperationGeneration::new(2);
         assert_eq!(
-            exact_settlement_failure_toast(DiscoveryState::exact_no_response(generation, 0)),
+            exact_settlement_failure_toast(DiscoveryState::exact_no_response(generation, 0))
+                .as_deref(),
             Some("No valid HDHomeRun reply was received from the entered address.")
         );
         assert_eq!(
@@ -2267,7 +2239,8 @@ mod tests {
                 generation,
                 DiscoveryKind::Exact,
                 DiscoveryFailure::Network,
-            )),
+            ))
+            .as_deref(),
             Some("The exact-address device search failed.")
         );
         assert_eq!(
@@ -2275,14 +2248,16 @@ mod tests {
                 generation,
                 DiscoveryKind::Exact,
                 DiscoveryFailure::ExactTargetLimitReached,
-            )),
+            ))
+            .as_deref(),
             Some("The device address limit was reached for this session.")
         );
         assert_eq!(
             exact_settlement_failure_toast(DiscoveryState::idle_for(
                 generation,
                 DiscoveryKind::Exact,
-            )),
+            ))
+            .as_deref(),
             Some("The exact-address device search was stopped.")
         );
         assert_eq!(
@@ -2298,7 +2273,8 @@ mod tests {
                 generation,
                 DiscoveryKind::Local,
                 0,
-            )),
+            ))
+            .as_deref(),
             Some("The exact-address device search was replaced before it completed.")
         );
     }

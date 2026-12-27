@@ -213,9 +213,14 @@ The existing session and persistence behavior is unchanged. Remember device, off
 in its place for a device with nothing remembered, translates its action and its
 saved, session-only, and unavailable notices.
 
+The window's notices for a search by address or name are translated too: searching,
+busy, found, replaced, each way a search can settle without a reply, and each
+name-resolution failure. They are fixed messages that never repeat the entered address or
+name, nor the resolver's own error.
+
 Catalog/placeholder parity and portable presentation tests cover all thirteen
-locales, rejected-input privacy, literal device names, and the distinct session-only
-notice. Existing dialog admission tests still cover cancellation and consumption
+locales, rejected-input privacy, literal device names, distinct search notices, and the
+distinct session-only notice. Existing dialog admission tests still cover cancellation and consumption
 after close-time clearing. Packaged dialog layout, screen-reader announcements,
 and translation quality remain part of the outstanding V2.6/H4.3 evidence.
 
