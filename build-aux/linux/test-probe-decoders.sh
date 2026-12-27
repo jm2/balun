@@ -141,6 +141,7 @@ require_output 'AC-3 audio decoders: avdec_ac3 avdec_ac3_fixed a52dec'
 require_output 'avdec_mpeg2video decoded 25 frames of the MPEG-2 video fixture'
 require_output 'mpeg2dec decoded 25 frames of the MPEG-2 video fixture'
 require_output 'H.264 video: no fixture in the repository yet; decoder presence only'
+! grep -Fq 'not interlaced' "$output" || fail 'avdec_h264 decodes interlaced H.264'
 for decoder in avdec_mpeg2video mpeg2dec; do
     grep -q -- "^gst-launch-1.0 <-v> <filesrc> <location=[^>]*/tests/fixtures/synthetic-mpeg2.ts> <!> <parsebin> <!> <$decoder> <!> <fakesink> <name=probe_sink> <silent=false>$" "$log" \
         || fail "the fixture was not decoded through $decoder"
@@ -154,6 +155,8 @@ BALUN_FAKE_FACTORIES=$(without mpeg2dec avdec_h264 avdec_aac avdec_aac_fixed faa
 expect_status 0 bash "$probe"
 require_output 'MPEG-2 video decoders: avdec_mpeg2video'
 require_output 'H.264 video decoders: openh264dec'
+# openh264dec alone passes, but the log says it cannot decode interlaced H.264.
+require_output 'H.264 video: openh264dec is the only decoder; it decodes progressive H.264, not interlaced (1080i)'
 require_output 'AAC audio decoders: fdkaacdec'
 require_output 'AC-3 audio decoders: a52dec'
 [ "$(grep -c '^gst-launch-1.0 ' "$log")" -eq 1 ] || fail 'expected exactly one decode'

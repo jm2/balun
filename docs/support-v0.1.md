@@ -78,6 +78,12 @@ every MPEG-2 decoder must decode the checked-in MPEG-2 fixture
 decode nothing, because the repository has no fixture in those formats yet. The macOS and Windows
 packaged probes require the decoders of the frozen contract, and decode the same fixture.
 
+Fedora ships no `avdec_h264`, so the RPM's only H.264 decoder is `openh264dec`, which decodes
+progressive H.264 only. In GStreamer 1.28.2 it decodes no frame of an interlaced (field-coded)
+stream, such as 1080i, and reports `frame_mbs_only_flag (0) not supported`; `avdec_h264` decodes
+the same stream. The RPM passes the probe with `openh264dec`, and its log says it cannot decode
+interlaced H.264: a pass does not mean 1080i H.264 plays from the RPM.
+
 | Stream type | Linux | Windows | macOS |
 | --- | --- | --- | --- |
 | MPEG-2 video | ✅ `avdec_mpeg2video` | ✅ `avdec_mpeg2video` | ✅ `avdec_mpeg2video` (libav) |

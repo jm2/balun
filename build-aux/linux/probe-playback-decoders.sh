@@ -47,6 +47,12 @@ factories="playbin3 uridecodebin3 decodebin3 appsrc tsdemux deinterlace gtk4pain
 # The fewest decoded frames that prove a decode, as the Windows and macOS
 # packaged probe asks.
 min_frames=2
+# openh264dec decodes progressive H.264 only: GStreamer 1.28's refuses a
+# field-coded (interlaced) stream, such as 1080i, with "frame_mbs_only_flag (0)
+# not supported" and decodes no frame. Where it is the only H.264 decoder, as in
+# Fedora, which ships no avdec_h264, the probe passes but says so in its log, so
+# a pass does not read as 1080i H.264 playing.
+progressive_only_h264=openh264dec
 # Each format: its label, the software decoders GStreamer and the supported
 # distributions ship for it, and its fixture under the fixtures directory, or -
 # where the repository has none yet.
@@ -118,6 +124,9 @@ while IFS='|' read -r label decoders fixture; do
         continue
     fi
     echo "$label decoders:$found"
+    if [ "$label" = 'H.264 video' ] && [ "$found" = " $progressive_only_h264" ]; then
+        echo "H.264 video: $progressive_only_h264 is the only decoder; it decodes progressive H.264, not interlaced (1080i)"
+    fi
     if [ "$fixture" = - ]; then
         echo "$label: no fixture in the repository yet; decoder presence only"
         continue
