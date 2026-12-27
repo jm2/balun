@@ -444,15 +444,17 @@ remains playbin-owned.
 
 The required enum values are checked before opening a stream and applied through `element-setup`
 to every inserted deinterlacer. The `pipeline playing` log reports its method, its negotiated
-output frame rate, and whether the video decoder is hardware or software. The negotiated rate does
-not prove that frames were deinterlaced. Synthetic tests compare static two-line detail with
-linear interpolation at SD and HD resolutions, check full field rate and steady field order, and
-verify unchanged progressive frames.
-The [mixed-stream evidence](deinterlace-evidence.md) records an unresolved native transition
-reproducer with duplicate content and timestamp anomalies. These tests do not substitute
-for motion-quality and CPU measurements on real broadcasts across platforms. GPU deinterlacing,
-hardware-specific tuning, and inverse telecine remain deferred under
-[#78](https://github.com/jm2/balun/issues/78); pattern locking remains disabled.
+output frame rate, whether its output is still interlaced and in which memory, and whether the
+video decoder is hardware or software. The negotiated rate does not prove that frames were
+deinterlaced. `output=interlaced` shows a bypass: the filter can only process system memory, so
+interlaced frames that a hardware decoder delivers in other memory, such as VA-API's DMABuf on
+Linux, pass through unchanged. Synthetic tests compare static two-line detail with linear
+interpolation at SD and HD resolutions, check full field rate and steady field order, and verify
+unchanged progressive frames. The [mixed-stream evidence](deinterlace-evidence.md) traces the
+duplicate content and timestamp anomalies at progressive/interlaced transitions to the upstream
+element. These tests do not substitute for motion-quality and CPU measurements on real broadcasts
+across platforms. GPU deinterlacing, hardware-specific tuning, and inverse telecine remain
+deferred under [#78](https://github.com/jm2/balun/issues/78); pattern locking remains disabled.
 
 The player owns one idle-inhibition request while Playing or Buffering. Stop, channel replacement,
 device change, terminal failure, EOS, and close release it. Linux and Windows use GTK's application

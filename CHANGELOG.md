@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Network-change detection on Android: Balun checks the device's network addresses once a second,
   and tuner addresses found through one that is gone expire. Subnet search stays unavailable there.
 
+### Changed
+
+- The playback log says when interlaced video reaches the screen without deinterlacing, as
+  hardware-decoded H.264 on Linux can.
+
 ## [0.3.0] — 2026-12-23
 
 ### Added
