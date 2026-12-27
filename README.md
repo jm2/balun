@@ -35,7 +35,7 @@ address so you know which tuner failed.
 | Window size and maximized state remembered across launches | ✅ |
 | Live playback of unprotected channels (`playbin3` + `gtk4paintablesink`) | ✅ Verified on Linux, macOS, and Windows against real tuners |
 | Native media failure boundary | ⚠️ In-process native hangs can block the UI/close path; network bytes do not guarantee useful media. [Accepted limits and review triggers](docs/native-media-failure-boundary.md) |
-| Stop, volume, mute, and fullscreen controls | ✅ Stop and switching account for overlapping startup and partial worker creation before completing teardown |
+| Stop, volume, mute, and fullscreen controls | ✅ Stop and switching account for overlapping startup and partial worker creation before completing teardown; a switch keeps the last picture on screen until the next channel's first frame |
 | Software deinterlacing | ✅ Adaptive YADIF, automatic field order, full field rate; [mixed-stream transition cadence remains under investigation](docs/deinterlace-evidence.md) |
 | Keep the display and computer awake during playback | ✅ While playing or buffering, where the desktop permits inhibition |
 | Favorite, HD, and protected channel badges | ✅ Protected channels are listed but disabled |
@@ -730,7 +730,9 @@ Select a device to load its channel lineup. Type in the search field above the l
 channel number or name, or press the star to show favorites only. Click a channel or press Enter
 to play it; moving the keyboard highlight alone never tunes. Protected channels are listed but
 cannot be activated. The player header has **Stop**, a volume slider, a mute toggle, and a
-fullscreen button; volume and mute carry across channel changes for the running session.
+fullscreen button; volume and mute carry across channel changes for the running session. When
+you change channels, the last picture of the previous channel stays on screen until the next one
+shows its first frame, for up to three seconds.
 Balun requests that the display and computer stay awake while playing or buffering, and releases
 that request on Stop, failure, device change, or close. The desktop's power policy may override it.
 

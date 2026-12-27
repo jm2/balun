@@ -288,6 +288,22 @@ through a weak capture and exposes connecting, buffering percentage, playing,
 stopped, and failed state in an accessible header status. Native Error and EOS
 therefore clear the exact terminal paintable instead of leaving a stale frame.
 
+Switching from a channel that is showing video holds its last frame instead of
+going blank. Before `begin_tune` tears the predecessor down, `PlayerView`
+renders the live paintable's current frame and downloads it into a new GDK
+memory texture of at most 1920 by 1080 that owns its pixels, then puts that copy
+in the picture in place of the live paintable; the copy is never the sink's
+paintable, a GL texture, or a DMABuf, so the predecessor's pipeline, sink, and
+buffers are released and joined as before. The copy stays, under the connecting
+status, until the successor's paintable reports its first frame, which replaces
+it. Failure, Stop, a tune that cannot begin, device change, and shutdown clear
+it at once, and after three seconds without a successor frame the picture shows
+the successor's paintable or, if none has arrived, the status page alone. A
+second switch before the successor shows a frame keeps the first copy. A
+display smoke proves the copy is a pixel-equal memory texture that does not keep
+the predecessor's paintable alive, that a successor's first frame replaces it,
+and that failure, Stop, and the bound clear it.
+
 The reducer never formats, logs, or stores native error text, debug text,
 source names, structure fields, extraction errors, headers, bodies, or
 endpoint values. Adversarial tests place URI and credential-like secrets in

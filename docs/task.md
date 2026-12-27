@@ -190,6 +190,12 @@ H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays pause
 - [ ] **V2.2 — Improve rapid switching and large lineups ([#63]).** After
   V2.1, coalesce activations, preserve a safe last frame, and diff lineup rows;
   prove one-stream ownership and measured responsiveness at 400-plus rows.
+  Landed 2026-12-27: the channel list applies each lineup by ChannelKey, so a one-channel change
+  in 400 rows touches one row; channel up and down move the highlight at once and tune only after
+  steps pause for 500 ms, which a fake-device test shows is one stream for ten steps; and a
+  switch holds a detached copy of the last frame until the successor's first frame, for up to
+  three seconds. Open: ten presses within a second against a PRIME with no 503, and a 400-channel
+  lineup scrolling and searching smoothly on real hardware.
 
 - [ ] **V2.3 — Decide and validate pipeline reuse ([#63]).** After V2.1 and
   H3.5, compare a reuse prototype with the baseline and retain teardown proofs;

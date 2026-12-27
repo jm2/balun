@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   translated into all thirteen languages; the tool's report lines stay English for scripts.
 - A changed channel lineup updates only the channels that changed, so a long channel list keeps
   its scroll position and highlighted channel.
+- Switching channels keeps the previous channel's last picture on screen until the next channel
+  shows its first frame, instead of going blank, for up to three seconds.
 
 ## [0.3.0] — 2026-12-23
 

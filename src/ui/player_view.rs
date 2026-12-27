@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use super::frame_hold::FramePresenter;
 use super::idle_inhibitor::PlaybackInhibitor;
 use super::plain_text::description_markup;
 use adw::prelude::*;
@@ -30,6 +31,10 @@ use balun::playback::{
 pub(crate) struct PlayerView {
     root: adw::ToolbarView,
     header: adw::HeaderBar,
+    /// Owns what the picture and status page show, including a held frame.
+    frames: FramePresenter,
+    /// The picture `frames` presents, for display smokes.
+    #[cfg(test)]
     picture: gtk::Picture,
     status: adw::StatusPage,
     volume_adjustment: gtk::Adjustment,
@@ -442,22 +447,30 @@ impl PlayerView {
         self.abort_pending_response();
         self.tune_context.replace(Some(context));
 
+        // Copy the playing channel's last frame and take its live paintable
+        // out of the picture before begin_tune tears the pipeline down.
+        let holding = self.frames.hold();
         let request = self
             .session
             .as_ref()
             .ok_or(PlaybackSessionFailure::ComponentsUnavailable)
             .and_then(|session| session.begin_tune(selection));
-        // Even failed predecessor teardown must never leave its old frame in
-        // the production picture.
-        self.apply_paintable(None);
+        // The predecessor's live paintable never stays in the production
+        // picture past its teardown, even a failed one. Only the detached
+        // copy may, while the successor starts: its first frame replaces the
+        // copy, and failure, Stop, shutdown, or the hold bound clear it.
         let request = match request {
             Ok(request) => request,
             Err(failure) => {
+                self.apply_paintable(None);
                 self.stop_button.set_sensitive(false);
                 self.show_session_failure(failure);
                 return;
             }
         };
+        if !holding {
+            self.apply_paintable(None);
+        }
         self.stop_button.set_sensitive(true);
         self.show_connecting();
 
@@ -472,10 +485,12 @@ impl PlayerView {
                         }
                     };
                     let _ = session.complete_tune(request, Err(handoff_failure));
+                    self.apply_paintable(None);
                     self.stop_button.set_sensitive(false);
                     self.show_session_failure(PlaybackSessionFailure::Handoff(handoff_failure));
                     return;
                 }
+                self.apply_paintable(None);
                 self.stop_button.set_sensitive(false);
                 self.show_playback_failure();
                 return;
@@ -537,12 +552,10 @@ impl PlayerView {
         }
     }
 
+    /// Show `paintable`, behind any held frame until it has one of its own,
+    /// or clear the picture and any held frame.
     fn apply_paintable(&self, paintable: Option<&gtk::gdk::Paintable>) -> bool {
-        self.picture.set_paintable(paintable);
-        let has_video = paintable.is_some();
-        self.picture.set_visible(has_video);
-        self.status.set_visible(!has_video);
-        has_video
+        self.frames.present(paintable)
     }
 
     fn apply_session_state(&self, state: &PlaybackSessionState) {
@@ -604,6 +617,7 @@ impl PlayerView {
     ) {
         let Some(session) = self.session.as_ref() else {
             drop(response);
+            self.apply_paintable(None);
             self.stop_button.set_sensitive(false);
             self.show_playback_failure();
             return;
@@ -895,6 +909,8 @@ pub(crate) fn build(runtime: Result<PlaybackRuntime, PlaybackInitializationError
     let view = PlayerView {
         root: toolbar,
         header,
+        frames: FramePresenter::new(picture.clone(), empty_state.clone()),
+        #[cfg(test)]
         picture,
         status: empty_state,
         volume_adjustment,
@@ -1024,6 +1040,234 @@ mod tests {
             device: "Living room (192.0.2.44)".to_owned(),
             channel: "7.1 Synthetic News".to_owned(),
         }
+    }
+
+    /// A paintable that, like the sink's, has no size until its first frame.
+    mod late_frame {
+        use std::cell::RefCell;
+
+        use gtk::gdk;
+        use gtk::gdk::subclass::prelude::*;
+        use gtk::glib;
+        use gtk::prelude::*;
+
+        #[derive(Default)]
+        pub(super) struct Imp {
+            frame: RefCell<Option<gdk::Texture>>,
+        }
+
+        #[glib::object_subclass]
+        impl ObjectSubclass for Imp {
+            const NAME: &'static str = "BalunTestLateFramePaintable";
+            type Type = LateFrame;
+            type Interfaces = (gdk::Paintable,);
+        }
+
+        impl ObjectImpl for Imp {}
+
+        impl PaintableImpl for Imp {
+            fn intrinsic_width(&self) -> i32 {
+                self.frame.borrow().as_ref().map_or(0, TextureExt::width)
+            }
+
+            fn intrinsic_height(&self) -> i32 {
+                self.frame.borrow().as_ref().map_or(0, TextureExt::height)
+            }
+
+            fn snapshot(&self, snapshot: &gdk::Snapshot, width: f64, height: f64) {
+                if let Some(frame) = self.frame.borrow().as_ref() {
+                    frame.snapshot(snapshot, width, height);
+                }
+            }
+        }
+
+        glib::wrapper! {
+            pub(super) struct LateFrame(ObjectSubclass<Imp>) @implements gdk::Paintable;
+        }
+
+        impl LateFrame {
+            pub(super) fn new() -> Self {
+                glib::Object::new()
+            }
+
+            pub(super) fn show(&self, frame: &gdk::Texture) {
+                self.imp().frame.replace(Some(frame.clone()));
+                self.invalidate_size();
+                self.invalidate_contents();
+            }
+        }
+    }
+
+    /// An opaque test pattern: every pixel differs.
+    fn pattern(width: i32, height: i32, seed: u8) -> gtk::gdk::Texture {
+        let mut pixels = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let (x, y) = (u8::try_from(x).unwrap(), u8::try_from(y).unwrap());
+                pixels.extend([x.wrapping_mul(31) ^ seed, y.wrapping_mul(17), seed, 255]);
+            }
+        }
+        gtk::gdk::MemoryTexture::new(
+            width,
+            height,
+            gtk::gdk::MemoryFormat::R8g8b8a8Premultiplied,
+            &gtk::glib::Bytes::from_owned(pixels),
+            usize::try_from(width * 4).unwrap(),
+        )
+        .upcast()
+    }
+
+    fn pixels(texture: &gtk::gdk::Texture) -> Vec<u8> {
+        let mut downloader = gtk::gdk::TextureDownloader::new(texture);
+        downloader.set_format(gtk::gdk::MemoryFormat::R8g8b8a8Premultiplied);
+        let (bytes, stride) = downloader.download_bytes();
+        let row = usize::try_from(texture.width() * 4).unwrap();
+        bytes
+            .chunks(stride)
+            .take(usize::try_from(texture.height()).unwrap())
+            .flat_map(|line| line[..row].to_vec())
+            .collect()
+    }
+
+    /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
+    /// compile but skip this display-backed contract.
+    #[test]
+    #[ignore = "requires the isolated display supplied by scripts/test-desktop-lifecycle.sh"]
+    fn a_switch_holds_a_detached_copy_of_the_last_frame_until_the_next_one() {
+        adw::init().expect("initialize libadwaita for the held-frame smoke");
+        let main_context = gtk::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire default main context for the held-frame smoke");
+        let controller = balun::controller::ControllerRuntime::start(NoDiscovery)
+            .expect("start a packet-free controller");
+        let view = Rc::new(build(Err(
+            PlaybackInitializationError::InitializationFailed,
+        )));
+        let window = gtk::Window::builder()
+            .title("Balun held-frame proof")
+            .default_width(480)
+            .default_height(360)
+            .child(view.root())
+            .build();
+        window.present();
+        pump_for(&main_context, Duration::from_millis(200));
+        let channel_key = ChannelKey::new(
+            DeviceId::new(0x105A_1232).unwrap(),
+            GuideNumber::new("7.1").unwrap(),
+        );
+        let shown = || view.picture.paintable();
+
+        // Nothing is held without a frame to hold.
+        assert!(!view.frames.hold());
+        let empty = late_frame::LateFrame::new();
+        view.apply_paintable(Some(empty.upcast_ref()));
+        assert!(
+            !view.frames.hold(),
+            "a paintable without a frame holds nothing"
+        );
+
+        // The held image is a detached memory copy of the live frame, and
+        // the live paintable leaves the picture.
+        let source = pattern(32, 18, 7);
+        let expected = pixels(&source);
+        let live = late_frame::LateFrame::new();
+        live.show(&source);
+        view.apply_paintable(Some(live.upcast_ref()));
+        let live_weak = live.downgrade();
+        drop(live);
+        assert!(view.frames.hold());
+        let held = view.frames.held_texture().expect("a held frame");
+        assert!(
+            held.is::<gtk::gdk::MemoryTexture>(),
+            "the copy owns its pixels"
+        );
+        assert_ne!(held, source, "the copy is not the source frame");
+        assert_eq!((held.width(), held.height()), (32, 18));
+        assert_eq!(pixels(&held), expected, "the copy shows the last frame");
+        assert_eq!(shown().as_ref(), Some(held.upcast_ref()));
+        assert!(
+            live_weak.upgrade().is_none(),
+            "nothing keeps the predecessor's paintable alive"
+        );
+        assert!(view.picture.is_visible());
+
+        // A successor without a frame waits behind the copy, and its first
+        // frame replaces it.
+        let successor = late_frame::LateFrame::new();
+        assert!(view.apply_paintable(Some(successor.upcast_ref())));
+        assert_eq!(shown().as_ref(), Some(held.upcast_ref()));
+        assert!(view.picture.is_visible());
+        successor.show(&pattern(16, 9, 1));
+        assert_eq!(shown().as_ref(), Some(successor.upcast_ref()));
+        assert!(view.frames.held_texture().is_none());
+
+        // A second switch before the successor shows a frame keeps the copy.
+        assert!(view.frames.hold());
+        let first_copy = view.frames.held_texture().unwrap();
+        let slow = late_frame::LateFrame::new();
+        view.apply_paintable(Some(slow.upcast_ref()));
+        assert!(view.frames.hold());
+        assert_eq!(view.frames.held_texture().as_ref(), Some(&first_copy));
+        slow.show(&pattern(16, 9, 2));
+        assert_eq!(
+            shown().as_ref(),
+            Some(first_copy.upcast_ref()),
+            "a superseded successor never replaces the copy"
+        );
+
+        // Failure clears the copy.
+        view.apply_session_state(&PlaybackSessionState::Failed {
+            generation: TuneGeneration::default(),
+            channel_key: channel_key.clone(),
+            failure: PlaybackSessionFailure::Pipeline(PlaybackPipelineFailure::Internal),
+        });
+        assert!(shown().is_none());
+        assert!(view.frames.held_texture().is_none());
+        assert!(!view.picture.is_visible());
+        assert!(view.status.is_visible());
+
+        // So does Stop.
+        view.apply_paintable(Some(source.upcast_ref()));
+        assert!(view.frames.hold());
+        assert!(view.stop().is_ok());
+        assert!(shown().is_none());
+        assert!(view.frames.held_texture().is_none());
+
+        // And a tune that cannot begin.
+        view.apply_paintable(Some(source.upcast_ref()));
+        assert!(view.frames.hold());
+        view.activate_channel(
+            &controller.handle(),
+            StreamSelection::new(channel_key, balun::controller::OperationGeneration::new(3)),
+            fixture_context(),
+        );
+        assert!(shown().is_none());
+        assert!(view.frames.held_texture().is_none());
+
+        // A successor that shows nothing within the bound replaces the copy
+        // with itself, or with the status page if it has not arrived.
+        view.frames.set_hold_bound(Duration::from_millis(100));
+        view.apply_paintable(Some(source.upcast_ref()));
+        assert!(view.frames.hold());
+        let stalled = late_frame::LateFrame::new();
+        view.apply_paintable(Some(stalled.upcast_ref()));
+        pump_for(&main_context, Duration::from_millis(300));
+        assert_eq!(shown().as_ref(), Some(stalled.upcast_ref()));
+        assert!(view.frames.held_texture().is_none());
+        stalled.show(&pattern(16, 9, 3));
+        assert_eq!(shown().as_ref(), Some(stalled.upcast_ref()));
+
+        view.apply_paintable(Some(source.upcast_ref()));
+        assert!(view.frames.hold());
+        pump_for(&main_context, Duration::from_millis(300));
+        assert!(shown().is_none());
+        assert!(!view.picture.is_visible());
+        assert!(view.status.is_visible());
+
+        assert!(view.shut_down().is_ok());
+        window.close();
+        controller.shutdown().expect("join the controller");
     }
 
     struct NoDiscovery;
