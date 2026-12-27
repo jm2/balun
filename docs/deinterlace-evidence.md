@@ -53,9 +53,8 @@ a 45-second sample were interlaced frame pictures. Clearing that flag after soft
 reproduced the fault: frames stayed 33.4 ms apart under 60000/1001 caps, and combed pixels rose
 from 0.02% to 3.53%.
 
-One bypass remains. On Linux, interlaced H.264 decoded by VA-API into DMABuf memory reaches the
-GTK sink unchanged, because the software deinterlacer cannot map that format and `mode=auto`
-passes it through. `mode=auto-strict` is not a fix: negotiation fails and playback stops.
+One bypass remains: interlaced H.264 decoded by VA-API on Linux. See
+[Interlaced H.264 through VA-API](#interlaced-h264-through-va-api).
 
 ## Transition and edge timing: an upstream bug
 
@@ -179,6 +178,122 @@ For the maintainer to file in the GStreamer issue tracker against gst-plugins-go
 > them again or counting them in `cur_field_idx` when the progressive branch pops them. Derive
 > each field's PTS from its own buffer plus a field duration if it is the buffer's second field.
 
+## Interlaced H.264 through VA-API
+
+On Linux, interlaced H.264 decoded by VA-API into DMABuf reaches the GTK sink unchanged.
+`mode=auto-strict` breaks negotiation instead. The 1.28.2 sources explain both:
+
+- With playbin's `deinterlace` flag, playsink puts `videoconvert ! deinterlace` in front of the
+  sink for raw video. Both elements accept any caps features, so DMABuf passes through to them.
+- A VA decoder takes the first memory type the downstream caps allow, in the order VA memory,
+  DMABuf, system memory (`gst_va_base_dec_get_preferred_format_and_caps_features` in
+  `sys/va/gstvabasedec.c`). It ignores `interlace-mode` when it chooses. With the GTK sink, that
+  means DMABuf.
+- `deinterlace` can only map system memory. In `mode=auto` it passes caps it cannot process
+  through ("unsupported interlaced caps"). In `mode=auto-strict` it still offers
+  `video/x-raw(ANY), interlace-mode=progressive` upstream. The VA decoder therefore keeps
+  choosing VA memory or DMABuf, the filter refuses its `mixed` caps, and negotiation fails.
+- The shared H.264 base class (`gsth264decoder.c`), used by the VA, Direct3D and V4L2
+  decoders, flags more pictures than its MPEG-2 counterpart, but not all. In a stream with
+  `frame_mbs_only_flag=0`, a frame that enters the DPB is split into a field pair, and
+  `gsth264picture.c` flags it interlaced when it leaves, with the field order taken from picture
+  order. A non-reference frame that finds no free frame buffer is output directly instead
+  (`output_picture_directly`), and it never gets the flag. Under `mixed` caps YADIF would pass
+  such frames through combed, as it did with hardware MPEG-2. How many frames take that path in
+  a broadcast is for the hardware session to count.
+- `h264parse` marks such a stream `coded-picture-structure=field` in its caps, and a
+  progressive-only stream `frame`. A per-stream choice can therefore be made before the decoder
+  negotiates.
+- `vapostproc` does not deinterlace: it rejects caps whose interlace mode differs between input
+  and output. VA deinterlacing is `vadeinterlace` (rank none). It works on VA memory, outputs at
+  field rate and honours the per-buffer flags of mixed caps. Its methods (bob, weave,
+  motion-adaptive, motion-compensated) depend on the driver. `autodeinterlace` (1.24) has no VA
+  candidate.
+
+Checked in this container (GStreamer 1.28.2, no GPU), on synthetic 1080i H.264 that `x264enc`
+encoded from a 60p sweep through `interlace`:
+
+- `avdec_h264` outputs `interlace-mode=interleaved, field-order=top-field-first` and flags every
+  buffer interlaced and top-first, so Balun's settings deinterlace it at 60000/1001.
+- `openh264dec` decodes none of it ("frame_mbs_only_flag (0) not supported"). The RPM recommends
+  openh264 because it is Fedora's only software H.264 decoder: the recorded Fedora inventory in
+  [compatibility-v0.1.md](compatibility-v0.1.md) lists only `openh264dec` for H.264, although
+  libav is installed. A software fallback for interlaced H.264 therefore needs `avdec_h264`, and
+  without it Fedora has no software decoder for interlaced H.264 at all. That belongs with the
+  per-package decoder probes of #174.
+- A deinterlace filter fed DMABuf-labelled mixed caps passes them through at 30000/1001. The
+  `pipeline playing` log now shows this as `output=interlaced memory=dmabuf`.
+
+CPU time to process 10 s of content as fast as possible, best of three, on a 4-vCPU Xeon at
+2.3 GHz shared with other jobs. Values are a percentage of one core. The two synthetic sources
+bracket decode cost: a ball on black at about 2 Mbit/s, and noise at 12 Mbit/s (1080i) or
+8 Mbit/s (720p). Broadcasts need measuring on the target hardware.
+
+| Stream | `avdec_h264` only | With Balun's deinterlace settings |
+| --- | --- | --- |
+| 1080i, ball | 8% | 31% |
+| 1080i, noise | 30% | 58% |
+| 720p60, ball | 8% | 8% (passthrough) |
+| 720p60, noise | 21% | 20% (passthrough) |
+
+Field-rate YADIF at 1920×1080 costs about a quarter of a core here, whichever decoder feeds it.
+Any option that brings VA frames back to system memory pays that cost too, plus the copy.
+
+| Option | How | Gains | Costs and risks |
+| --- | --- | --- | --- |
+| A. Software H.264 everywhere | Rank `avdec_h264` above the hardware decoders, as #277 did for MPEG-2 | Simplest; libav flags every frame; same policy and tests as MPEG-2 | Every H.264 channel, 720p included, decodes on the CPU (8–21% of a core here for 720p60, more on a laptop, and more power); needs `avdec_h264`, which Fedora's default repositories lack |
+| B. Software H.264 for field-coded streams only | Choose the decoder per stream from `coded-picture-structure=field` | 720p keeps hardware decode and DMABuf | decodebin3 has no per-stream decoder hook. Process-wide ranks changed just before it selects are racy, and it caches its factory list |
+| C. VA decode into system memory for field-coded streams | From `element-setup`, a probe on a hardware H.264 decoder whose input is field-coded removes VA memory and DMABuf from the downstream caps the decoder sees | Keeps hardware decode and the tested YADIF policy; progressive streams keep DMABuf | One GPU-to-CPU copy per frame (cost depends on the driver; reads from uncached or tiled memory can be slow), plus YADIF. Frames output directly by the H.264 base class lack the interlaced flag. Relies on how the VA decoder chooses memory, so it needs testing on Intel and AMD |
+| D. `vadeinterlace` | Build the video chain explicitly (proposal 2 of #78) and insert `vadeinterlace` for VA memory | Almost no CPU; stays zero-copy | Quality and methods vary by driver, and a decode-only VA driver has none. Uses the same per-buffer flags, so it shares C's flag gap. A second deinterlacer to test; output memory and GTK sink behaviour to check |
+
+**Recommendation:** decide between A and C from the hardware session. C is preferable if
+`vah264dec` flags every frame of a field-coded broadcast: it keeps one tested deinterlacer for
+every stream, leaves progressive H.264 and HEVC untouched, and costs a copy plus YADIF. If any
+frames arrive unflagged, choose A: libav flags every frame, at the price of every H.264 channel
+on the CPU. D is the long-term GPU path; it needs its own evidence.
+
+**Experiment for the wave 4 hardware session** (Intel VA-API host; AMD too if available). Use one
+1080i H.264 channel and one 720p H.264 channel, and save 30 s of each to a local file. Keep the
+samples local: they are broadcast content.
+
+1. **Baseline.** Run Balun on each channel and note the `pipeline playing` line. Expect
+   `video_decoder=hardware` and, for 1080i, `negotiated-framerate=30000/1001 output=interlaced
+   memory=dmabuf`.
+2. **Option A in Balun.** Start Balun with `GST_PLUGIN_FEATURE_RANK=vah264dec:NONE`. Expect
+   `software`, then `60000/1001 output=progressive memory=system` for 1080i. Check combing on
+   motion, and record CPU with `pidstat -u -p <pid> 5 12` on both channels.
+3. **Flags.** Count the frames `vah264dec` flags interlaced on the 1080i sample. Every buffer
+   line should show the interlaced flag (`00100000`) in its flags:
+
+   ```sh
+   gst-launch-1.0 -v filesrc location=sample-1080i.ts ! tsdemux ! h264parse ! vah264dec ! \
+     video/x-raw ! identity silent=false ! fakesink 2>&1 | grep -c 'identity0: last-message = chain'
+   gst-launch-1.0 -v filesrc location=sample-1080i.ts ! tsdemux ! h264parse ! vah264dec ! \
+     video/x-raw ! identity silent=false ! fakesink 2>&1 | grep 'identity0: last-message = chain' \
+     | grep -c -E 'flags: [0-9a-f]*[13579bdf][0-9a-f]{5} '
+   ```
+
+4. **Options C and D, outside Balun**, against the saved samples with a real-time sink. Measure
+   each line with `/usr/bin/time -v` and look at it once with `autovideosink` instead of
+   `fakesink`:
+
+   ```sh
+   SRC="filesrc location=sample-1080i.ts ! tsdemux ! h264parse"
+   gst-launch-1.0 $SRC ! vah264dec ! fakesink sync=true                     # baseline
+   gst-launch-1.0 $SRC ! vah264dec ! video/x-raw ! \
+     deinterlace method=yadif fields=all ! fakesink sync=true                # C
+   gst-launch-1.0 $SRC ! avdec_h264 ! \
+     deinterlace method=yadif fields=all ! fakesink sync=true                # A
+   gst-inspect-1.0 vadeinterlace                                            # D: methods
+   gst-launch-1.0 $SRC ! vah264dec ! vadeinterlace method=adaptive ! \
+     fakesink sync=true                                                     # D
+   ```
+
+   Repeat the baseline and A for the 720p sample.
+5. **Decide.** Implement C if every frame is flagged, its frames are clean, and its CPU use is at
+   most A's. Otherwise implement A. Either way, add a fixture for field-coded H.264 and re-check
+   720p. Keep D for the GPU work in proposal 2.
+
 ## Film cadence
 
 Inverse telecine stays in V2.5's scope until the maintainer decides otherwise (decision 6 of the
@@ -192,7 +307,8 @@ Keep the following work visible under V2.5/#78:
 
 - File the upstream report. Promote both ignored reproducers into the required suite once a
   GStreamer release fixes the element, or once Balun adopts a correction that satisfies them.
-- Choose the path for interlaced H.264 decoded by VA-API on Linux.
+- Choose the interlaced H.264 path on Linux from the wave 4 experiment above, and check the
+  `pipeline playing` output and memory on macOS and Windows for the same bypass.
 - Exercise the actual decoder/playsink graph, including field-order changes,
   repeated-field and one-field flags, and film cadence. A raw-frame fixture does
   not prove decoder flag propagation or correct inverse telecine.

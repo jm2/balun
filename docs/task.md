@@ -201,6 +201,10 @@ H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays pause
 - [ ] **V2.5 — Complete deinterlacing quality evidence ([#78]).** Retain the
   implemented YADIF policy and diagnostics; measure mixed fields and CPU use,
   decide remaining GPU/film work from evidence rather than an obsolete default.
+  Landed 2026-12-27: the mixed-cadence failure is traced to the upstream element, with a report
+  draft in [deinterlace-evidence.md](deinterlace-evidence.md), and the log shows when interlaced
+  video bypasses the deinterlacer. Open: filing upstream, the interlaced H.264 path on Linux
+  (a wave 4 experiment), captures, CPU use, and film cadence.
 
 - [ ] **V2.6 — Localize the interface ([#74]).** Extend the [foundation](localization.md)
   with complete interface/CLI translation, pluralization, and accessibility copy;
