@@ -37,9 +37,10 @@ this correction does not claim process isolation or new hardware timings.
 
 Per-generation [startup timings](tune-timing.md) now separate predecessor
 retirement, handoff validation, graph setup, private-worker HTTP/appsrc observations,
-and main-context stream/PLAYING notifications. These bounded debug records do not
-yet measure usable media or establish its deadline; V2.1 and packaged timing
-acceptance remain open.
+main-context stream/PLAYING notifications, the first output of the video and audio
+decoders, and the first paint of the tune's video by the player's picture. These
+bounded debug records do not establish a usable-media deadline; V2.1 and packaged
+timing acceptance remain open.
 
 Balun has an optional, GTK-free GStreamer initialization and capability layer.
 The desktop owns that layer on the default GLib main context and can report
@@ -534,12 +535,14 @@ generation command, and SHA-256 digest are committed beside it; it contains no
 audio, external media, device data, or network-derived content and is not an
 application resource.
 
-Two separate ignored display smokes share the same harness. One drives
+Three separate ignored display smokes share the same harness. One drives
 the real production session with the checked-in fixture served by a loopback
 HTTP listener, verifies its opaque paintable, drives the main context through
 PLAYING and the fixture's end, which must fail as offline rather than settle
-to Stopped, and proves joined terminal shutdown. The other
-exercises the production `PlayerView` paintable and Stop boundary with a
+to Stopped, and proves joined terminal shutdown. A second plays the fixture into
+the real paintable sink while a window's picture shows another image, and requires
+the presented-frame timing phase only once the picture paints the tune's paintable.
+The third exercises the production `PlayerView` paintable and Stop boundary with a
 one-pixel in-memory texture. Neither grants the desktop access to the
 pipeline, sink, or stream URI; the loopback URL enters only the library's
 crate-private `cfg(test)` handoff constructor.

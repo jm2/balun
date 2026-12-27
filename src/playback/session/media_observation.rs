@@ -1,4 +1,5 @@
-//! First raw sink buffers and paintable invalidation, never presentation proof.
+//! First decoder output, raw sink buffers, and paintable invalidation, never
+//! presentation proof.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,25 +12,61 @@ use gtk::prelude::PaintableExt;
 
 pub(super) const MEDIA_PROGRESS_MESSAGE: &str = "balun-media-progress";
 const MAX_SINK_PROBES: usize = 9; // Shared by the explicit video and discovered audio sinks.
+const MAX_DECODER_PROBES: usize = 8; // Shared by the discovered video and audio decoders.
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum MediaPhase {
+    VideoDecoderOutput,
+    AudioDecoderOutput,
     VideoSinkBuffer,
     AudioSinkBuffer,
     PaintableInvalidated,
     ObserverIncomplete,
 }
 
-const PHASES: [MediaPhase; 4] = [
+const PHASES: [MediaPhase; 6] = [
+    MediaPhase::VideoDecoderOutput,
+    MediaPhase::AudioDecoderOutput,
     MediaPhase::VideoSinkBuffer,
     MediaPhase::AudioSinkBuffer,
     MediaPhase::PaintableInvalidated,
     MediaPhase::ObserverIncomplete,
 ];
 
+impl MediaPhase {
+    /// The pad a probe for this phase watches: a decoder's output, or a
+    /// sink's input. Paintable and incompleteness phases have no pad.
+    const fn probed_pad(self) -> Option<&'static str> {
+        match self {
+            Self::VideoDecoderOutput | Self::AudioDecoderOutput => Some("src"),
+            Self::VideoSinkBuffer | Self::AudioSinkBuffer => Some("sink"),
+            Self::PaintableInvalidated | Self::ObserverIncomplete => None,
+        }
+    }
+
+    const fn raw_media_type(self) -> Option<&'static str> {
+        match self {
+            Self::VideoDecoderOutput | Self::VideoSinkBuffer => Some("video/x-raw"),
+            Self::AudioDecoderOutput | Self::AudioSinkBuffer => Some("audio/x-raw"),
+            Self::PaintableInvalidated | Self::ObserverIncomplete => None,
+        }
+    }
+
+    const fn probe_budget(self) -> usize {
+        match self {
+            Self::VideoDecoderOutput | Self::AudioDecoderOutput => MAX_DECODER_PROBES,
+            _ => MAX_SINK_PROBES,
+        }
+    }
+
+    const fn is_decoder(self) -> bool {
+        matches!(self, Self::VideoDecoderOutput | Self::AudioDecoderOutput)
+    }
+}
+
 pub(super) struct MediaTiming {
     started: Instant,
-    offsets: [AtomicU64; 4],
+    offsets: [AtomicU64; 6],
     closed: AtomicBool,
 }
 
@@ -63,7 +100,7 @@ impl MediaTiming {
         self.offsets[phase as usize].load(Ordering::Acquire) != 0
     }
 
-    pub(super) fn snapshot(&self) -> [(MediaPhase, Option<u64>); 4] {
+    pub(super) fn snapshot(&self) -> [(MediaPhase, Option<u64>); 6] {
         PHASES.map(|phase| {
             let value = self.offsets[phase as usize].load(Ordering::Acquire);
             (phase, value.checked_sub(1))
@@ -78,6 +115,7 @@ impl MediaTiming {
 struct PadWatch {
     pad: gst::glib::WeakRef<gst::Pad>,
     id: gst::PadProbeId,
+    decoder: bool,
 }
 
 struct SinkWatches {
@@ -97,13 +135,16 @@ impl SinkWatches {
     }
 
     fn attach(&self, element: &gst::Element, phase: MediaPhase) {
+        let Some(pad_name) = phase.probed_pad() else {
+            return;
+        };
         // Serialize installation with retirement. Probe callbacks never acquire
         // this lock, and hold neither a strong pipeline nor this owner.
         let mut pads = self.pads.lock().unwrap();
         if self.timing.closed.load(Ordering::Acquire) || self.timing.observed(phase) {
             return;
         }
-        let Some(pad) = element.static_pad("sink") else {
+        let Some(pad) = element.static_pad(pad_name) else {
             record_and_notify(&self.timing, &self.pipeline, MediaPhase::ObserverIncomplete);
             return;
         };
@@ -113,7 +154,8 @@ impl SinkWatches {
         {
             return;
         }
-        if pads.len() == MAX_SINK_PROBES {
+        let decoder = phase.is_decoder();
+        if pads.iter().filter(|watch| watch.decoder == decoder).count() == phase.probe_budget() {
             record_and_notify(&self.timing, &self.pipeline, MediaPhase::ObserverIncomplete);
             return;
         }
@@ -137,6 +179,7 @@ impl SinkWatches {
             pads.push(PadWatch {
                 pad: pad.downgrade(),
                 id,
+                decoder,
             });
         } else {
             record_and_notify(&self.timing, &self.pipeline, MediaPhase::ObserverIncomplete);
@@ -145,10 +188,8 @@ impl SinkWatches {
 }
 
 fn raw_media_buffer(pad: &gst::Pad, info: &gst::PadProbeInfo<'_>, phase: MediaPhase) -> bool {
-    let expected = match phase {
-        MediaPhase::VideoSinkBuffer => "video/x-raw",
-        MediaPhase::AudioSinkBuffer => "audio/x-raw",
-        _ => return false,
+    let Some(expected) = phase.raw_media_type() else {
+        return false;
     };
     let Some(caps) = pad.current_caps() else {
         return false;
@@ -178,7 +219,7 @@ fn record_and_notify(
         && let Some(pipeline) = pipeline.upgrade()
         && let Some(bus) = pipeline.bus()
     {
-        // At most four endpoint-free wakeups for this generation. Timestamps
+        // At most six endpoint-free wakeups for this generation. Timestamps
         // stay in Rust; the existing main-context owner emits the fixed fields.
         let message =
             gst::message::Application::builder(gst::Structure::new_empty(MEDIA_PROGRESS_MESSAGE))
@@ -200,6 +241,27 @@ fn concrete_audio_sink(element: &gst::Element) -> bool {
                 && class.split('/').any(|part| part == "Audio")
         })
     })
+}
+
+/// The output phase of a decoder `playbin3` added, from its factory class
+/// alone: `Codec/Decoder/Video` or `Codec/Decoder/Audio`, hardware variants
+/// included. Parsers, subtitle and image decoders, and filters are excluded.
+fn decoder_output_phase(element: &gst::Element) -> Option<MediaPhase> {
+    let factory = element.factory()?;
+    decoder_class_phase(factory.metadata("klass")?)
+}
+
+fn decoder_class_phase(class: &str) -> Option<MediaPhase> {
+    let has = |wanted: &str| class.split('/').any(|part| part == wanted);
+    if !has("Decoder") {
+        None
+    } else if has("Video") {
+        Some(MediaPhase::VideoDecoderOutput)
+    } else if has("Audio") {
+        Some(MediaPhase::AudioDecoderOutput)
+    } else {
+        None
+    }
 }
 
 /// Installed before PAUSED; disconnected before native teardown. No graph or
@@ -230,6 +292,8 @@ impl MediaObserver {
         let element_added = pipeline.connect_deep_element_added(move |_, _, element| {
             if concrete_audio_sink(element) {
                 added.attach(element, MediaPhase::AudioSinkBuffer);
+            } else if let Some(phase) = decoder_output_phase(element) {
+                added.attach(element, phase);
             }
         });
         let pipeline = pipeline.downgrade();

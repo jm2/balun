@@ -22,8 +22,10 @@ use crate::controller::{OperationGeneration, StreamHandoff, StreamHandoffError, 
 use crate::domain::ChannelKey;
 
 mod media_observation;
+mod presentation;
 mod tune_timing;
 use media_observation::{MEDIA_PROGRESS_MESSAGE, MediaObserver};
+use presentation::PresentationWatch;
 use tune_timing::{Outcome as TimingOutcome, Phase as TimingPhase, TuneTiming};
 
 // Bounds later settlement/join waits after synchronous native calls return.
@@ -353,6 +355,22 @@ impl<B: PipelineBackend> SessionCore<B> {
     fn finish_timing(&mut self, outcome: TimingOutcome) {
         if let Some(timing) = self.timing.take() {
             timing.finish(outcome);
+        }
+    }
+
+    /// Record that the UI painted `generation`'s video, if that generation
+    /// still owns the active pipeline. A retired or superseded generation's
+    /// paint is not this tune's, so it records nothing.
+    fn record_presented(&mut self, generation: TuneGeneration) {
+        if self.shut_down || self.teardown_failed || self.generation != generation {
+            return;
+        }
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|active| active.generation == generation)
+        {
+            self.record_timing(TimingPhase::FramePresented);
         }
     }
 
@@ -803,6 +821,8 @@ struct GstreamerPipeline {
     paintable: Option<gdk::Paintable>,
     bus_watch: Option<gst::bus::BusWatchGuard>,
     media_observer: Option<MediaObserver>,
+    /// Watches the UI's picture for the first paint of `paintable`.
+    presentation: Option<PresentationWatch>,
     armed: bool,
 }
 
@@ -813,6 +833,7 @@ impl GstreamerPipeline {
         // mutate the settled generation.
         self.bus_watch.take();
         self.media_observer.take();
+        self.presentation.take();
         // Cancel the private HTTP request first so the device connection
         // starts closing while the pipeline settles. The transport is joined
         // only after NULL, because a flushing appsrc is what unblocks a feeder
@@ -854,6 +875,7 @@ impl Drop for GstreamerPipeline {
     fn drop(&mut self) {
         self.bus_watch.take();
         self.media_observer.take();
+        self.presentation.take();
         if let Some(transport) = self.source_policy.retire() {
             drop(transport);
         }
@@ -992,6 +1014,7 @@ impl PipelineBackend for GstreamerBackend {
             paintable,
             bus_watch: Some(bus_watch),
             media_observer: Some(media_observer),
+            presentation: None,
             armed: true,
         };
         timing.record(TimingPhase::GraphPrepared);
@@ -1288,6 +1311,49 @@ impl PlaybackSession {
             .active
             .as_ref()
             .and_then(|active| active.pipeline.paintable.clone()))
+    }
+
+    /// Time the first paint of the current tune's video in `picture`.
+    ///
+    /// The first frame-clock paint in which `picture` is drawable and shows
+    /// the active tune's paintable with a frame records that tune's
+    /// presented-frame phase, once. A later call for the same tune replaces
+    /// the watch, and retiring the tune removes it, so a predecessor's paint
+    /// is never recorded for its successor. Returns whether a tune with a
+    /// paintable was active to watch.
+    pub fn observe_presentation(
+        &self,
+        picture: &gtk::Picture,
+    ) -> Result<bool, PlaybackSessionFailure> {
+        self.require_main_context()?;
+        let mut inner = self
+            .inner
+            .try_borrow_mut()
+            .map_err(|_| PlaybackSessionFailure::SessionBusy)?;
+        if inner.teardown_failed || inner.shut_down {
+            return Ok(false);
+        }
+        let Some(active) = inner.active.as_mut() else {
+            return Ok(false);
+        };
+        let Some(paintable) = active.pipeline.paintable.clone() else {
+            return Ok(false);
+        };
+        let generation = active.generation;
+        let weak = Rc::downgrade(&self.inner);
+        active.pipeline.presentation =
+            Some(PresentationWatch::install(picture, &paintable, move || {
+                let Some(inner) = weak.upgrade() else {
+                    return true;
+                };
+                // A paint inside another session call retries at the next.
+                let Ok(mut inner) = inner.try_borrow_mut() else {
+                    return false;
+                };
+                inner.record_presented(generation);
+                true
+            }));
+        Ok(true)
     }
 
     /// Cancel a pending request after controller admission failed.
@@ -1677,6 +1743,59 @@ mod tests {
     }
 
     #[test]
+    fn presented_frames_are_timed_once_and_only_for_the_owning_generation() {
+        let output = tune_timing::tests::capture(|| {
+            let control = FakeControl::default();
+            let core = Rc::new(RefCell::new(SessionCore::new(control.backend())));
+            let first = core
+                .borrow_mut()
+                .begin_tune(selection(&first_key(), 11))
+                .unwrap();
+            let first_generation = first.generation();
+            // Nothing is painted for a tune that is still resolving.
+            core.borrow_mut().record_presented(first_generation);
+            core.borrow_mut()
+                .complete_tune(first, Ok(handoff(&first_key(), 11)), events_for(&core))
+                .unwrap();
+            core.borrow_mut().record_presented(first_generation);
+            core.borrow_mut().record_presented(first_generation);
+            let second = core
+                .borrow_mut()
+                .begin_tune(selection(&second_key(), 11))
+                .unwrap();
+            let second_generation = second.generation();
+            // The predecessor's picture painting late is not the successor's.
+            core.borrow_mut().record_presented(first_generation);
+            core.borrow_mut()
+                .complete_tune(second, Ok(handoff(&second_key(), 11)), events_for(&core))
+                .unwrap();
+            core.borrow_mut().record_presented(first_generation);
+            core.borrow_mut().record_presented(second_generation);
+            core.borrow_mut().stop().unwrap();
+            core.borrow_mut().record_presented(second_generation);
+            core.borrow_mut().shut_down().unwrap();
+            core.borrow_mut().record_presented(second_generation);
+        });
+        let presented: Vec<_> = output
+            .lines()
+            .filter(|line| line.contains("phase=\"video_frame_presented\""))
+            .collect();
+        assert_eq!(presented.len(), 2, "{output}");
+        assert!(presented[0].contains("generation=1"), "{output}");
+        assert!(presented[1].contains("generation=2"), "{output}");
+        let first_generation_lines: Vec<_> = output
+            .lines()
+            .filter(|line| line.contains("generation=1"))
+            .collect();
+        assert!(
+            first_generation_lines
+                .last()
+                .is_some_and(|line| line.contains("outcome=\"superseded\"")),
+            "{output}"
+        );
+    }
+
+    #[test]
     fn failed_or_abandoned_tunes_end_their_startup_measurements() {
         let output = tune_timing::tests::capture(|| {
             for failure in [FakeStartFailure::Clean, FakeStartFailure::Quarantined] {
@@ -1993,6 +2112,7 @@ mod tests {
             observed_playing,
             "the production session must publish PLAYING from the appsrc feed"
         );
+        assert!(media.observed(media_observation::MediaPhase::VideoDecoderOutput));
         assert!(media.observed(media_observation::MediaPhase::VideoSinkBuffer));
         assert!(media.observed(media_observation::MediaPhase::PaintableInvalidated));
         assert!(!media.observed(media_observation::MediaPhase::ObserverIncomplete));
@@ -2010,6 +2130,165 @@ mod tests {
             .expect("settle the production session after EOS");
         assert_eq!(session.state().unwrap(), PlaybackSessionState::ShutDown);
         assert!(session.paintable().unwrap().is_none());
+        window.close();
+    }
+
+    /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
+    /// compile but skip this display- and runtime-dependent contract.
+    ///
+    /// The production session's video, decoded into the real
+    /// `gtk4paintablesink`, is timed as presented only once a window's picture
+    /// paints it with a frame: not while the picture shows another image, as
+    /// it does while a held frame stands in for the successor.
+    #[test]
+    #[ignore = "requires the isolated display and complete playback runtime supplied by scripts/test-desktop-lifecycle.sh"]
+    fn production_session_times_the_first_paint_of_its_video() {
+        let _decoder_selection = hold_decoder_selection();
+        adw::init().expect("initialize libadwaita for the presented-frame proof");
+        let main_context = gst::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire the default main context for the presented-frame proof");
+        let runtime = PlaybackRuntime::initialize()
+            .expect("initialize the complete production playback runtime");
+        assert!(
+            runtime.capabilities().is_foundation_ready(),
+            "the lifecycle harness must install Balun's complete playback foundation"
+        );
+        let session = PlaybackSession::new(runtime);
+        // The stream stays open after the fixture, so its last frame stays
+        // in the paintable and the tune stays current.
+        let server = FixtureStreamServer::start(
+            http_response(
+                "200 OK",
+                &[("Content-Type", "video/mpeg".to_owned())],
+                FIXTURE_BYTES,
+            ),
+            StreamBehavior::Hold,
+        );
+        let still: gdk::Texture = gdk::MemoryTexture::new(
+            4,
+            4,
+            gdk::MemoryFormat::R8g8b8a8Premultiplied,
+            &gst::glib::Bytes::from_owned(vec![255_u8; 64]),
+            16,
+        )
+        .upcast();
+        let picture = gtk::Picture::for_paintable(&still);
+        let window = gtk::Window::builder()
+            .title("Balun presented-frame proof")
+            .default_width(320)
+            .default_height(192)
+            .child(&picture)
+            .build();
+        window.present();
+        let presented = || {
+            session
+                .inner
+                .borrow()
+                .timing
+                .as_ref()
+                .is_some_and(|timing| timing.recorded(TimingPhase::FramePresented))
+        };
+        let pump_until = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !done() {
+                assert!(Instant::now() < deadline, "{what} within the bound");
+                while main_context.pending() {
+                    main_context.iteration(false);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+
+        let output = tune_timing::tests::capture(|| {
+            assert_eq!(
+                session.observe_presentation(&picture),
+                Ok(false),
+                "nothing to watch before a tune"
+            );
+            let request = session
+                .begin_tune(selection(&first_key(), 24))
+                .expect("begin one loopback fixture tune");
+            let generation = request.generation();
+            let handoff = StreamHandoff::test_fixture(
+                first_key(),
+                OperationGeneration::new(24),
+                &server.stream_url(),
+            );
+            assert_eq!(
+                session.complete_tune(request, Ok(handoff)),
+                Ok(TuneCompletion::Applied)
+            );
+            assert_eq!(session.observe_presentation(&picture), Ok(true));
+            let paintable = session
+                .paintable()
+                .unwrap()
+                .expect("the production sink publishes a paintable");
+            let media = session.inner.borrow().timing.as_ref().unwrap().media();
+            // The paintable has video while the picture still shows the
+            // still image: decoded and rendered, but not painted.
+            pump_until("the fixture's video reaches the paintable", &|| {
+                media.observed(media_observation::MediaPhase::PaintableInvalidated)
+                    && matches!(
+                        session.state(),
+                        Ok(PlaybackSessionState::Playing { generation: playing, .. })
+                            if playing == generation
+                    )
+            });
+            // Keep the window painting, as other widgets would.
+            let until = Instant::now() + Duration::from_millis(300);
+            while Instant::now() < until {
+                picture.queue_draw();
+                while main_context.pending() {
+                    main_context.iteration(false);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(paintable.intrinsic_width() > 0);
+            assert!(
+                !presented(),
+                "a picture showing another image paints nothing of the tune"
+            );
+
+            picture.set_paintable(Some(&paintable));
+            pump_until("the picture paints the tune's video", &presented);
+            assert!(media.observed(media_observation::MediaPhase::VideoDecoderOutput));
+
+            picture.set_paintable(gdk::Paintable::NONE);
+            session.stop().expect("stop the presented tune");
+            assert_eq!(session.state(), Ok(PlaybackSessionState::Stopped));
+            assert_eq!(
+                session.observe_presentation(&picture),
+                Ok(false),
+                "a stopped tune has nothing to watch"
+            );
+        });
+        assert!(server.request(Duration::from_secs(3)).is_some());
+        assert!(
+            server.client_disconnected_within(Duration::from_secs(5)),
+            "Stop closes the connection"
+        );
+        let offset = |phase: &str| -> u64 {
+            let line = output
+                .lines()
+                .find(|line| line.contains(&format!("phase=\"{phase}\"")))
+                .unwrap_or_else(|| panic!("{phase} must be recorded: {output}"));
+            line.rsplit("elapsed_us=").next().unwrap().parse().unwrap()
+        };
+        assert_eq!(
+            output.matches("phase=\"video_frame_presented\"").count(),
+            1,
+            "{output}"
+        );
+        assert!(offset("video_decoder_output") <= offset("video_sink_buffer"));
+        assert!(offset("video_sink_buffer") <= offset("video_paintable_invalidated"));
+        assert!(offset("video_paintable_invalidated") < offset("video_frame_presented"));
+        assert!(output.contains("outcome=\"stopped\""), "{output}");
+
+        session
+            .shut_down()
+            .expect("settle the production session after the presented-frame proof");
         window.close();
     }
 
@@ -3100,10 +3379,17 @@ mod tests {
             "teardown silences the stream before NULL"
         );
         assert!(server.request(Duration::from_secs(3)).is_some());
-        // The media observer timed the display-free sink, and nothing claimed
-        // a paintable that does not exist.
+        // The media observer timed the real decoder's output and the
+        // display-free sink, and nothing claimed a paintable that does not
+        // exist or a frame that nothing painted.
+        assert!(
+            output.contains("phase=\"video_decoder_output\""),
+            "{output}"
+        );
         assert!(output.contains("phase=\"video_sink_buffer\""), "{output}");
         assert!(!output.contains("video_paintable_invalidated"), "{output}");
+        assert!(!output.contains("video_frame_presented"), "{output}");
+        assert!(!output.contains("audio_decoder_output"), "{output}");
         assert!(output.contains("outcome=\"failed\""), "{output}");
     }
 

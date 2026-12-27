@@ -624,7 +624,12 @@ impl PlayerView {
         };
         match session.complete_tune(request, response) {
             Ok(TuneCompletion::Applied) => match self.sync_paintable() {
-                Ok(true) => {}
+                Ok(true) => {
+                    // Time the first paint of this tune's video, whether it
+                    // shows at once or after a held frame. Timing is
+                    // observational, so a failure to watch changes nothing.
+                    let _ = session.observe_presentation(self.frames.picture());
+                }
                 Ok(false) | Err(_) => {
                     self.apply_paintable(None);
                     self.stop_button.set_sensitive(false);

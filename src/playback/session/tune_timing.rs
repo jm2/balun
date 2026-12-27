@@ -20,9 +20,12 @@ pub(super) enum Phase {
     HttpResponseReceived,
     HttpBodyReceived,
     AppsrcBufferAccepted,
+    VideoDecoderOutput,
+    AudioDecoderOutput,
     VideoSinkBuffer,
     AudioSinkBuffer,
     PaintableInvalidated,
+    FramePresented,
     MediaObserverIncomplete,
 }
 
@@ -40,9 +43,12 @@ impl Phase {
             Self::HttpResponseReceived => "http_response_received",
             Self::HttpBodyReceived => "http_body_received",
             Self::AppsrcBufferAccepted => "appsrc_buffer_accepted",
+            Self::VideoDecoderOutput => "video_decoder_output",
+            Self::AudioDecoderOutput => "audio_decoder_output",
             Self::VideoSinkBuffer => "video_sink_buffer",
             Self::AudioSinkBuffer => "audio_sink_buffer",
             Self::PaintableInvalidated => "video_paintable_invalidated",
+            Self::FramePresented => "video_frame_presented",
             Self::MediaObserverIncomplete => "media_observer_incomplete",
         }
     }
@@ -76,7 +82,7 @@ impl Outcome {
 pub(super) struct TuneTiming {
     generation: TuneGeneration,
     started: Instant,
-    seen: u16,
+    seen: u32,
     transport: Arc<TransportTiming>,
     media: Arc<MediaTiming>,
 }
@@ -122,6 +128,12 @@ impl TuneTiming {
         );
     }
 
+    /// Whether `phase` has been recorded, for tests that wait on one.
+    #[cfg(test)]
+    pub(super) fn recorded(&self, phase: Phase) -> bool {
+        self.seen & (1 << phase as u8) != 0
+    }
+
     pub(super) fn transport(&self) -> Arc<TransportTiming> {
         Arc::clone(&self.transport)
     }
@@ -134,6 +146,8 @@ impl TuneTiming {
         self.flush_transport();
         for (phase, value) in self.media.snapshot() {
             let phase = match phase {
+                MediaPhase::VideoDecoderOutput => Phase::VideoDecoderOutput,
+                MediaPhase::AudioDecoderOutput => Phase::AudioDecoderOutput,
                 MediaPhase::VideoSinkBuffer => Phase::VideoSinkBuffer,
                 MediaPhase::AudioSinkBuffer => Phase::AudioSinkBuffer,
                 MediaPhase::PaintableInvalidated => Phase::PaintableInvalidated,
@@ -244,9 +258,12 @@ pub(super) mod tests {
                 Phase::AppsrcBufferAccepted,
                 Phase::StreamNoticeReceived,
                 Phase::PlayingNoticeReceived,
+                Phase::VideoDecoderOutput,
+                Phase::AudioDecoderOutput,
                 Phase::VideoSinkBuffer,
                 Phase::AudioSinkBuffer,
                 Phase::PaintableInvalidated,
+                Phase::FramePresented,
                 Phase::MediaObserverIncomplete,
             ]
             .into_iter()
@@ -256,21 +273,24 @@ pub(super) mod tests {
                 timing.record_at(phase, time);
                 timing.record_at(phase, time + Duration::from_micros(7));
             }
-            timing.finish_at(Outcome::Stopped, start + Duration::from_micros(2000));
+            timing.finish_at(Outcome::Stopped, start + Duration::from_micros(3000));
         });
         let lines: Vec<_> = output.lines().collect();
-        assert_eq!(lines.len(), 16);
-        for (index, line) in lines[..15].iter().enumerate() {
+        assert_eq!(lines.len(), 19);
+        for (index, line) in lines[..18].iter().enumerate() {
             assert!(line.contains("generation=27"), "{line}");
             assert!(
                 line.ends_with(&format!("elapsed_us={}", index * 125)),
                 "{line}"
             );
         }
-        assert!(lines[15].ends_with("outcome=\"stopped\" elapsed_us=2000"));
+        assert!(lines[18].ends_with("outcome=\"stopped\" elapsed_us=3000"));
         assert!(lines[0].contains("phase=\"requested\""));
         assert!(lines[9].contains("phase=\"stream_notice_received\""));
         assert!(lines[10].contains("phase=\"playing_notice_received\""));
+        assert!(lines[11].contains("phase=\"video_decoder_output\""));
+        assert!(lines[12].contains("phase=\"audio_decoder_output\""));
+        assert!(lines[16].contains("phase=\"video_frame_presented\""));
     }
 
     #[test]

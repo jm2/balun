@@ -67,6 +67,12 @@ impl FramePresenter {
         }
     }
 
+    /// The picture that shows the live paintable once it has a frame, for
+    /// timing its first paint.
+    pub(crate) const fn picture(&self) -> &gtk::Picture {
+        &self.picture
+    }
+
     /// Shorten the hold bound for display smokes.
     #[cfg(test)]
     pub(crate) fn set_hold_bound(&self, bound: Duration) {

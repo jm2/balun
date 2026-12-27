@@ -288,6 +288,14 @@ dbus-run-session -- \
         playback::session::tests::active_production_session_exposes_opaque_paintable_and_shuts_down -- \
         --exact --ignored --nocapture
 
+# The real paintable sink's video is timed as presented only once a window's
+# picture paints it.
+dbus-run-session -- \
+    timeout --signal=TERM --kill-after=5s 30s \
+    cargo test --locked --features desktop --lib \
+        playback::session::tests::production_session_times_the_first_paint_of_its_video -- \
+        --exact --ignored --nocapture
+
 # The fake-device proof adds real discovery plus three full tune lifecycles,
 # so it earns a wider bound than the established single-tune smokes.
 dbus-run-session -- \
