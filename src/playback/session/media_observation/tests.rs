@@ -229,7 +229,7 @@ fn paintable_invalidation_requires_prior_video_and_positive_size_and_hooks_drop_
         let observer = MediaObserver::install(
             &pipeline,
             fixture.element.upcast_ref(),
-            &paintable,
+            Some(&paintable),
             Arc::clone(&timing),
         );
         // Emit the signal directly on an empty paintable; no display/frame is
@@ -251,4 +251,28 @@ fn paintable_invalidation_requires_prior_video_and_positive_size_and_hooks_drop_
         paintable.emit_by_name::<()>("invalidate-contents", &[]);
         fixture.push(gst::Buffer::from_slice([1_u8; 4]));
     }
+}
+
+/// A display-free video sink has no paintable: its buffers are still timed,
+/// no paintable phase can be recorded, and the hooks still drop cleanly.
+#[test]
+fn a_video_sink_without_a_paintable_is_timed_and_drops_cleanly() {
+    let fixture = PadFixture::new();
+    let pipeline = gst::Pipeline::new();
+    let timing = Arc::new(MediaTiming::new(Instant::now()));
+    let weak_timing = Arc::downgrade(&timing);
+    let observer = MediaObserver::install(
+        &pipeline,
+        fixture.element.upcast_ref(),
+        None,
+        Arc::clone(&timing),
+    );
+    fixture.caps("video/x-raw");
+    fixture.push(gst::Buffer::from_slice([1_u8; 4]));
+    assert!(timing.observed(MediaPhase::VideoSinkBuffer));
+    assert!(!timing.observed(MediaPhase::PaintableInvalidated));
+    drop(observer);
+    drop(timing);
+    assert!(weak_timing.upgrade().is_none());
+    fixture.push(gst::Buffer::from_slice([1_u8; 4]));
 }

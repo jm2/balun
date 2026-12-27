@@ -212,10 +212,12 @@ pub(super) struct MediaObserver {
 }
 
 impl MediaObserver {
+    /// Watch the sinks and, when the video sink has one, its paintable. A
+    /// sink without a paintable never records paintable invalidation.
     pub(super) fn install(
         pipeline: &gst::Pipeline,
         video_sink: &gst::Element,
-        paintable: &gdk::Paintable,
+        paintable: Option<&gdk::Paintable>,
         timing: Arc<MediaTiming>,
     ) -> Self {
         let sinks = Arc::new(SinkWatches {
@@ -231,19 +233,21 @@ impl MediaObserver {
             }
         });
         let pipeline = pipeline.downgrade();
-        let invalidated = paintable.connect_invalidate_contents(move |paintable| {
-            if timing.observed(MediaPhase::VideoSinkBuffer)
-                && paintable.intrinsic_width() > 0
-                && paintable.intrinsic_height() > 0
-            {
-                record_and_notify(&timing, &pipeline, MediaPhase::PaintableInvalidated);
-            }
+        let invalidated = paintable.map(|paintable| {
+            paintable.connect_invalidate_contents(move |paintable| {
+                if timing.observed(MediaPhase::VideoSinkBuffer)
+                    && paintable.intrinsic_width() > 0
+                    && paintable.intrinsic_height() > 0
+                {
+                    record_and_notify(&timing, &pipeline, MediaPhase::PaintableInvalidated);
+                }
+            })
         });
         Self {
             sinks,
             element_added: Some(element_added),
-            paintable: paintable.downgrade(),
-            invalidated: Some(invalidated),
+            paintable: paintable.map_or_else(gst::glib::WeakRef::new, ObjectExt::downgrade),
+            invalidated,
         }
     }
 }

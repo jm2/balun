@@ -733,13 +733,55 @@ impl<B: PipelineBackend> Drop for SessionCore<B> {
 struct GstreamerBackend {
     _runtime: PlaybackRuntime,
     main_context: gst::glib::MainContext,
+    video_sink: VideoSink,
+}
+
+/// The video sink a [`GstreamerBackend`] builds for every tune.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum VideoSink {
+    /// The production `gtk4paintablesink`. Its GTK paintable, with aspect
+    /// preservation forced on, is what the session publishes; a sink without
+    /// one fails the tune.
+    GtkPaintable,
+    /// A display-free sink of the named factory, which has no paintable, so
+    /// tests can drive the production backend without a display. The session
+    /// then publishes no paintable and observes no paintable invalidation.
+    #[cfg(test)]
+    Headless(&'static str),
+}
+
+impl VideoSink {
+    /// Build the sink and, for the GTK sink, its configured paintable.
+    fn build(self) -> Result<(gst::Element, Option<gdk::Paintable>), PlaybackSessionFailure> {
+        match self {
+            Self::GtkPaintable => {
+                let video_sink = gst::ElementFactory::make("gtk4paintablesink")
+                    .build()
+                    .map_err(|_| PlaybackSessionFailure::PipelineConstruction)?;
+                if !video_sink.has_property("paintable") {
+                    return Err(PlaybackSessionFailure::PipelineConstruction);
+                }
+                let paintable = video_sink
+                    .property_value("paintable")
+                    .get::<gdk::Paintable>()
+                    .map_err(|_| PlaybackSessionFailure::PipelineConstruction)?;
+                configure_paintable_aspect(&paintable)?;
+                Ok((video_sink, Some(paintable)))
+            }
+            #[cfg(test)]
+            Self::Headless(factory) => gst::ElementFactory::make(factory)
+                .build()
+                .map(|video_sink| (video_sink, None))
+                .map_err(|_| PlaybackSessionFailure::PipelineConstruction),
+        }
+    }
 }
 
 struct GstreamerPipeline {
     source_policy: SourcePolicy,
     unjoined_transport: Option<StreamTransport>,
     pipeline: gst::Pipeline,
-    paintable: gdk::Paintable,
+    paintable: Option<gdk::Paintable>,
     bus_watch: Option<gst::bus::BusWatchGuard>,
     media_observer: Option<MediaObserver>,
     armed: bool,
@@ -862,19 +904,7 @@ impl PipelineBackend for GstreamerBackend {
         events: EventSink,
         timing: &mut TuneTiming,
     ) -> Result<Self::Active, PipelineStartError<Self::Active>> {
-        let video_sink = gst::ElementFactory::make("gtk4paintablesink")
-            .build()
-            .map_err(|_| PipelineStartError::Clean(PlaybackSessionFailure::PipelineConstruction))?;
-        if !video_sink.has_property("paintable") {
-            return Err(PipelineStartError::Clean(
-                PlaybackSessionFailure::PipelineConstruction,
-            ));
-        }
-        let paintable = video_sink
-            .property_value("paintable")
-            .get::<gdk::Paintable>()
-            .map_err(|_| PipelineStartError::Clean(PlaybackSessionFailure::PipelineConstruction))?;
-        configure_paintable_aspect(&paintable).map_err(PipelineStartError::Clean)?;
+        let (video_sink, paintable) = self.video_sink.build().map_err(PipelineStartError::Clean)?;
         let pipeline = gst::ElementFactory::make("playbin3")
             .build()
             .map_err(|_| PipelineStartError::Clean(PlaybackSessionFailure::PipelineConstruction))?
@@ -932,7 +962,7 @@ impl PipelineBackend for GstreamerBackend {
             ));
         }
         let media_observer =
-            MediaObserver::install(&pipeline, &video_sink, &paintable, timing.media());
+            MediaObserver::install(&pipeline, &video_sink, paintable.as_ref(), timing.media());
         let mut active = GstreamerPipeline {
             source_policy,
             unjoined_transport: None,
@@ -1123,6 +1153,7 @@ impl PlaybackSession {
             inner: Rc::new(RefCell::new(SessionCore::new(GstreamerBackend {
                 _runtime: runtime,
                 main_context: main_context.clone(),
+                video_sink: VideoSink::GtkPaintable,
             }))),
             main_context,
             foundation_ready,
@@ -1206,7 +1237,7 @@ impl PlaybackSession {
         Ok(inner
             .active
             .as_ref()
-            .map(|active| active.pipeline.paintable.clone()))
+            .and_then(|active| active.pipeline.paintable.clone()))
     }
 
     /// Cancel a pending request after controller admission failed.
@@ -1321,8 +1352,9 @@ mod tests {
     use super::*;
     use crate::domain::{DeviceId, GuideNumber};
     use crate::playback::test_support::{
-        FixtureStreamServer, StreamBehavior, fixture_response, hold_decoder_selection,
-        mpeg2_decoder_available, prefer_software_mpeg2_decoders, require_gst_factories,
+        DecoderRankGuard, FIXTURE_BYTES, FixtureStreamServer, StreamBehavior, fixture_response,
+        hold_decoder_selection, http_response, mpeg2_decoder_available,
+        prefer_software_mpeg2_decoders, require_gst_factories,
     };
     use gtk::prelude::*;
 
@@ -2849,90 +2881,67 @@ mod tests {
         assert!(!output.contains("outcome=\"stopped\""), "{output}");
     }
 
-    /// A display-free stand-in for [`GstreamerBackend`]: the same `playbin3`
-    /// video configuration, source policy, transport, and PAUSED hold, with
-    /// fake sinks in place of the GTK paintable sink.
-    struct HeadlessBackend;
-
-    struct HeadlessPipeline {
-        playbin: gst::Pipeline,
-        video_sink: gst::Element,
-        source_policy: SourcePolicy,
+    /// The production backend with a display-free `fakesink` for video. The
+    /// runtime is initialized while the test briefly owns the default main
+    /// context; the decoder-selection lock behind `_decoders` serializes that
+    /// ownership and the runtime's decoder rank change with every other such
+    /// test. The bus watch then runs on `main_context`, which the calling test
+    /// owns and iterates.
+    fn headless_backend(
+        main_context: &gst::glib::MainContext,
+        _decoders: &DecoderRankGuard,
+    ) -> GstreamerBackend {
+        let runtime = {
+            let default_context = gst::glib::MainContext::default();
+            let _owner = default_context
+                .acquire()
+                .expect("no other unit test owns the default main context");
+            PlaybackRuntime::initialize().expect("initialize the playback runtime")
+        };
+        GstreamerBackend {
+            _runtime: runtime,
+            main_context: main_context.clone(),
+            video_sink: VideoSink::Headless("fakesink"),
+        }
     }
 
-    impl PipelineBackend for HeadlessBackend {
-        type Active = HeadlessPipeline;
+    fn rendered_buffers(sink: &gst::Element) -> u64 {
+        sink.property::<gst::Structure>("stats")
+            .get::<u64>("rendered")
+            .unwrap_or(0)
+    }
 
-        fn start(
-            &mut self,
-            _generation: TuneGeneration,
-            handoff: StreamHandoff,
-            _audio: PlaybackAudioState,
-            _events: EventSink,
-            _timing: &mut TuneTiming,
-        ) -> Result<Self::Active, PipelineStartError<Self::Active>> {
-            let playbin = gst::ElementFactory::make("playbin3")
-                .build()
-                .expect("the clean-end regression requires playbin3")
-                .downcast::<gst::Pipeline>()
-                .unwrap();
-            let video_sink = gst::ElementFactory::make("fakesink")
-                .build()
-                .expect("the clean-end regression requires fakesink");
-            let audio_sink = gst::ElementFactory::make("fakesink").build().unwrap();
-            configure_playbin_video(&playbin, &video_sink).unwrap();
-            playbin.set_property("audio-sink", &audio_sink);
-            let source_policy =
-                SourcePolicy::install(&playbin, handoff, TransportConfig::PRODUCTION, None)
-                    .expect("install the appsrc policy");
-            playbin.set_property("uri", PIPELINE_URI);
-            playbin
-                .set_state(gst::State::Paused)
-                .expect("hold the pipeline at PAUSED");
-            Ok(HeadlessPipeline {
-                playbin,
-                video_sink,
-                source_policy,
-            })
-        }
-
-        fn set_audio(
-            &mut self,
-            _active: &mut Self::Active,
-            _audio: PlaybackAudioState,
-        ) -> Result<(), PlaybackSessionFailure> {
-            Ok(())
-        }
-
-        fn play(&mut self, active: &mut Self::Active) -> Result<(), PlaybackSessionFailure> {
-            active
-                .playbin
-                .set_state(gst::State::Playing)
-                .map(|_| ())
-                .map_err(|_| PlaybackSessionFailure::PipelineStart)
-        }
-
-        fn stop(&mut self, active: &mut Self::Active) -> Result<(), PlaybackSessionFailure> {
-            let deadline = Instant::now() + PIPELINE_TEARDOWN_TIMEOUT;
-            let mut transport = active.source_policy.retire();
-            let request = active.playbin.set_state(gst::State::Null);
-            let (transition, current, _) = active.playbin.state(clock_time_until(deadline));
-            let joined = transport
-                .as_mut()
-                .is_none_or(|transport| transport.join(deadline).is_ok());
-            if request.is_ok() && transition.is_ok() && current == gst::State::Null && joined {
-                Ok(())
-            } else {
-                Err(PlaybackSessionFailure::PipelineTeardown)
+    /// Iterate `main_context` until `until` holds for the session state,
+    /// collecting the published states on the way.
+    fn pump_until_settled<B: PipelineBackend>(
+        main_context: &gst::glib::MainContext,
+        core: &Rc<RefCell<SessionCore<B>>>,
+        states: &mut watch::Receiver<PlaybackSessionState>,
+        published: &mut Vec<PlaybackSessionState>,
+        until: impl Fn(&PlaybackSessionState) -> bool,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !until(core.borrow().state()) {
+            assert!(
+                Instant::now() < deadline,
+                "the session must settle within the bound: {published:?}"
+            );
+            if !main_context.iteration(false) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            if states.has_changed().unwrap() {
+                published.push(states.borrow_and_update().clone());
             }
         }
     }
 
     /// A live tuner stream never ends, so a body that ends cleanly after data
-    /// must fail as offline instead of settling like Stop. The production bus
-    /// reduction and session core drive a real `playbin3` through the PAUSED
-    /// hold: the finite fixture's frames render first, then its end retires
-    /// the exact owner, joining the transport, and reports the failure.
+    /// must fail as offline instead of settling like Stop. The production
+    /// backend, with a display-free video sink in place of the GTK one, drives
+    /// a real `playbin3` through the PAUSED hold, its bus watch, the media
+    /// observer and tune timing: the finite fixture's frames render first,
+    /// then its end retires the exact owner, joining the transport, and
+    /// reports the failure.
     #[test]
     fn playbin3_paused_hold_reports_a_clean_end_after_data_as_offline() {
         gst::init().expect("initialize GStreamer");
@@ -2940,9 +2949,14 @@ mod tests {
             mpeg2_decoder_available(),
             "the clean-end regression requires an MPEG-2 decoder"
         );
-        let _decoders = prefer_software_mpeg2_decoders();
+        let decoders = prefer_software_mpeg2_decoders();
+        let main_context = gst::glib::MainContext::new();
+        let _owner = main_context.acquire().unwrap();
         let server = FixtureStreamServer::start(fixture_response(), StreamBehavior::Close);
-        let core = Rc::new(RefCell::new(SessionCore::new(HeadlessBackend)));
+        let core = Rc::new(RefCell::new(SessionCore::new(headless_backend(
+            &main_context,
+            &decoders,
+        ))));
         let mut states = core.borrow().subscribe_state();
         let request = core
             .borrow_mut()
@@ -2954,51 +2968,51 @@ mod tests {
             OperationGeneration::new(81),
             &server.stream_url(),
         );
-        assert_eq!(
-            core.borrow_mut()
-                .complete_tune(request, Ok(handoff), events_for(&core)),
-            Ok(TuneCompletion::Applied)
-        );
-        let (playbin, video_sink) = {
-            let core = core.borrow();
-            let active = &core.active.as_ref().expect("an applied tune").pipeline;
-            (active.playbin.clone(), active.video_sink.clone())
-        };
-        let bus = playbin.bus().unwrap();
-        let rendered = || {
-            video_sink
-                .property::<gst::Structure>("stats")
-                .get::<u64>("rendered")
-                .unwrap_or(0)
+        // Record each event the production bus watch reduces, with the frames
+        // the sink had rendered by then, before the session handles it.
+        let video_sink = Rc::new(RefCell::new(None::<gst::Element>));
+        let reduced = Rc::new(RefCell::new(Vec::new()));
+        let events: EventSink = {
+            let forward = queued_events_for(&main_context, &core);
+            let video_sink = Rc::clone(&video_sink);
+            let reduced = Rc::clone(&reduced);
+            Rc::new(move |event_generation, event| {
+                let rendered = video_sink.borrow().as_ref().map_or(0, rendered_buffers);
+                reduced.borrow_mut().push((event, rendered));
+                forward(event_generation, event);
+            })
         };
 
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut reduced = Vec::new();
         let mut published = Vec::new();
-        let mut rendered_at_end = None;
-        while !matches!(
-            core.borrow().state(),
-            PlaybackSessionState::Failed { .. } | PlaybackSessionState::Stopped
-        ) {
-            assert!(
-                Instant::now() < deadline,
-                "the finite fixture must end the tune: {reduced:?}"
+        let mut playbin = None;
+        let output = tune_timing::tests::capture(|| {
+            assert_eq!(
+                core.borrow_mut()
+                    .complete_tune(request, Ok(handoff), events),
+                Ok(TuneCompletion::Applied)
             );
-            let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(100)) else {
-                continue;
+            let pipeline = {
+                let core = core.borrow();
+                let active = &core.active.as_ref().expect("an applied tune").pipeline;
+                assert!(
+                    active.paintable.is_none(),
+                    "a display-free sink has no paintable to publish"
+                );
+                active.pipeline.clone()
             };
-            let Some(event) = pipeline_event(&message, &playbin) else {
-                continue;
-            };
-            if event == PipelineEvent::EndOfStream {
-                rendered_at_end = Some(rendered());
-            }
-            reduced.push(event);
-            core.borrow_mut().handle_event(generation, event);
-            if states.has_changed().unwrap() {
-                published.push(states.borrow_and_update().clone());
-            }
-        }
+            assert_eq!(pipeline.state(gst::ClockTime::ZERO).1, gst::State::Paused);
+            assert!(!pipeline.property::<bool>(PLAYBIN_MUTE_PROPERTY));
+            *video_sink.borrow_mut() = Some(pipeline.property::<gst::Element>("video-sink"));
+            playbin = Some(pipeline);
+            pump_until_settled(&main_context, &core, &mut states, &mut published, |state| {
+                matches!(
+                    state,
+                    PlaybackSessionState::Failed { .. } | PlaybackSessionState::Stopped
+                )
+            });
+        });
+        let playbin = playbin.unwrap();
+        let reduced = reduced.borrow();
 
         assert_eq!(
             core.borrow().state(),
@@ -3009,10 +3023,14 @@ mod tests {
             }
         );
         assert!(
-            reduced.contains(&PipelineEvent::StreamStarted),
+            reduced
+                .iter()
+                .any(|(event, _)| *event == PipelineEvent::StreamStarted),
             "{reduced:?}"
         );
-        assert_eq!(reduced.last(), Some(&PipelineEvent::EndOfStream));
+        let rendered_at_end = reduced.last().and_then(|(event, rendered)| {
+            (*event == PipelineEvent::EndOfStream).then_some(*rendered)
+        });
         assert!(
             published.iter().any(|state| matches!(
                 state,
@@ -3023,12 +3041,133 @@ mod tests {
         assert!(!published.contains(&PlaybackSessionState::Stopped));
         assert!(
             rendered_at_end.is_some_and(|frames| frames >= 2),
-            "the buffered frames must play out before the failure: {rendered_at_end:?}"
+            "the buffered frames must play out before the failure: {reduced:?}"
         );
         assert!(core.borrow().active.is_none(), "the end retires the owner");
         assert!(!core.borrow().teardown_failed, "the transport must join");
         assert_eq!(playbin.state(gst::ClockTime::ZERO).1, gst::State::Null);
+        assert!(
+            playbin.property::<bool>(PLAYBIN_MUTE_PROPERTY),
+            "teardown silences the stream before NULL"
+        );
         assert!(server.request(Duration::from_secs(3)).is_some());
+        // The media observer timed the display-free sink, and nothing claimed
+        // a paintable that does not exist.
+        assert!(output.contains("phase=\"video_sink_buffer\""), "{output}");
+        assert!(!output.contains("video_paintable_invalidated"), "{output}");
+        assert!(output.contains("outcome=\"failed\""), "{output}");
+    }
+
+    /// Stop on a stream that stays open: the production backend reaches
+    /// PLAYING through the PAUSED hold, applies audio changes to its real
+    /// pipeline, and Stop silences it, settles it to `NULL`, joins the
+    /// transport, and closes the device connection, with no paintable
+    /// published throughout.
+    #[test]
+    fn playbin3_paused_hold_plays_an_open_stream_until_stop_releases_it() {
+        gst::init().expect("initialize GStreamer");
+        assert!(
+            mpeg2_decoder_available(),
+            "the stop regression requires an MPEG-2 decoder"
+        );
+        let decoders = prefer_software_mpeg2_decoders();
+        let main_context = gst::glib::MainContext::new();
+        let _owner = main_context.acquire().unwrap();
+        let server = FixtureStreamServer::start(
+            http_response(
+                "200 OK",
+                &[("Content-Type", "video/mpeg".to_owned())],
+                FIXTURE_BYTES,
+            ),
+            StreamBehavior::Hold,
+        );
+        let core = Rc::new(RefCell::new(SessionCore::new(headless_backend(
+            &main_context,
+            &decoders,
+        ))));
+        let mut states = core.borrow().subscribe_state();
+        let request = core
+            .borrow_mut()
+            .begin_tune(selection(&first_key(), 82))
+            .unwrap();
+        let generation = request.generation();
+        let handoff = StreamHandoff::test_fixture(
+            first_key(),
+            OperationGeneration::new(82),
+            &server.stream_url(),
+        );
+        assert_eq!(
+            core.borrow_mut().complete_tune(
+                request,
+                Ok(handoff),
+                queued_events_for(&main_context, &core)
+            ),
+            Ok(TuneCompletion::Applied)
+        );
+        let playbin = core
+            .borrow()
+            .active
+            .as_ref()
+            .expect("an applied tune")
+            .pipeline
+            .pipeline
+            .clone();
+        assert_eq!(playbin.state(gst::ClockTime::ZERO).1, gst::State::Paused);
+
+        let mut published = Vec::new();
+        pump_until_settled(&main_context, &core, &mut states, &mut published, |state| {
+            !matches!(
+                state,
+                PlaybackSessionState::Connecting { .. } | PlaybackSessionState::Buffering { .. }
+            )
+        });
+        assert_eq!(
+            core.borrow().state(),
+            &PlaybackSessionState::Playing {
+                generation,
+                channel_key: first_key(),
+            }
+        );
+        assert_eq!(playbin.state(gst::ClockTime::ZERO).1, gst::State::Playing);
+
+        core.borrow_mut().set_volume(0.25).unwrap();
+        core.borrow_mut().set_muted(true).unwrap();
+        assert_eq!(
+            playbin.property::<f64>(PLAYBIN_VOLUME_PROPERTY),
+            playback_gain(0.25)
+        );
+        assert!(playbin.property::<bool>(PLAYBIN_MUTE_PROPERTY));
+        core.borrow_mut().set_muted(false).unwrap();
+        assert!(!playbin.property::<bool>(PLAYBIN_MUTE_PROPERTY));
+        let paintable = core
+            .borrow()
+            .active
+            .as_ref()
+            .map(|active| active.pipeline.paintable.clone());
+        assert_eq!(
+            paintable,
+            Some(None),
+            "a display-free sink has no paintable"
+        );
+
+        assert_eq!(core.borrow_mut().stop(), Ok(()));
+        assert_eq!(core.borrow().state(), &PlaybackSessionState::Stopped);
+        assert!(core.borrow().active.is_none());
+        assert!(!core.borrow().teardown_failed, "the transport must join");
+        assert_eq!(playbin.state(gst::ClockTime::ZERO).1, gst::State::Null);
+        assert!(
+            playbin.property::<bool>(PLAYBIN_MUTE_PROPERTY),
+            "Stop silences the stream before NULL"
+        );
+        assert!(
+            !core.borrow().audio_state().is_muted(),
+            "the fail-safe mute is not the user's mute preference"
+        );
+        assert!(server.request(Duration::from_secs(3)).is_some());
+        assert!(
+            server.client_disconnected_within(Duration::from_secs(5)),
+            "Stop must close the device connection"
+        );
     }
 
     #[test]

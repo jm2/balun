@@ -421,11 +421,15 @@ and pushes are blocked, rapid replacement, joined teardown, pushes that arrive
 while the pipeline hands out its clock (a bus sync handler holds that window
 open, so the regression is deterministic), and `playbin3`
 resolving the constant URI to exact `appsrc` and decoding the checked-in
-fixture to EOS. A session-level regression reduces that `playbin3` bus through
-the production event mapping and session core across the `PAUSED` hold, and
-requires the fixture's frames to render before its end fails as offline with a
-joined transport. A child-process trap proves that ambient `http_proxy` and
-`all_proxy` configuration reaches a default client but never the transport.
+fixture to EOS. Two session-level regressions run the production backend, bus
+watch, media observer, and session core with a display-free video sink in place
+of the GTK one, which therefore publishes no paintable. Across the `PAUSED`
+hold, one requires the fixture's frames to render before its end fails as
+offline with a joined transport; the other plays a stream that stays open,
+applies volume and mute to the real pipeline, and requires Stop to silence it
+before `NULL`, join the transport, and close the connection. A child-process trap proves that
+ambient `http_proxy` and `all_proxy` configuration reaches a default client but
+never the transport.
 The macOS CI lane runs that same loopback suite, and the Linux, macOS, and
 Windows lanes run the helpers' `--probe-playback`/`-ProbePlayback` mode, which
 proves the exact factory snapshot and the constant-URI `appsrc` contract on
