@@ -4,8 +4,9 @@ V2.6 ([issue #74](https://github.com/jm2/balun/issues/74)) remains open. The fir
 slice provides the shared catalog, startup selection, application menu, its
 tooltip/accessibility label, and the About description. A follow-on slice adds
 navigation titles, player-control copy, playback progress and failures, and device dialogs.
-Subnet search copy is translated too. The remaining interface, CLI, errors,
-desktop metadata, pluralization, and layout evidence remain pending.
+Subnet search copy is translated too. Later slices add plural forms, the channel and
+device sidebars, and the window's device-search notices. The CLI, desktop metadata,
+layout evidence, and native-speaker review of the translations remain pending.
 
 ## Catalog and startup contract
 
@@ -62,10 +63,10 @@ env -u LANGUAGE -u LC_ALL -u LC_MESSAGES LANG=de_DE.UTF-8 \
 
 The application menu, About description, navigation titles, player controls, and
 playback progress, startup status, and session errors are translated, along with
-the Find, Forget, and Remember device copy, subnet search, and the unsaved-settings notice. Other
-window copy still contains English. The native
-GTK/libadwaita controls also depend on the platform's own translations and
-locale setup.
+the Find, Forget, and Remember device copy, device-search notices, subnet search, the
+channel and device sidebars, and the unsaved-settings notice. Brand names, tuner-provided
+names, and diagnostics stay as they are. The native GTK/libadwaita controls also depend on
+the platform's own translations and locale setup.
 
 ## Adding presentation text
 
@@ -92,6 +93,10 @@ Translation quality, mnemonic usability, long-string layout, screen-reader
 announcements, and native menus still need review across the platform matrix.
 Catalog parity alone does not establish those outcomes. Complete V2.6 alongside
 the H4.3 accessibility evidence and the remaining CLI and desktop-metadata copy.
+
+The plural forms, the channel- and device-sidebar copy, and the device-search notices
+were machine-written for every non-English catalog, matching each catalog's existing
+terms. They need review by native speakers (wave 4) before V2.6 closes.
 
 ## Plural forms
 

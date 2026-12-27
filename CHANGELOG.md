@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The playback log says when interlaced video reaches the screen without deinterlacing, as
   hardware-decoded H.264 on Linux can.
+- The channel and device lists, their status pages, and the device-search notices are
+  translated into all thirteen languages, and counts such as tuners and addresses use each
+  language's plural forms. The new translations still need review by native speakers.
 
 ## [0.3.0] — 2026-12-23
 
