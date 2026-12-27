@@ -302,6 +302,10 @@ channel_sidebar:
   no_favorites: "L’appareil sélectionné n’a aucune chaîne favorite."
   no_match: "Aucun numéro ni nom de chaîne ne correspond à la recherche."
 
+channel_switching:
+  next: "Chaîne suivante"
+  previous: "Chaîne précédente"
+
 device_sidebar:
   tuner_count:
     one: "%{count} tuner"

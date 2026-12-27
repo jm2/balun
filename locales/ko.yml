@@ -264,6 +264,10 @@ channel_sidebar:
   no_favorites: "선택한 기기에 즐겨찾는 채널이 없습니다."
   no_match: "검색과 일치하는 채널 번호나 이름이 없습니다."
 
+channel_switching:
+  next: "다음 채널"
+  previous: "이전 채널"
+
 device_sidebar:
   tuner_count:
     other: "튜너 %{count}개"

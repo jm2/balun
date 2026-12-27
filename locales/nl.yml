@@ -290,6 +290,10 @@ channel_sidebar:
   no_favorites: "Het geselecteerde apparaat heeft geen favoriete zenders."
   no_match: "Geen zendernummer of -naam komt overeen met de zoekopdracht."
 
+channel_switching:
+  next: "Volgende zender"
+  previous: "Vorige zender"
+
 device_sidebar:
   tuner_count:
     one: "%{count} tuner"

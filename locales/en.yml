@@ -286,6 +286,10 @@ channel_sidebar:
   no_favorites: "The selected device has no favorite channels."
   no_match: "No channel number or name matches the search."
 
+channel_switching:
+  next: "Next channel"
+  previous: "Previous channel"
+
 # A counted message has one form per CLDR plural category its language uses. A row's
 # title and subtitle join their parts with detail_separator; %{shortcut} is F5.
 device_sidebar:

@@ -41,6 +41,7 @@ address so you know which tuner failed.
 | Favorite, HD, and protected channel badges | ✅ Protected channels are listed but disabled |
 | Playback errors that name the device and channel | ✅ |
 | Channel search and favorites-only filter | ✅ |
+| Channel up and down | ✅ `Ctrl+Page Down` and `Ctrl+Page Up`; a quick run of presses tunes only the channel you stop on |
 | Fixed, endpoint-free playback error messages | ✅ |
 | Windows local discovery | ✅ |
 | Network-change handling | 🚧 Linux, macOS, and Windows: stale addresses expire when adapters, addresses, or routes change, and nothing rescans on its own; Android: when adapters or addresses change, checked once a second; macOS, Windows, and Android await real-network confirmation |
@@ -733,6 +734,12 @@ fullscreen button; volume and mute carry across channel changes for the running 
 Balun requests that the display and computer stay awake while playing or buffering, and releases
 that request on Stop, failure, device change, or close. The desktop's power policy may override it.
 
+The up and down arrows in the channel header, or `Ctrl+Page Up` and `Ctrl+Page Down`, step to
+the previous or next channel the list shows, wrapping at either end and skipping protected
+channels. The highlight and the channel named in the player header change with every press, but
+Balun tunes only once the presses pause for half a second, so a quick run of presses allocates
+one tuner for the channel you stop on and the current channel keeps playing until then.
+
 Use **Reload channels** in the channel header to retry a failed lineup or fetch changes directly
 from the selected device. Reloading stops the current channel; select a channel again to resume.
 
@@ -745,6 +752,8 @@ from the selected device. Reloading stops the current channel; select a channel 
 | `Ctrl+F` (`⌘F` on macOS) | Focus channel search |
 | `Ctrl+R` (`⌘R` on macOS) | Refresh devices |
 | `F5` | Refresh devices |
+| `Ctrl+Page Down` (`⌘Page Down` on macOS) | Next channel |
+| `Ctrl+Page Up` (`⌘Page Up` on macOS) | Previous channel |
 
 `F11`, `F5`, and `Escape` are recognized only without modifier keys. Window shortcuts are ignored
 while a dialog is open.

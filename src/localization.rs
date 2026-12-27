@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::sync::OnceLock;
 
 pub mod channel_sidebar;
+pub mod channel_switching;
 pub mod cli;
 pub mod controls;
 #[cfg(test)]

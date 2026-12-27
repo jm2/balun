@@ -14,6 +14,7 @@ use balun::domain::{ChannelKey, DeviceId};
 use balun::localization::channel_sidebar::{
     self, ChannelRowDetails, ChannelSidebarLabels, NoMatch,
 };
+use balun::localization::channel_switching::ChannelSwitchingLabels;
 
 use super::objects::ChannelRowObject;
 use super::plain_text::{description_markup, set_status_description};
@@ -24,6 +25,44 @@ const CHANNEL_LIST_PAGE_NAME: &str = "channels";
 /// List items the factory built, so a row whose name or flags changed in
 /// place can be redrawn: GTK keeps the bound widget of a retained object.
 type BoundRows = Rc<RefCell<Vec<gtk::glib::WeakRef<gtk::ListItem>>>>;
+
+/// Which way a channel step moves the highlight through the visible lineup.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ChannelStep {
+    /// Down the list, to the next higher channel: channel up.
+    Next,
+    /// Up the list, to the next lower channel: channel down.
+    Previous,
+}
+
+impl ChannelStep {
+    /// The window action, `win.<name>`, that takes this step.
+    pub(crate) const fn action_name(self) -> &'static str {
+        match self {
+            Self::Next => "next-channel",
+            Self::Previous => "previous-channel",
+        }
+    }
+
+    /// GTK accelerators. `<primary>` is Command on macOS. Plain Page Up and
+    /// Page Down keep scrolling the list a page at a time.
+    pub(crate) const fn accelerators(self) -> &'static [&'static str] {
+        match self {
+            Self::Next => &["<primary>Page_Down", "<primary>KP_Page_Down"],
+            Self::Previous => &["<primary>Page_Up", "<primary>KP_Page_Up"],
+        }
+    }
+
+    /// The same shortcut in the accessibility key-shortcut syntax.
+    const fn accessible_shortcut(self) -> &'static str {
+        match (self, cfg!(target_os = "macos")) {
+            (Self::Next, false) => "Control+PageDown",
+            (Self::Previous, false) => "Control+PageUp",
+            (Self::Next, true) => "Meta+PageDown",
+            (Self::Previous, true) => "Meta+PageUp",
+        }
+    }
+}
 
 /// GTK parts for the selected-device channel pane.
 #[derive(Clone)]
@@ -36,6 +75,8 @@ pub(crate) struct ChannelSidebar {
     search: gtk::SearchEntry,
     favorites_toggle: gtk::ToggleButton,
     reload_button: gtk::Button,
+    next_action: gtk::gio::SimpleAction,
+    previous_action: gtk::gio::SimpleAction,
     bound_rows: BoundRows,
     row_labels: Rc<ChannelSidebarLabels>,
     presentation: Rc<Cell<LineupPresentation>>,
@@ -59,6 +100,7 @@ struct SidebarSyncState {
     spinner: gtk::Spinner,
     status: adw::StatusPage,
     stack: gtk::Stack,
+    step_actions: [gtk::gio::SimpleAction; 2],
 }
 
 impl SidebarSyncState {
@@ -114,6 +156,9 @@ impl SidebarSyncState {
 
         search.set_sensitive(has_channels);
         favorites_toggle.set_sensitive(has_channels);
+        for action in &self.step_actions {
+            action.set_enabled(show_list);
+        }
         self.spinner.set_visible(!show_list && loading);
         self.spinner.set_spinning(!show_list && loading);
         if filtered_out {
@@ -213,6 +258,57 @@ impl ChannelSidebar {
     #[must_use]
     pub(crate) fn search_entry(&self) -> &gtk::SearchEntry {
         &self.search
+    }
+
+    /// The window action that takes `step`. It is enabled while the list
+    /// shows rows; the window adds it and connects its activation.
+    pub(crate) const fn step_action(&self, step: ChannelStep) -> &gtk::gio::SimpleAction {
+        match step {
+            ChannelStep::Next => &self.next_action,
+            ChannelStep::Previous => &self.previous_action,
+        }
+    }
+
+    /// Move the highlight one activatable row in `step`'s direction through
+    /// the visible lineup, wrapping at either end and skipping protected
+    /// rows, and return that row's URL-free selection for the applied
+    /// generation.
+    ///
+    /// Like any highlight this tunes nothing by itself. The row is scrolled
+    /// into view, and keyboard focus follows it only if it was in the list.
+    pub(crate) fn step_selection(&self, step: ChannelStep) -> Option<StreamSelection> {
+        if self.applying_snapshot.get() {
+            return None;
+        }
+        let generation = self.activation_generation.get()?;
+        let row_at = |position| {
+            self.filtered
+                .item(position)
+                .and_downcast::<ChannelRowObject>()
+        };
+        let selected = self.selection.selected();
+        let position = step_position(
+            self.filtered.n_items(),
+            (selected != gtk::INVALID_LIST_POSITION).then_some(selected),
+            step,
+            |position| {
+                row_at(position)
+                    .is_some_and(|row| activation_selection(&row, Some(generation)).is_some())
+            },
+        )?;
+        let selection = activation_selection(&row_at(position)?, Some(generation))?;
+        self.selection.set_selected(position);
+        let focus = if self
+            .list
+            .state_flags()
+            .contains(gtk::StateFlags::FOCUS_WITHIN)
+        {
+            gtk::ListScrollFlags::FOCUS
+        } else {
+            gtk::ListScrollFlags::NONE
+        };
+        self.list.scroll_to(position, focus, None);
+        Some(selection)
     }
 
     /// Connect one URL-free activation intent for a row belonging to the
@@ -555,6 +651,60 @@ fn carried_highlight(
     }
 }
 
+/// The row a channel step lands on: the next row `activatable` accepts in
+/// `step`'s direction from `current`, wrapping at either end. With nothing
+/// highlighted, Next starts at the first row and Previous at the last.
+fn step_position(
+    count: u32,
+    current: Option<u32>,
+    step: ChannelStep,
+    activatable: impl Fn(u32) -> bool,
+) -> Option<u32> {
+    let last = count.checked_sub(1)?;
+    let advance = |position: u32| match step {
+        ChannelStep::Next if position >= last => 0,
+        ChannelStep::Next => position + 1,
+        ChannelStep::Previous => position.checked_sub(1).unwrap_or(last),
+    };
+    let mut candidate = match (current.filter(|position| *position <= last), step) {
+        (Some(position), _) => advance(position),
+        (None, ChannelStep::Next) => 0,
+        (None, ChannelStep::Previous) => last,
+    };
+    for _ in 0..count {
+        if activatable(candidate) {
+            return Some(candidate);
+        }
+        candidate = advance(candidate);
+    }
+    None
+}
+
+/// A linked pair of header buttons for the channel step actions.
+fn channel_step_buttons() -> gtk::Box {
+    let labels = ChannelSwitchingLabels::current();
+    let buttons = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .css_classes(["linked"])
+        .build();
+    for (step, icon, label) in [
+        (ChannelStep::Previous, "go-up-symbolic", &labels.previous),
+        (ChannelStep::Next, "go-down-symbolic", &labels.next),
+    ] {
+        let button = gtk::Button::builder()
+            .icon_name(icon)
+            .tooltip_text(&**label)
+            .action_name(format!("win.{}", step.action_name()))
+            .build();
+        button.update_property(&[
+            gtk::accessible::Property::Label(label),
+            gtk::accessible::Property::KeyShortcuts(step.accessible_shortcut()),
+        ]);
+        buttons.append(&button);
+    }
+    buttons
+}
+
 /// Build the channel pane without inventing lineup or guide data.
 #[must_use]
 pub(crate) fn build() -> ChannelSidebar {
@@ -652,6 +802,11 @@ pub(crate) fn build() -> ChannelSidebar {
     reload_button.update_property(&[gtk::accessible::Property::Label(&labels.reload)]);
     header.pack_start(&reload_button);
     header.pack_end(&favorites_toggle);
+    header.pack_end(&channel_step_buttons());
+    let next_action = gtk::gio::SimpleAction::new(ChannelStep::Next.action_name(), None);
+    let previous_action = gtk::gio::SimpleAction::new(ChannelStep::Previous.action_name(), None);
+    next_action.set_enabled(false);
+    previous_action.set_enabled(false);
     let root = adw::ToolbarView::new();
     root.add_top_bar(&header);
     root.add_top_bar(&search);
@@ -668,6 +823,7 @@ pub(crate) fn build() -> ChannelSidebar {
         spinner: spinner.clone(),
         status: status.clone(),
         stack: stack.clone(),
+        step_actions: [next_action.clone(), previous_action.clone()],
     });
 
     let sidebar = ChannelSidebar {
@@ -679,6 +835,8 @@ pub(crate) fn build() -> ChannelSidebar {
         search,
         favorites_toggle,
         reload_button,
+        next_action,
+        previous_action,
         bound_rows,
         row_labels,
         presentation,
@@ -1491,6 +1649,171 @@ mod tests {
         pump(&main_context);
         assert_eq!(sidebar.selection.selected(), gtk::INVALID_LIST_POSITION);
         assert!(bound_name(&sidebar, removed.key()).is_none());
+        window.close();
+    }
+
+    #[test]
+    fn channel_steps_wrap_and_skip_rows_that_cannot_be_activated() {
+        let rows = |activatable: &'static [bool]| {
+            move |position: u32| activatable[usize::try_from(position).unwrap()]
+        };
+        let all = rows(&[true, true, true]);
+        assert_eq!(step_position(3, None, ChannelStep::Next, all), Some(0));
+        assert_eq!(step_position(3, Some(0), ChannelStep::Next, all), Some(1));
+        assert_eq!(step_position(3, Some(2), ChannelStep::Next, all), Some(0));
+        assert_eq!(step_position(3, None, ChannelStep::Previous, all), Some(2));
+        assert_eq!(
+            step_position(3, Some(1), ChannelStep::Previous, all),
+            Some(0)
+        );
+        assert_eq!(
+            step_position(3, Some(0), ChannelStep::Previous, all),
+            Some(2)
+        );
+        assert_eq!(
+            step_position(3, Some(7), ChannelStep::Next, all),
+            Some(0),
+            "a stale highlight starts over"
+        );
+
+        let protected_middle = rows(&[true, false, true]);
+        assert_eq!(
+            step_position(3, Some(0), ChannelStep::Next, protected_middle),
+            Some(2)
+        );
+        assert_eq!(
+            step_position(3, Some(2), ChannelStep::Previous, protected_middle),
+            Some(0)
+        );
+        let protected_ends = rows(&[false, true, false]);
+        assert_eq!(
+            step_position(3, None, ChannelStep::Next, protected_ends),
+            Some(1)
+        );
+        assert_eq!(
+            step_position(3, Some(1), ChannelStep::Next, protected_ends),
+            Some(1),
+            "the only activatable row is stepped to again"
+        );
+        assert_eq!(
+            step_position(3, Some(1), ChannelStep::Previous, rows(&[false; 3])),
+            None
+        );
+        assert_eq!(step_position(0, None, ChannelStep::Next, all), None);
+    }
+
+    #[test]
+    fn channel_step_shortcuts_avoid_the_existing_window_shortcuts() {
+        assert_eq!(ChannelStep::Next.action_name(), "next-channel");
+        assert_eq!(ChannelStep::Previous.action_name(), "previous-channel");
+        // F11, Escape, F5, <primary>f, <primary>r and <primary>q are taken;
+        // plain Page Up and Page Down page through the list.
+        assert_eq!(
+            ChannelStep::Next.accelerators(),
+            ["<primary>Page_Down", "<primary>KP_Page_Down"]
+        );
+        assert_eq!(
+            ChannelStep::Previous.accelerators(),
+            ["<primary>Page_Up", "<primary>KP_Page_Up"]
+        );
+        if !cfg!(target_os = "macos") {
+            assert_eq!(ChannelStep::Next.accessible_shortcut(), "Control+PageDown");
+            assert_eq!(
+                ChannelStep::Previous.accessible_shortcut(),
+                "Control+PageUp"
+            );
+        }
+    }
+
+    /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
+    /// compile but skip this display-backed ListView contract.
+    #[test]
+    #[ignore = "requires the isolated display supplied by scripts/test-desktop-lifecycle.sh"]
+    fn channel_steps_move_the_highlight_through_the_visible_lineup() {
+        adw::init().expect("initialize libadwaita for the channel step smoke");
+        let main_context = gtk::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire default main context for the channel step smoke");
+        for step in [ChannelStep::Next, ChannelStep::Previous] {
+            for accelerator in step.accelerators() {
+                let (key, modifiers) =
+                    gtk::accelerator_parse(*accelerator).expect("a valid GTK accelerator");
+                let primary = if cfg!(target_os = "macos") {
+                    gtk::gdk::ModifierType::META_MASK
+                } else {
+                    gtk::gdk::ModifierType::CONTROL_MASK
+                };
+                assert_eq!(modifiers, primary);
+                assert!(
+                    [
+                        gtk::gdk::Key::Page_Up,
+                        gtk::gdk::Key::Page_Down,
+                        gtk::gdk::Key::KP_Page_Up,
+                        gtk::gdk::Key::KP_Page_Down,
+                    ]
+                    .contains(&key)
+                );
+            }
+        }
+        let sidebar = build();
+        assert!(!sidebar.step_action(ChannelStep::Next).is_enabled());
+        assert!(sidebar.step_selection(ChannelStep::Next).is_none());
+
+        let lineup = vec![
+            summary("2.1", "Two", false, false),
+            summary("3.1", "Three", false, true),
+            summary("4.1", "Four", true, false),
+            summary("5.1", "Five", false, false),
+        ];
+        sidebar.apply_snapshot(&lineup_snapshot(1, lineup.clone()));
+        assert!(sidebar.step_action(ChannelStep::Next).is_enabled());
+        assert!(sidebar.step_action(ChannelStep::Previous).is_enabled());
+        let activations = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&activations);
+        sidebar.connect_channel_activated(move |_| counted.set(counted.get() + 1));
+        let window = gtk::Window::builder()
+            .title("Balun channel step proof")
+            .default_width(320)
+            .default_height(480)
+            .child(sidebar.root())
+            .build();
+        window.present();
+        pump(&main_context);
+
+        let generation = OperationGeneration::new(23);
+        let step = |direction| {
+            let selection = sidebar.step_selection(direction).expect("a row to step to");
+            assert_eq!(selection.selection_generation(), generation);
+            assert_eq!(
+                sidebar.selected_channel_key().as_ref(),
+                Some(selection.channel_key())
+            );
+            selection.channel_key().guide_number().as_str().to_owned()
+        };
+        assert_eq!(step(ChannelStep::Next), "2.1");
+        assert_eq!(
+            step(ChannelStep::Next),
+            "4.1",
+            "the protected row is skipped"
+        );
+        assert_eq!(step(ChannelStep::Next), "5.1");
+        assert_eq!(step(ChannelStep::Next), "2.1", "the lineup wraps");
+        assert_eq!(step(ChannelStep::Previous), "5.1");
+        assert_eq!(activations.get(), 0, "a step activates nothing by itself");
+
+        // Steps move through the rows the filter shows.
+        sidebar.favorites_toggle.set_active(true);
+        pump(&main_context);
+        assert_eq!(step(ChannelStep::Next), "4.1");
+        assert_eq!(step(ChannelStep::Next), "4.1");
+
+        // Nothing to step through disables both actions.
+        sidebar.search.set_text("no such channel");
+        sidebar.sync_criteria();
+        assert!(!sidebar.step_action(ChannelStep::Next).is_enabled());
+        assert!(!sidebar.step_action(ChannelStep::Previous).is_enabled());
+        assert!(sidebar.step_selection(ChannelStep::Next).is_none());
         window.close();
     }
 

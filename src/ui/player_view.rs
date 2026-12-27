@@ -2,13 +2,14 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use super::idle_inhibitor::PlaybackInhibitor;
 use super::plain_text::description_markup;
 use adw::prelude::*;
 use balun::controller::{
-    ApplicationSnapshot, ControllerCommandError, ControllerHandle, StreamHandoff,
-    StreamHandoffError, StreamSelection,
+    ApplicationSnapshot, CHANNEL_STEP_SETTLE, ChannelStepper, ControllerCommandError,
+    ControllerHandle, StreamHandoff, StreamHandoffError, StreamSelection,
 };
 use balun::domain::ChannelKey;
 use balun::localization::controls::PlayerLabels;
@@ -43,6 +44,12 @@ pub(crate) struct PlayerView {
     tune_context: RefCell<Option<TuneContext>>,
     updating_audio_controls: Cell<bool>,
     pending_response: RefCell<Option<gtk::glib::JoinHandle<()>>>,
+    /// Channel up/down steps waiting for the settle window, and its wait.
+    stepper: ChannelStepper<(StreamSelection, TuneContext)>,
+    pending_step: RefCell<Option<gtk::glib::JoinHandle<()>>>,
+    /// The header names a pending step's channel over the playing one.
+    stepped_channel: RefCell<Option<String>>,
+    step_tuning: RefCell<Option<Rc<dyn Fn()>>>,
     idle_inhibitor: RefCell<Option<PlaybackInhibitor>>,
     /// Test-only observation of `stop` invocations for release-wiring smokes.
     #[cfg(test)]
@@ -342,6 +349,86 @@ impl PlayerView {
         drop(task);
     }
 
+    /// Run `tuning` just before a channel stepped to is tuned, as a click
+    /// on its row would present the player.
+    pub(crate) fn connect_channel_step_tuning(&self, tuning: impl Fn() + 'static) {
+        self.step_tuning.replace(Some(Rc::new(tuning)));
+    }
+
+    /// Queue the channel a channel up/down step landed on.
+    ///
+    /// The header names it at once. It is tuned only once steps pause for the
+    /// settle window, so a burst of steps allocates one tuner, for the
+    /// channel the user stops on; the playing channel keeps playing until
+    /// then. Stop, a direct activation, a new lineup, and shutdown drop it.
+    pub(crate) fn step_channel(
+        self: &Rc<Self>,
+        controller: &ControllerHandle,
+        selection: StreamSelection,
+        context: TuneContext,
+    ) {
+        self.playback_status.set_label(context.channel());
+        self.stepped_channel
+            .replace(Some(context.channel().to_owned()));
+        let Some(wait) = self
+            .stepper
+            .step((selection, context), Instant::now, |remaining| {
+                gtk::glib::timeout_future(whole_milliseconds(remaining))
+            })
+        else {
+            return;
+        };
+        let player_view = Rc::downgrade(self);
+        let controller = controller.clone();
+        let task = gtk::glib::MainContext::default().spawn_local(async move {
+            let Some((selection, context)) = wait.await else {
+                return;
+            };
+            let Some(player_view) = player_view.upgrade() else {
+                return;
+            };
+            // This task is finishing: let go of its handle instead of
+            // aborting it from inside.
+            drop(player_view.pending_step.take());
+            player_view.stepped_channel.take();
+            player_view.tune_stepped_channel(&controller, selection, context);
+        });
+        self.pending_step.replace(Some(task));
+    }
+
+    fn tune_stepped_channel(
+        self: &Rc<Self>,
+        controller: &ControllerHandle,
+        selection: StreamSelection,
+        context: TuneContext,
+    ) {
+        // Stepping away and back to the channel already playing, or still
+        // starting, keeps it instead of tuning it again.
+        if let Some(state) = self
+            .session
+            .as_ref()
+            .and_then(|session| session.state().ok())
+            .filter(|state| plays_channel(state, selection.channel_key()))
+        {
+            self.apply_session_state(&state);
+            return;
+        }
+        let tuning = self.step_tuning.borrow().clone();
+        if let Some(tuning) = tuning {
+            tuning();
+        }
+        self.activate_channel(controller, selection, context);
+    }
+
+    /// Drop a queued channel step and its wait.
+    fn cancel_step(&self) {
+        if let Some(task) = self.pending_step.take() {
+            task.abort();
+        }
+        self.stepped_channel.take();
+        self.stepper.cancel();
+    }
+
     /// Start one URL-free channel intent and consume the actor-private response
     /// only through the generation-owned playback session.
     pub(crate) fn activate_channel(
@@ -350,6 +437,7 @@ impl PlayerView {
         selection: StreamSelection,
         context: TuneContext,
     ) {
+        self.cancel_step();
         self.inhibit_idle(false);
         self.abort_pending_response();
         self.tune_context.replace(Some(context));
@@ -412,6 +500,7 @@ impl PlayerView {
         #[cfg(test)]
         self.stop_calls.set(self.stop_calls.get() + 1);
         self.stop_button.set_sensitive(false);
+        self.cancel_step();
         self.abort_pending_response();
         self.apply_paintable(None);
         let result = match self.session.as_ref() {
@@ -420,6 +509,10 @@ impl PlayerView {
         };
         match result {
             Ok(()) => {
+                // A dropped step named its channel in the header, and an
+                // already stopped session publishes no new state.
+                self.playback_status
+                    .set_label(&ProgressLabels::current().stopped);
                 self.show_idle();
                 Ok(())
             }
@@ -435,6 +528,7 @@ impl PlayerView {
         self.inhibit_idle(false);
         self.stop_button.set_sensitive(false);
         self.set_audio_controls_sensitive(false);
+        self.cancel_step();
         self.abort_pending_response();
         self.apply_paintable(None);
         match self.session.as_ref() {
@@ -497,6 +591,9 @@ impl PlayerView {
                 self.apply_paintable(None);
                 self.show_playback_failure();
             }
+        }
+        if let Some(channel) = self.stepped_channel.borrow().as_deref() {
+            self.playback_status.set_label(channel);
         }
     }
 
@@ -664,8 +761,28 @@ impl PlayerView {
 
 impl Drop for PlayerView {
     fn drop(&mut self) {
+        self.cancel_step();
         self.abort_pending_response();
     }
+}
+
+/// Whether `state` is playing, or starting to play, `key`.
+fn plays_channel(state: &PlaybackSessionState, key: &ChannelKey) -> bool {
+    match state {
+        PlaybackSessionState::Resolving { channel_key, .. }
+        | PlaybackSessionState::Connecting { channel_key, .. }
+        | PlaybackSessionState::Playing { channel_key, .. }
+        | PlaybackSessionState::Buffering { channel_key, .. } => channel_key == key,
+        _ => false,
+    }
+}
+
+/// GLib timeouts count whole milliseconds; round up so a wait never wakes
+/// before its deadline.
+fn whole_milliseconds(duration: Duration) -> Duration {
+    Duration::from_millis(
+        u64::try_from(duration.as_nanos().div_ceil(1_000_000)).unwrap_or(u64::MAX),
+    )
 }
 
 /// Build the player pane and inert session without creating a media pipeline.
@@ -792,6 +909,10 @@ pub(crate) fn build(runtime: Result<PlaybackRuntime, PlaybackInitializationError
         tune_context: RefCell::new(None),
         updating_audio_controls: Cell::new(false),
         pending_response: RefCell::new(None),
+        stepper: ChannelStepper::new(CHANNEL_STEP_SETTLE),
+        pending_step: RefCell::new(None),
+        stepped_channel: RefCell::new(None),
+        step_tuning: RefCell::new(None),
         idle_inhibitor: RefCell::new(None),
         #[cfg(test)]
         stop_calls: Cell::new(0),
@@ -903,6 +1024,155 @@ mod tests {
             device: "Living room (192.0.2.44)".to_owned(),
             channel: "7.1 Synthetic News".to_owned(),
         }
+    }
+
+    struct NoDiscovery;
+
+    impl balun::controller::DiscoveryService for NoDiscovery {
+        fn discover_local(
+            &self,
+            _: tokio_util::sync::CancellationToken,
+        ) -> balun::controller::DiscoveryFuture {
+            Box::pin(std::future::ready(Ok(Default::default())))
+        }
+
+        fn discover_exact(
+            &self,
+            _: balun::discovery::ExactDiscoveryTarget,
+            _: Option<DeviceId>,
+            _: tokio_util::sync::CancellationToken,
+        ) -> balun::controller::DiscoveryFuture {
+            Box::pin(std::future::ready(Ok(Default::default())))
+        }
+
+        fn discover_subnet(
+            &self,
+            _: balun::discovery::SubnetScanPermit,
+            _: tokio_util::sync::CancellationToken,
+        ) -> balun::controller::SubnetDiscoveryFuture {
+            Box::pin(std::future::ready(Err(
+                balun::controller::DiscoveryFailure::SubnetUnavailable,
+            )))
+        }
+    }
+
+    fn pump_for(main_context: &gtk::glib::MainContext, duration: Duration) {
+        let until = Instant::now() + duration;
+        while Instant::now() < until {
+            while main_context.pending() {
+                main_context.iteration(false);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
+    /// compile but skip this display-backed contract.
+    #[test]
+    #[ignore = "requires the isolated display supplied by scripts/test-desktop-lifecycle.sh"]
+    fn channel_steps_name_each_channel_and_tune_only_the_last() {
+        adw::init().expect("initialize libadwaita for the channel step smoke");
+        let main_context = gtk::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire default main context for the channel step smoke");
+        let controller = balun::controller::ControllerRuntime::start(NoDiscovery)
+            .expect("start a packet-free controller");
+        let handle = controller.handle();
+        // Without playback components every tune fails at once, which shows
+        // when, and for which channel, the player tuned.
+        let view = Rc::new(build(Err(
+            PlaybackInitializationError::InitializationFailed,
+        )));
+        let tunings = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&tunings);
+        view.connect_channel_step_tuning(move || counted.set(counted.get() + 1));
+        let idle_title = view.status.title();
+        let step = |number: usize| {
+            let guide_number = format!("{number}.1");
+            let selection = StreamSelection::new(
+                ChannelKey::new(
+                    DeviceId::new(0x105A_1232).unwrap(),
+                    GuideNumber::new(&guide_number).unwrap(),
+                ),
+                balun::controller::OperationGeneration::new(3),
+            );
+            let context = TuneContext {
+                device: "Synthetic tuner (192.0.2.44)".to_owned(),
+                channel: format!("{guide_number} Synthetic {number}"),
+            };
+            view.step_channel(&handle, selection, context);
+            assert_eq!(
+                view.playback_status.label(),
+                format!("{guide_number} Synthetic {number}"),
+                "the header names each step's channel at once"
+            );
+        };
+
+        for number in 2..12 {
+            step(number);
+            pump_for(&main_context, Duration::from_millis(90));
+            assert_eq!(tunings.get(), 0, "no step tunes while the steps continue");
+            assert_eq!(view.status.title(), idle_title);
+        }
+        pump_for(
+            &main_context,
+            CHANNEL_STEP_SETTLE + Duration::from_millis(400),
+        );
+        assert_eq!(tunings.get(), 1, "ten steps within a second tune once");
+        let failure = session_failure_copy(
+            PlaybackSessionFailure::ComponentsUnavailable,
+            &TuneContext {
+                device: "Synthetic tuner (192.0.2.44)".to_owned(),
+                channel: "11.1 Synthetic 11".to_owned(),
+            },
+        )
+        .expect("missing components have failure copy");
+        assert_eq!(view.status.title(), failure.title.as_ref());
+        assert_literal_markup(
+            view.status.description().as_deref().unwrap(),
+            &failure.description,
+        );
+        assert_eq!(
+            view.playback_status.label(),
+            failure.title.as_ref(),
+            "the header reports the tune once it starts"
+        );
+
+        // Stop drops a pending step, and the header stops naming it.
+        step(4);
+        assert!(view.stop().is_ok());
+        assert_eq!(
+            view.playback_status.label(),
+            ProgressLabels::current().stopped.as_ref()
+        );
+        pump_for(
+            &main_context,
+            CHANNEL_STEP_SETTLE + Duration::from_millis(400),
+        );
+        assert_eq!(tunings.get(), 1, "a stopped step is never tuned");
+
+        // A direct activation supersedes a pending step.
+        step(5);
+        view.activate_channel(
+            &handle,
+            StreamSelection::new(
+                ChannelKey::new(
+                    DeviceId::new(0x105A_1232).unwrap(),
+                    GuideNumber::new("6.1").unwrap(),
+                ),
+                balun::controller::OperationGeneration::new(3),
+            ),
+            fixture_context(),
+        );
+        pump_for(
+            &main_context,
+            CHANNEL_STEP_SETTLE + Duration::from_millis(400),
+        );
+        assert_eq!(tunings.get(), 1, "an activated channel replaces the step");
+        assert!(view.shut_down().is_ok());
+        drop(handle);
+        controller.shutdown().expect("join the controller");
     }
 
     /// Copy may name the device and channel (ADR-0002) but never a stream

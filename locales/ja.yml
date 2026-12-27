@@ -265,6 +265,10 @@ channel_sidebar:
   no_favorites: "選択したデバイスにはお気に入りのチャンネルがありません。"
   no_match: "検索に一致するチャンネル番号または名前はありません。"
 
+channel_switching:
+  next: "次のチャンネル"
+  previous: "前のチャンネル"
+
 device_sidebar:
   tuner_count:
     other: "チューナー%{count}基"

@@ -296,6 +296,10 @@ channel_sidebar:
   no_favorites: "Das ausgewählte Gerät hat keine Favoritenkanäle."
   no_match: "Keine Kanalnummer und kein Kanalname passt zur Suche."
 
+channel_switching:
+  next: "Nächster Kanal"
+  previous: "Vorheriger Kanal"
+
 device_sidebar:
   tuner_count:
     one: "%{count} Tuner"

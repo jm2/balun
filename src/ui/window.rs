@@ -24,6 +24,7 @@ use balun::localization::subnet_search::SubnetNotices;
 use balun::playback::{PlaybackInitializationError, PlaybackRuntime};
 use balun::settings::RememberedTarget;
 
+use super::channel_sidebar::ChannelStep;
 use super::objects::DeviceRowObject;
 use super::settings_session::SettingsSession;
 use super::subnet_search_dialog::PendingConfirmation;
@@ -494,6 +495,15 @@ pub(crate) fn build(
         layout.player_navigation(),
         &accepted,
     );
+    connect_channel_steps(
+        application,
+        &window,
+        &channel_sidebar,
+        &handle,
+        &player_view,
+        layout.player_navigation(),
+        &accepted,
+    );
     connect_window_shortcuts(
         &window,
         &player_view,
@@ -666,6 +676,53 @@ fn connect_channel_activation(
         navigation.show_player();
         player_view.activate_channel(&controller, selection, context);
     });
+}
+
+/// Channel up/down: each step moves the channel list's highlight at once,
+/// and the player tunes only the channel the steps stop on.
+fn connect_channel_steps(
+    application: &adw::Application,
+    window: &adw::ApplicationWindow,
+    sidebar: &channel_sidebar::ChannelSidebar,
+    controller: &ControllerHandle,
+    player_view: &Rc<player_view::PlayerView>,
+    navigation: PlayerNavigation,
+    accepted: &Rc<RefCell<Arc<ApplicationSnapshot>>>,
+) {
+    // Like a click on a row, a stepped-to channel presents the player on
+    // compact layouts once it is tuned.
+    player_view.connect_channel_step_tuning(move || navigation.show_player());
+    for step in [ChannelStep::Next, ChannelStep::Previous] {
+        let action = sidebar.step_action(step);
+        let window_weak = window.downgrade();
+        let sidebar = sidebar.clone();
+        let controller = controller.clone();
+        let player_view = Rc::downgrade(player_view);
+        let accepted = Rc::clone(accepted);
+        action.connect_activate(move |_, _| {
+            // Window shortcuts never act behind an open dialog.
+            if window_weak
+                .upgrade()
+                .is_none_or(|window| window.visible_dialog().is_some())
+            {
+                return;
+            }
+            let Some(player_view) = player_view.upgrade() else {
+                return;
+            };
+            let Some(selection) = sidebar.step_selection(step) else {
+                return;
+            };
+            let context = player_view::TuneContext::from_snapshot(
+                &accepted.borrow(),
+                selection.channel_key(),
+            );
+            player_view.step_channel(&controller, selection, context);
+        });
+        window.add_action(action);
+        application
+            .set_accels_for_action(&format!("win.{}", step.action_name()), step.accelerators());
+    }
 }
 
 fn connect_window_shortcuts(

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Network-change detection on Android: Balun checks the device's network addresses once a second,
   and tuner addresses found through one that is gone expire. Subnet search stays unavailable there.
+- Channel up and down: the arrows in the channel header, or `Ctrl+Page Up` and `Ctrl+Page Down`
+  (`⌘` on macOS), step through the channel list. A quick run of presses tunes only the channel you
+  stop on, so it no longer uses up the tuner's streams on the way.
 
 ### Changed
 

@@ -476,6 +476,20 @@ focus, and highlight. A highlight whose channel disappears or becomes protected 
 moved to another channel. A 400-row test bounds a one-channel change to one model change, and a
 display smoke checks the highlight, scroll position, and redraw.
 
+Channel up and down (`win.next-channel` and `win.previous-channel`, on `<primary>Page_Down` and
+`<primary>Page_Up` and the channel header's arrow buttons) move the highlight one activatable
+row through the rows the search and favorites filters show, wrapping at either end. Each step
+names its channel in the player header at once; the channel is tuned only when steps pause for
+500 ms. A burst therefore makes one stream request, for the channel the user stops on, through
+the same `begin_tune` path as a click, which releases and joins the playing pipeline before the
+successor connects. Until then the playing channel keeps playing; a step back to it before the
+window passes keeps it rather than tuning it again. Stop, a direct activation, a lineup or device
+change, and close drop a pending step. Paused-clock tests prove the window, and a fake-device test
+drives ten steps within one second through the controller against one tuner: one tune request,
+and never two streams open at once. The loopback fake device does not answer 503 for an
+exhausted tuner, so the absence of a 503 on real hardware is proven by that non-overlap rather
+than observed; a PRIME check of ten presses within a second remains hardware evidence.
+
 ## Synthetic display-backed acceptance
 
 The synthetic acceptance is one ignored desktop integration test which is compiled by ordinary

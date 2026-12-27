@@ -311,6 +311,10 @@ channel_sidebar:
   no_favorites: "У выбранного устройства нет избранных каналов."
   no_match: "Ни один номер или название канала не соответствует поиску."
 
+channel_switching:
+  next: "Следующий канал"
+  previous: "Предыдущий канал"
+
 device_sidebar:
   tuner_count:
     one: "%{count} тюнер"

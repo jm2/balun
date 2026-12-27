@@ -257,6 +257,10 @@ channel_sidebar:
   no_favorites: "所选设备没有收藏的频道。"
   no_match: "没有频道编号或名称与搜索匹配。"
 
+channel_switching:
+  next: "下一个频道"
+  previous: "上一个频道"
+
 device_sidebar:
   tuner_count:
     other: "%{count} 个调谐器"

@@ -263,6 +263,14 @@ interpolated once and never translated or expanded as placeholders.
 Portable tests check the template's order, literal names, platform shortcuts, distinct
 failure copy, and that every state has translated text in all thirteen catalogs.
 
+## Channel switching
+
+The channel header's previous and next channel buttons take their tooltips and accessible
+names from the `channel_switching` group. Their shortcuts, `Ctrl+Page Up` and `Ctrl+Page Down`
+(`⌘` on macOS), are exposed as accessible key shortcuts in GTK's language-independent syntax
+and are not translated. A portable test checks that both names are translated and distinct in
+all thirteen catalogs.
+
 ## Device sidebar
 
 The device pane's list, spinner, Refresh and Stop actions, and row icon have translated
