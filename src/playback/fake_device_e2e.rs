@@ -747,20 +747,7 @@ mod tests {
     #[test]
     #[ignore = "requires the isolated display and complete playback runtime supplied by scripts/test-desktop-lifecycle.sh"]
     fn fake_device_production_session_tunes_switches_and_releases_the_tuner() {
-        let _decoder_selection = hold_decoder_selection();
-        adw::init().expect("initialize libadwaita for the fake-device production session");
-        let main_context = gst::glib::MainContext::default();
-        let _owner = main_context
-            .acquire()
-            .expect("acquire the default main context for the fake-device production session");
-        let playback = PlaybackRuntime::initialize()
-            .expect("initialize the complete production playback runtime");
-        assert!(
-            playback.capabilities().is_foundation_ready(),
-            "the lifecycle harness must install Balun's complete playback foundation"
-        );
-        let session = PlaybackSession::new(playback);
-
+        // Lock order: fake-device ports, decoder selection, default context.
         let device = FakeHdhrDevice::start(
             2,
             &[
@@ -784,6 +771,20 @@ mod tests {
                 },
             ],
         );
+        let _decoder_selection = hold_decoder_selection();
+        adw::init().expect("initialize libadwaita for the fake-device production session");
+        let main_context = gst::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire the default main context for the fake-device production session");
+        let playback = PlaybackRuntime::initialize()
+            .expect("initialize the complete production playback runtime");
+        assert!(
+            playback.capabilities().is_foundation_ready(),
+            "the lifecycle harness must install Balun's complete playback foundation"
+        );
+        let session = PlaybackSession::new(playback);
+
         let device_id = device.device_id();
 
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -969,6 +970,16 @@ mod tests {
     #[test]
     #[ignore = "requires the isolated display and complete playback runtime supplied by scripts/test-desktop-lifecycle.sh"]
     fn fake_device_production_session_failure_releases_the_tuner() {
+        // Lock order: fake-device ports, decoder selection, default context.
+        let device = FakeHdhrDevice::start(
+            2,
+            &[FakeChannelSpec {
+                guide_number: "9.1",
+                guide_name: "Missing Nine",
+                drm: false,
+                body: FakeStreamBody::NotFound,
+            }],
+        );
         let _decoder_selection = hold_decoder_selection();
         adw::init().expect("initialize libadwaita for the fake-device failure session");
         let main_context = gst::glib::MainContext::default();
@@ -983,15 +994,6 @@ mod tests {
         );
         let session = PlaybackSession::new(playback);
 
-        let device = FakeHdhrDevice::start(
-            2,
-            &[FakeChannelSpec {
-                guide_number: "9.1",
-                guide_name: "Missing Nine",
-                drm: false,
-                body: FakeStreamBody::NotFound,
-            }],
-        );
         let device_id = device.device_id();
 
         let rt = tokio::runtime::Builder::new_current_thread()
