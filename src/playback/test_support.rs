@@ -103,8 +103,21 @@ pub(super) fn mpeg2_decoder_available() -> bool {
 /// including a panicking assertion, so a later pipeline in the same
 /// process autoplugs from the registry it started with.
 pub(super) struct DecoderRankGuard {
-    pub(super) original: Vec<(gst::PluginFeature, gst::Rank)>,
+    original: Vec<(gst::PluginFeature, gst::Rank)>,
     _lock: MutexGuard<'static, ()>,
+}
+
+impl DecoderRankGuard {
+    /// Demote every registered factory in `names` until the guard drops.
+    pub(super) fn demote(&mut self, names: &[&str]) {
+        let registry = gst::Registry::get();
+        for name in names {
+            if let Some(feature) = registry.lookup_feature(name) {
+                self.original.push((feature.clone(), feature.rank()));
+                feature.set_rank(gst::Rank::NONE);
+            }
+        }
+    }
 }
 
 impl Drop for DecoderRankGuard {
@@ -116,39 +129,64 @@ impl Drop for DecoderRankGuard {
     }
 }
 
-/// Hosted CI virtual machines register hardware MPEG-2 decoders (Apple
-/// VideoToolbox, Direct3D, NVIDIA, Intel, AMD, VA-API) that cannot open a
-/// decoding session without a GPU. Tests that prove the `appsrc` feed and
-/// demux contract, not hardware decoding, demote those factories for the
-/// duration of the returned guard and let `decodebin3` choose the software
-/// decoders.
+/// Hardware MPEG-2 decoders that hosted CI virtual machines register (Apple
+/// VideoToolbox, Direct3D, NVIDIA, Intel, AMD, VA-API, V4L2) but that cannot
+/// open a decoding session without a GPU.
+const HARDWARE_MPEG2_DECODERS: &[&str] = &[
+    "vtdec_hw",
+    "vtdec",
+    "d3d11mpeg2dec",
+    "d3d12mpeg2dec",
+    "nvmpeg2videodec",
+    "nvmpeg2dec",
+    "qsvmpeg2dec",
+    "msdkmpeg2dec",
+    "amfmpeg2dec",
+    "vampeg2dec",
+    "vaapimpeg2dec",
+    "v4l2slmpeg2dec",
+];
+
+/// Tests that prove the `appsrc` feed and demux contract, not hardware
+/// decoding, demote the [`HARDWARE_MPEG2_DECODERS`] for the duration of the
+/// returned guard and let `decodebin3` choose the software decoders.
 pub(super) fn prefer_software_mpeg2_decoders() -> DecoderRankGuard {
-    let lock = hold_decoder_selection();
-    let registry = gst::Registry::get();
-    let mut original = Vec::new();
-    for name in [
-        "vtdec_hw",
-        "vtdec",
-        "d3d11mpeg2dec",
-        "d3d12mpeg2dec",
-        "nvmpeg2videodec",
-        "nvmpeg2dec",
-        "qsvmpeg2dec",
-        "msdkmpeg2dec",
-        "amfmpeg2dec",
-        "vampeg2dec",
-        "vaapimpeg2dec",
-        "v4l2slmpeg2dec",
-    ] {
-        if let Some(feature) = registry.lookup_feature(name) {
-            original.push((feature.clone(), feature.rank()));
-            feature.set_rank(gst::Rank::NONE);
-        }
-    }
-    DecoderRankGuard {
-        original,
-        _lock: lock,
-    }
+    let mut guard = DecoderRankGuard {
+        original: Vec::new(),
+        _lock: hold_decoder_selection(),
+    };
+    guard.demote(HARDWARE_MPEG2_DECODERS);
+    guard
+}
+
+/// Endpoint-free diagnostics for a failed pipeline run: the native error
+/// domain and code plus the factory name of the reporting element. No error
+/// or debug text is rendered, because either can carry the stream URL.
+pub(super) fn native_error_summary(message: &gst::MessageRef) -> String {
+    let gst::MessageView::Error(error) = message.view() else {
+        return String::from("non-error message");
+    };
+    let native = error.error();
+    let factory = message
+        .src()
+        .and_then(|source| source.downcast_ref::<gst::Element>().cloned())
+        .and_then(|element| element.factory())
+        .map_or_else(
+            || String::from("<none>"),
+            |factory| factory.name().to_string(),
+        );
+    format!(
+        "domain={} code={} source_factory={factory}",
+        native.domain().as_str(),
+        native.code()
+    )
+}
+
+/// Buffers a base sink has rendered so far, from its `stats` structure.
+pub(super) fn rendered_buffers(sink: &gst::Element) -> u64 {
+    sink.property::<gst::Structure>("stats")
+        .get::<u64>("rendered")
+        .unwrap_or(0)
 }
 
 /// The checked-in, video-only synthetic MPEG-2 transport stream.

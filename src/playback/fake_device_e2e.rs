@@ -23,8 +23,8 @@ mod tests {
     };
     use crate::playback::source_policy::SourcePolicy;
     use crate::playback::test_support::{
-        SOFTWARE_MPEG2_DECODERS, hold_decoder_selection, require_any_gst_factory,
-        require_gst_factories,
+        SOFTWARE_MPEG2_DECODERS, hold_decoder_selection, native_error_summary,
+        prefer_software_mpeg2_decoders, require_any_gst_factory, require_gst_factories,
     };
     use crate::playback::transport::{PIPELINE_URI, TransportConfig};
     use crate::playback::{
@@ -120,68 +120,6 @@ mod tests {
     fn headless_pipeline_available() -> bool {
         require_gst_factories(&["playbin3", "appsrc", "tsdemux", "fakesink"])
             && require_any_gst_factory(SOFTWARE_MPEG2_DECODERS)
-    }
-
-    struct DecoderRankGuard {
-        original: Vec<(gst::PluginFeature, gst::Rank)>,
-        _lock: std::sync::MutexGuard<'static, ()>,
-    }
-
-    impl Drop for DecoderRankGuard {
-        fn drop(&mut self) {
-            for (feature, rank) in self.original.drain(..) {
-                feature.set_rank(rank);
-            }
-        }
-    }
-
-    fn prefer_software_mpeg2_decoders() -> DecoderRankGuard {
-        let lock = hold_decoder_selection();
-        let registry = gst::Registry::get();
-        let mut original = Vec::new();
-        for name in [
-            "vtdec_hw",
-            "vtdec",
-            "d3d11mpeg2dec",
-            "d3d12mpeg2dec",
-            "nvmpeg2videodec",
-            "nvmpeg2dec",
-            "qsvmpeg2dec",
-            "msdkmpeg2dec",
-            "amfmpeg2dec",
-            "vampeg2dec",
-            "vaapimpeg2dec",
-            "v4l2slmpeg2dec",
-        ] {
-            if let Some(feature) = registry.lookup_feature(name) {
-                original.push((feature.clone(), feature.rank()));
-                feature.set_rank(gst::Rank::NONE);
-            }
-        }
-        DecoderRankGuard {
-            original,
-            _lock: lock,
-        }
-    }
-
-    fn native_error_summary(message: &gst::MessageRef) -> String {
-        let gst::MessageView::Error(error) = message.view() else {
-            return String::from("non-error message");
-        };
-        let native = error.error();
-        let factory = message
-            .src()
-            .and_then(|source| source.downcast_ref::<gst::Element>().cloned())
-            .and_then(|element| element.factory())
-            .map_or_else(
-                || String::from("<none>"),
-                |factory| factory.name().to_string(),
-            );
-        format!(
-            "domain={} code={} source_factory={factory}",
-            native.domain().as_str(),
-            native.code()
-        )
     }
 
     fn tune_through_controller(

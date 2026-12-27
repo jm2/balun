@@ -465,8 +465,9 @@ mod tests {
     use crate::playback::pipeline_failure::{PlaybackPipelineFailure, classify_pipeline_message};
     use crate::playback::test_support::{
         FIXTURE_BYTES, FixtureStreamServer, SOFTWARE_MPEG2_DECODERS, StreamBehavior,
-        fixture_response, http_response, mpeg2_decoder_available, open_ended_response_head,
-        prefer_software_mpeg2_decoders, require_any_gst_factory, require_gst_factories,
+        fixture_response, http_response, mpeg2_decoder_available, native_error_summary,
+        open_ended_response_head, prefer_software_mpeg2_decoders, rendered_buffers,
+        require_any_gst_factory, require_gst_factories,
     };
     use crate::playback::transport::{PIPELINE_URI, STREAM_STARTED_MESSAGE};
 
@@ -498,29 +499,6 @@ mod tests {
 
     fn unreachable_handoff() -> StreamHandoff {
         handoff("http://127.0.0.1:9/auto/v5.1")
-    }
-
-    /// Endpoint-free diagnostics for a failed contract run: the native error
-    /// domain and code plus the factory name of the reporting element. No
-    /// error or debug text is rendered.
-    fn native_error_summary(message: &gst::MessageRef) -> String {
-        let gst::MessageView::Error(error) = message.view() else {
-            return String::from("non-error message");
-        };
-        let native = error.error();
-        let factory = message
-            .src()
-            .and_then(|source| source.downcast_ref::<gst::Element>().cloned())
-            .and_then(|element| element.factory())
-            .map_or_else(
-                || String::from("<none>"),
-                |factory| factory.name().to_string(),
-            );
-        format!(
-            "domain={} code={} source_factory={factory}",
-            native.domain().as_str(),
-            native.code()
-        )
     }
 
     #[test]
@@ -796,12 +774,7 @@ mod tests {
             reached_playing,
             "playbin3 must reach PLAYING from the appsrc feed"
         );
-        assert!(
-            video_sink
-                .property::<gst::Structure>("stats")
-                .get::<u64>("rendered")
-                .is_ok_and(|rendered| rendered >= 2)
-        );
+        assert!(rendered_buffers(&video_sink) >= 2);
         assert!(!policy.is_rejected());
 
         assert!(
@@ -1004,13 +977,7 @@ mod tests {
             "the ancillary-stream regression requires an MPEG-2 decoder"
         );
         let mut decoders = prefer_software_mpeg2_decoders();
-        let registry = gst::Registry::get();
-        for name in ["teletextdec", "dvbsuboverlay"] {
-            if let Some(feature) = registry.lookup_feature(name) {
-                decoders.original.push((feature.clone(), feature.rank()));
-                feature.set_rank(gst::Rank::NONE);
-            }
-        }
+        decoders.demote(&["teletextdec", "dvbsuboverlay"]);
 
         for ancillary in [AncillaryStream::Teletext, AncillaryStream::DvbSubtitles] {
             let stream = fixture_with(ancillary);
@@ -1086,10 +1053,7 @@ mod tests {
                     _ => {}
                 }
             }
-            let rendered = video_sink
-                .property::<gst::Structure>("stats")
-                .get::<u64>("rendered")
-                .unwrap_or(0);
+            let rendered = rendered_buffers(&video_sink);
             let overlays = playbin
                 .iterate_recurse()
                 .into_iter()

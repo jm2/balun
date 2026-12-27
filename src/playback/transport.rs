@@ -619,7 +619,8 @@ mod tests {
     use crate::playback::source_policy;
     use crate::playback::test_support::{
         ConnectionTrap, FIXTURE_BYTES, FixtureStreamServer, StreamBehavior, closed_port_address,
-        fixture_response, http_response, open_ended_response_head, require_gst_factories,
+        fixture_response, http_response, open_ended_response_head, rendered_buffers,
+        require_gst_factories,
     };
 
     const PROXY_TRAP_CHILD_ENV: &str = "BALUN_PLAYBACK_PROXY_TRAP_CHILD";
@@ -779,10 +780,7 @@ mod tests {
         }
 
         fn rendered_buffers(&self) -> u64 {
-            self.sink
-                .property::<gst::Structure>("stats")
-                .get::<u64>("rendered")
-                .unwrap_or(0)
+            rendered_buffers(&self.sink)
         }
     }
 

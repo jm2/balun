@@ -1354,7 +1354,7 @@ mod tests {
     use crate::playback::test_support::{
         DecoderRankGuard, FIXTURE_BYTES, FixtureStreamServer, StreamBehavior, fixture_response,
         hold_decoder_selection, http_response, mpeg2_decoder_available,
-        prefer_software_mpeg2_decoders, require_gst_factories,
+        prefer_software_mpeg2_decoders, rendered_buffers, require_gst_factories,
     };
     use gtk::prelude::*;
 
@@ -2903,12 +2903,6 @@ mod tests {
             main_context: main_context.clone(),
             video_sink: VideoSink::Headless("fakesink"),
         }
-    }
-
-    fn rendered_buffers(sink: &gst::Element) -> u64 {
-        sink.property::<gst::Structure>("stats")
-            .get::<u64>("rendered")
-            .unwrap_or(0)
     }
 
     /// Iterate `main_context` until `until` holds for the session state,

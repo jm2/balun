@@ -45,7 +45,9 @@ mod tests {
     use crate::hdhr::{DeviceSnapshot, DeviceSnapshotResolver, DeviceSnapshotTarget};
     use crate::playback::pipeline_failure::classify_pipeline_message;
     use crate::playback::source_policy::SourcePolicy;
-    use crate::playback::test_support::hold_decoder_selection;
+    use crate::playback::test_support::{
+        native_error_summary, prefer_software_mpeg2_decoders, rendered_buffers,
+    };
     use crate::playback::transport::{PIPELINE_URI, TransportConfig};
 
     const FIRST_FRAME_BOUND: Duration = Duration::from_secs(25);
@@ -59,55 +61,6 @@ mod tests {
         Duration::from_secs(5),
         Duration::from_secs(5),
     );
-
-    /// Holds the shared decoder-selection lock and restores the original rank
-    /// of every demoted decoder factory when dropped, on every exit path
-    /// including a panicking assertion, so a later pipeline in the same
-    /// process autoplugs from the registry it started with.
-    struct DecoderRankGuard {
-        original: Vec<(gst::PluginFeature, gst::Rank)>,
-        _lock: std::sync::MutexGuard<'static, ()>,
-    }
-
-    impl Drop for DecoderRankGuard {
-        fn drop(&mut self) {
-            for (feature, rank) in self.original.drain(..) {
-                feature.set_rank(rank);
-            }
-        }
-    }
-
-    /// Demote hosted-CI hardware MPEG-2 decoder factories that cannot open a
-    /// decoding session without a GPU for the duration of the returned guard,
-    /// so `decodebin3` autoplugs the software decoders against real tuners.
-    fn prefer_software_mpeg2_decoders() -> DecoderRankGuard {
-        let lock = hold_decoder_selection();
-        let registry = gst::Registry::get();
-        let mut original = Vec::new();
-        for name in [
-            "vtdec_hw",
-            "vtdec",
-            "d3d11mpeg2dec",
-            "d3d12mpeg2dec",
-            "nvmpeg2videodec",
-            "nvmpeg2dec",
-            "qsvmpeg2dec",
-            "msdkmpeg2dec",
-            "amfmpeg2dec",
-            "vampeg2dec",
-            "vaapimpeg2dec",
-            "v4l2slmpeg2dec",
-        ] {
-            if let Some(feature) = registry.lookup_feature(name) {
-                original.push((feature.clone(), feature.rank()));
-                feature.set_rank(gst::Rank::NONE);
-            }
-        }
-        DecoderRankGuard {
-            original,
-            _lock: lock,
-        }
-    }
 
     /// The audio sink factory the proofs render into: `fakesink` unless
     /// `BALUN_LIVE_AUDIO_SINK` names another base sink such as `pulsesink`.
@@ -136,14 +89,6 @@ mod tests {
         playbin.set_property("video-sink", &video_sink);
         playbin.set_property("audio-sink", &audio_sink);
         Some((playbin, video_sink, audio_sink))
-    }
-
-    /// Buffers the sink has rendered so far, mirroring the transport tests'
-    /// `stats` extraction.
-    fn rendered_count(sink: &gst::Element) -> u64 {
-        sink.property::<gst::Structure>("stats")
-            .get::<u64>("rendered")
-            .unwrap_or(0)
     }
 
     /// The sink's first sink-pad current caps as a compact string.
@@ -185,7 +130,7 @@ mod tests {
     ) -> Duration {
         let deadline = started + bound;
         loop {
-            if rendered_count(video_sink) > 0 {
+            if rendered_buffers(video_sink) > 0 {
                 return started.elapsed();
             }
             assert!(
@@ -194,29 +139,6 @@ mod tests {
             );
             thread::sleep(POLL_INTERVAL);
         }
-    }
-
-    /// Endpoint-free diagnostics for a failed live run: the native error
-    /// domain and code plus the factory name of the reporting element. No
-    /// error or debug text is rendered.
-    fn native_error_summary(message: &gst::MessageRef) -> String {
-        let gst::MessageView::Error(error) = message.view() else {
-            return String::from("non-error message");
-        };
-        let native = error.error();
-        let factory = message
-            .src()
-            .and_then(|source| source.downcast_ref::<gst::Element>().cloned())
-            .and_then(|element| element.factory())
-            .map_or_else(
-                || String::from("<none>"),
-                |factory| factory.name().to_string(),
-            );
-        format!(
-            "domain={} code={} source_factory={factory}",
-            native.domain().as_str(),
-            native.code()
-        )
     }
 
     /// The media type a `missing-plugin` element message asks for, e.g.
@@ -650,13 +572,13 @@ mod tests {
         let mut first_frame = None;
         let mut reached_playing = false;
         loop {
-            if first_frame.is_none() && rendered_count(&video_sink) > 0 {
+            if first_frame.is_none() && rendered_buffers(&video_sink) > 0 {
                 first_frame = Some(started.elapsed());
             }
             reached_playing |= playbin.current_state() == gst::State::Playing;
             if reached_playing
-                && rendered_count(&video_sink) >= 5
-                && rendered_count(&audio_sink) >= 3
+                && rendered_buffers(&video_sink) >= 5
+                && rendered_buffers(&audio_sink) >= 3
             {
                 break;
             }
@@ -924,7 +846,7 @@ mod tests {
         let mut decoded = false;
         let mut terminal = false;
         while !decoded && !terminal {
-            if rendered_count(&video_sink) >= 3 && rendered_count(&audio_sink) >= 1 {
+            if rendered_buffers(&video_sink) >= 3 && rendered_buffers(&audio_sink) >= 1 {
                 decoded = true;
             } else if let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(100)) {
                 match message.view() {
