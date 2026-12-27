@@ -293,20 +293,8 @@ jobs:
           build-aux/linux/test-package-compliance.sh
           build-aux/linux/validate-package-metadata.sh
 
-      - name: Generate cargo-sources.json with the pinned generator
+      - name: Generate cargo-sources.json and make the image's runtimes writable
         uses: ./.github/actions/flatpak-build-setup
-
-      # The image preinstalls its runtimes in a read-only overlay layer, and
-      # overlayfs cannot rename a lower-layer directory ("Invalid cross-device
-      # link"). Flathub's 2026-11-16 GNOME 50 update needs such renames, after
-      # which flatpak-builder segfaulted. Copy the installation into the
-      # container's writable layer first (flatpak/flatpak-github-actions#267).
-      - name: Move preinstalled Flatpak runtimes into the writable layer
-        run: |
-          cp -a /var/lib/flatpak /var/lib/flatpak.writable
-          rm -rf /var/lib/flatpak
-          mv /var/lib/flatpak.writable /var/lib/flatpak
-          flatpak list --system --runtime --columns=ref
 
       - name: Build the Flatpak bundle
         uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8

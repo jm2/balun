@@ -107,6 +107,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
+    # CI's pinned builder image. The digest is a multi-platform index, so the arm runner gets
+    # its arm64 image, with the aarch64 GNOME SDK, and builds natively.
+    container:
+      # yamllint disable-line rule:line-length
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50@sha256:78bf5fcf1faca196ce6cdf34a317560e533e870861bbb752bdd3ad66d22ba0e9
+      options: --privileged
     strategy:
       fail-fast: false
       matrix:
@@ -121,24 +127,10 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      - name: Install Flatpak natively on the runner
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y binutils flatpak flatpak-builder ostree python3-pip
-          sudo mkdir -p /etc/polkit-1/rules.d
-          sudo tee /etc/polkit-1/rules.d/99-flatpak.rules << 'EOF'
-          polkit.addRule(function(action, subject) {
-              if (action.id.startsWith("org.freedesktop.Flatpak.") && subject.user === "runner") {
-                  return polkit.Result.YES;
-              }
-          });
-          EOF
-          sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-
       - name: Validate the manifest's permission policy
         run: build-aux/flatpak/validate-permissions.sh build-aux/flatpak/io.github.jm2.Balun.yml
 
-      - name: Generate cargo-sources.json with the pinned generator
+      - name: Generate cargo-sources.json and make the image's runtimes writable
         uses: ./.github/actions/flatpak-build-setup
 
       - name: Build the Flatpak bundle

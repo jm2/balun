@@ -1,8 +1,9 @@
-# What a Flatpak build needs before flatpak-builder runs, shared by ci.yml and the release
-# packages: cargo-sources.json, generated from the checked-out Cargo.lock by the vendored
-# generator with its hash-pinned dependencies.
+# What a Flatpak build in the pinned flathub-infra image needs before flatpak-builder runs,
+# shared by ci.yml and package.yml: cargo-sources.json, generated from the checked-out
+# Cargo.lock by the vendored generator with its hash-pinned dependencies, and a writable copy
+# of the image's preinstalled runtimes.
 name: Prepare the Flatpak build
-description: Generate cargo-sources.json with the pinned cargo-source generator.
+description: Generate cargo-sources.json and make the builder image's Flatpak runtimes writable.
 
 runs:
   using: composite
@@ -21,3 +22,16 @@ runs:
       run: |
         unset PYTHONPATH PYTHONHOME
         PYTHON="$RUNNER_TEMP/flatpak-generator/bin/python" bash build-aux/flatpak/generate-cargo-sources.sh
+
+    # The image preinstalls its runtimes in a read-only overlay layer, and overlayfs cannot
+    # rename a lower-layer directory ("Invalid cross-device link"). Flathub's 2026-11-16
+    # GNOME 50 update needs such renames, after which flatpak-builder segfaulted. Copy the
+    # installation into the container's writable layer first
+    # (flatpak/flatpak-github-actions#267).
+    - name: Move preinstalled Flatpak runtimes into the writable layer
+      shell: bash
+      run: |
+        cp -a /var/lib/flatpak /var/lib/flatpak.writable
+        rm -rf /var/lib/flatpak
+        mv /var/lib/flatpak.writable /var/lib/flatpak
+        flatpak list --system --runtime --columns=ref

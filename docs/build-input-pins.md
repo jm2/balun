@@ -17,16 +17,20 @@ starting image. The multi-platform index retains the required architecture choic
 
 | Image tag | Jobs | Required Linux architectures |
 | --- | --- | --- |
-| `ghcr.io/flathub-infra/flatpak-github-actions:gnome-50` | CI Flatpak | amd64 |
-| `fedora:44` | CI MSRV/desktop; release RPM | amd64, arm64 |
-| `debian:sid` | Release Debian | amd64, arm64 |
-| `archlinux:base-devel` | Release Arch | amd64 |
+| `ghcr.io/flathub-infra/flatpak-github-actions:gnome-50` | CI Flatpak; package Flatpak | amd64, arm64 |
+| `fedora:44` | CI MSRV/desktop; package RPM | amd64, arm64 |
+| `debian:sid` | Package Debian | amd64, arm64 |
+| `archlinux:base-devel` | Package Arch | amd64 |
+
+The package jobs are in `package.yml`, which the release and the weekly canary both run.
 
 The initial pins were resolved from those existing tags on 2026-09-18 UTC.
 The raw index bytes were hashed, retrieved again by digest, and the required
 platform manifests were fetched and checked against the index's digest entries.
 This verifies registry content identity and availability at observation time;
-it is not a signature or publisher-identity check.
+it is not a signature or publisher-identity check. On 2026-12-27 the Flatpak
+image's pinned index was read again: it lists an amd64 and an arm64 manifest,
+and the package Flatpak's arm runner uses the arm64 one.
 
 The lint job runs `scripts/check_builder_images.py` using the same PyYAML
 installation as yamllint. It scans every workflow's job containers, accepts both
