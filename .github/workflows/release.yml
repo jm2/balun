@@ -165,9 +165,9 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
 
   # The only job with the Android signing key, which the android-release
-  # environment releases to this workflow on main alone. Like publish, it checks
-  # out no project or build code. Android installs an update only if this key
-  # signed it.
+  # environment releases only to runs on main and on v* tags; a release runs on
+  # its tag. Like publish, it checks out no project or build code. Android
+  # installs an update only if this key signed it.
   android-sign:
     name: Sign the Android package
     needs: [prepare, package]
