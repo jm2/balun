@@ -5,6 +5,77 @@ app:
   main_menu: "主菜单"
   description: "轻量级跨平台 HDHomeRun 电视直播播放器"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "用法："
+  usage: |-
+    不带参数时，通过本地接口执行常规发现。
+    --inspect 还会获取受限的设备元数据和频道数量；它从不启动流，也不占用
+    调谐器。
+    --approved-range 搜索一个 /23 到 /32 的规范 RFC 1918 子网，并作为本次
+    调用对该子网及其请求预算的确认：最多 510 个地址，每个地址 2 个请求，
+    每秒 64 个请求，30 秒。路径由系统当前的路由选择。它需要监视网络变化，
+    网络变化时停止，并且从不重复。
+    每次调用最多接受 32 个操作和一个已批准的范围。
+    --target 使用与桌面应用相同的单播地址规则和受限的回复预算。
+  error: "错误：%{message}"
+  missing_target: "--target 需要一个 IP 地址"
+  missing_range: "--approved-range 需要一个私有 IPv4 CIDR"
+  duplicate_range: "每次调用只允许一个已批准的范围"
+  unknown_option: "未知选项 %{option}"
+  too_many_actions:
+    other: "操作过多；每次调用最多接受 %{count} 个操作"
+  invalid_target: "无效的目标地址 %{value}：%{reason}"
+  target_empty: "请输入数字形式的 IPv4 或 IPv6 地址"
+  target_too_long:
+    other: "地址过长；最多 %{count} 个字节"
+  target_control_character: "地址包含禁止使用的控制字符"
+  target_syntax: "请输入不含主机名、URL、CIDR 范围或端口的地址"
+  target_unicast: "地址必须是可用的单播地址"
+  target_ipv4_mapped: "不支持 IPv4 映射的 IPv6 地址；请直接输入 IPv4 地址"
+  target_link_local: "链路本地 IPv6 需要带区域标识符的设备访问，目前尚不支持；请使用 IPv4 或不带区域标识符的 IPv6"
+  target_scoped: "暂不支持通过带区域标识符的 IPv6 访问设备；请使用 IPv4 或不带区域标识符的 IPv6"
+  invalid_range: "无效的已批准范围 %{value}：%{reason}"
+  range_syntax: "请以 CIDR 格式输入一个规范的 IPv4 子网"
+  range_noncanonical: "请输入不含主机位且不使用其他写法的网络地址"
+  range_too_wide: "请输入 /23 到 /32 的子网"
+  range_not_private: "请输入完全位于 RFC 1918 私有地址空间内的子网"
+  observation_unavailable: "子网搜索需要监视网络变化，但该功能不可用"
+  observation_timeout: "网络变化监视未能在 %{limit} 内就绪"
+  subnet_cancelled: "子网搜索在开始前已取消"
+  subnet_stale: "确认子网搜索后网络发生了变化"
+  subnet_busy: "此进程中已有另一个子网搜索正在运行"
+  subnet_request: "无法编码发现请求"
+  subnet_interfaces: "无法读取本地网络接口，因此无法排除广播地址"
+  subnet_scope: "子网搜索：按输入的 %{subnet}；地址：%{candidates} 个；出站请求预算：%{budget}；路径由系统当前的路由选择"
+  subnet_complete: "子网搜索已完成；%{sent}；%{refused}"
+  subnet_stopped: "子网搜索未完成：%{reason}；%{sent}；%{refused}"
+  requests_sent:
+    other: "出站请求 %{count} 个"
+  requests_refused:
+    other: "被系统拒绝且未重试的请求 %{count} 个"
+  subnet_incomplete: "子网搜索未完成：%{reason}"
+  incomplete_deadline: "30 秒期限已到"
+  incomplete_device_limit: "已达到 64 台设备的上限"
+  incomplete_network_changed: "网络发生了变化"
+  incomplete_cancelled: "搜索已取消"
+  incomplete_unprobed: "部分地址无法探测"
+  discovery_failed: "发现失败：%{error}"
+  discovery_cancelled: "发现已取消"
+  inspection_registry: "无法创建设备检查注册表：%{error}"
+  inspection_cancelled: "设备检查已取消"
+  inspection_deadline: "设备检查超过了 %{deadline} 的报告期限"
+  inspection_report_limit: "检查报告超出了 %{field} 的上限：%{actual}，最多 %{maximum}"
+  inspection_failed: "在已发现的 %{devices}中，%{failed} 台检查失败"
+  of_discovered_devices:
+    other: "%{count} 台设备"
+  no_tuners: "未找到 HDHomeRun 调谐器"
+  inspection_no_locator: "检查问题：%{device} 没有当前支持的 HTTP 定位器"
+  inspection_locators_failed: "检查问题：%{device} 在每个受支持的 HTTP 定位器上都失败了；%{tried}"
+  locators_tried:
+    other: "已尝试 %{count} 个定位器"
+
 navigation:
   devices: "设备"
   channels: "频道"

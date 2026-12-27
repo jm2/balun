@@ -5,6 +5,77 @@ app:
   main_menu: "主選單"
   description: "輕量級跨平台 HDHomeRun 電視直播播放器"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "用法："
+  usage: |-
+    不帶參數時，會透過本機介面執行一般探索。
+    --inspect 也會取得受限的裝置中繼資料和頻道數量；它從不啟動串流，也不佔用
+    調諧器。
+    --approved-range 搜尋一個 /23 到 /32 的標準 RFC 1918 子網路，並作為本次
+    呼叫對該子網路及其要求預算的確認：最多 510 個位址，每個位址 2 個要求，
+    每秒 64 個要求，30 秒。路徑由系統目前的路由選擇。它需要監看網路變更，
+    網路變更時停止，且從不重複。
+    每次呼叫最多接受 32 個動作和一個已核准的範圍。
+    --target 使用與桌面應用程式相同的單播位址規則和受限的回覆預算。
+  error: "錯誤：%{message}"
+  missing_target: "--target 需要一個 IP 位址"
+  missing_range: "--approved-range 需要一個私人 IPv4 CIDR"
+  duplicate_range: "每次呼叫只允許一個已核准的範圍"
+  unknown_option: "未知選項 %{option}"
+  too_many_actions:
+    other: "動作過多；每次呼叫最多接受 %{count} 個動作"
+  invalid_target: "無效的目標位址 %{value}：%{reason}"
+  target_empty: "請輸入數字形式的 IPv4 或 IPv6 位址"
+  target_too_long:
+    other: "位址過長；最多 %{count} 個位元組"
+  target_control_character: "位址包含禁止使用的控制字元"
+  target_syntax: "請輸入不含主機名稱、URL、CIDR 範圍或連接埠的位址"
+  target_unicast: "位址必須是可用的單播位址"
+  target_ipv4_mapped: "不支援 IPv4 對應的 IPv6 位址；請直接輸入 IPv4 位址"
+  target_link_local: "鏈結本地 IPv6 需要含區域識別碼的裝置存取，目前尚不支援；請使用 IPv4 或不含區域識別碼的 IPv6"
+  target_scoped: "尚不支援透過含區域識別碼的 IPv6 存取裝置；請使用 IPv4 或不含區域識別碼的 IPv6"
+  invalid_range: "無效的已核准範圍 %{value}：%{reason}"
+  range_syntax: "請以 CIDR 格式輸入一個標準的 IPv4 子網路"
+  range_noncanonical: "請輸入不含主機位元且不使用其他寫法的網路位址"
+  range_too_wide: "請輸入 /23 到 /32 的子網路"
+  range_not_private: "請輸入完全位於 RFC 1918 私人位址空間內的子網路"
+  observation_unavailable: "子網路搜尋需要監看網路變更，但此功能無法使用"
+  observation_timeout: "網路變更監看未能在 %{limit} 內就緒"
+  subnet_cancelled: "子網路搜尋在開始前已取消"
+  subnet_stale: "確認子網路搜尋後網路已變更"
+  subnet_busy: "此程序中已有另一個子網路搜尋正在執行"
+  subnet_request: "無法編碼探索要求"
+  subnet_interfaces: "無法讀取本機網路介面，因此無法排除廣播位址"
+  subnet_scope: "子網路搜尋：依輸入的 %{subnet}；位址：%{candidates} 個；傳出要求預算：%{budget}；路徑由系統目前的路由選擇"
+  subnet_complete: "子網路搜尋已完成；%{sent}；%{refused}"
+  subnet_stopped: "子網路搜尋未完成：%{reason}；%{sent}；%{refused}"
+  requests_sent:
+    other: "傳出要求 %{count} 個"
+  requests_refused:
+    other: "遭系統拒絕且未重試的要求 %{count} 個"
+  subnet_incomplete: "子網路搜尋未完成：%{reason}"
+  incomplete_deadline: "30 秒期限已到"
+  incomplete_device_limit: "已達 64 台裝置的上限"
+  incomplete_network_changed: "網路已變更"
+  incomplete_cancelled: "搜尋已取消"
+  incomplete_unprobed: "部分位址無法探查"
+  discovery_failed: "探索失敗：%{error}"
+  discovery_cancelled: "探索已取消"
+  inspection_registry: "無法建立裝置檢查登錄：%{error}"
+  inspection_cancelled: "裝置檢查已取消"
+  inspection_deadline: "裝置檢查超過了 %{deadline} 的報告期限"
+  inspection_report_limit: "檢查報告超出 %{field} 的上限：%{actual}，最多 %{maximum}"
+  inspection_failed: "在已探索的 %{devices}中，%{failed} 台檢查失敗"
+  of_discovered_devices:
+    other: "%{count} 台裝置"
+  no_tuners: "找不到 HDHomeRun 調諧器"
+  inspection_no_locator: "檢查問題：%{device} 沒有目前支援的 HTTP 定位器"
+  inspection_locators_failed: "檢查問題：%{device} 在每個支援的 HTTP 定位器上都失敗；%{tried}"
+  locators_tried:
+    other: "已嘗試 %{count} 個定位器"
+
 navigation:
   devices: "裝置"
   channels: "頻道"

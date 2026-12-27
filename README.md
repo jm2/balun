@@ -54,7 +54,7 @@ address so you know which tuner failed.
 | Android 12 or later, phone and desktop mode (arm64, x86_64) | 🚧 Preview APK; playback continues in the background; [known gaps](android/README.md#known-gaps) |
 | Private local settings | ✅ Pinned profile, schema-preserving transactions, and two-second load/close waits; a stalled save may leave the newest preferences unsaved; a notice appears when settings cannot be saved |
 | Light & dark mode | ✅ Automatic (libadwaita) |
-| i18n/l10n framework (13 catalogs, auto locale detection) | 🚧 Window, sidebar, player, and dialog copy, with plural forms; CLI and desktop metadata pending; [remaining scope](docs/localization.md) |
+| i18n/l10n framework (13 catalogs, auto locale detection) | 🚧 Window, sidebar, player, dialog, and `balun-discover` copy, with plural forms; desktop metadata pending; [remaining scope](docs/localization.md) |
 
 Local broadcast and multicast discovery, exact IP or hostname discovery, remembered targets, and
 network-change handling work on Linux, macOS, and Windows.

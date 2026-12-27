@@ -5,6 +5,95 @@ app:
   main_menu: "Menú principal"
   description: "Un reproductor ligero y multiplataforma de televisión en directo para HDHomeRun"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "Uso:"
+  usage: |-
+    Sin argumentos se realiza la detección habitual en las interfaces locales.
+    --inspect también obtiene metadatos limitados del dispositivo y recuentos de
+    canales; nunca inicia una transmisión ni ocupa un sintonizador.
+    --approved-range busca en una subred RFC 1918 canónica, de /23 a /32, y es la
+    confirmación de esta invocación para esa subred y su presupuesto de
+    solicitudes: como máximo 510 direcciones, dos solicitudes cada una, 64
+    solicitudes por segundo, 30 segundos. El enrutamiento actual del sistema elige
+    la ruta. Necesita vigilar los cambios de red, se detiene si la red cambia y
+    nunca se repite.
+    Se aceptan como máximo 32 acciones y un rango aprobado por invocación.
+    --target usa las reglas de direcciones unicast y el presupuesto limitado de
+    respuestas de la aplicación de escritorio.
+  error: "Error: %{message}"
+  missing_target: "--target requiere una dirección IP"
+  missing_range: "--approved-range requiere un CIDR IPv4 privado"
+  duplicate_range: "solo se permite un rango aprobado por invocación"
+  unknown_option: "opción desconocida %{option}"
+  too_many_actions:
+    one: "demasiadas acciones; se acepta como máximo %{count} acción por invocación"
+    other: "demasiadas acciones; se aceptan como máximo %{count} acciones por invocación"
+  invalid_target: "dirección de destino no válida %{value}: %{reason}"
+  target_empty: "introduce una dirección IPv4 o IPv6 numérica"
+  target_too_long:
+    one: "la dirección es demasiado larga; admite como máximo %{count} byte"
+    other: "la dirección es demasiado larga; admite como máximo %{count} bytes"
+  target_control_character: "la dirección contiene un carácter de control no permitido"
+  target_syntax: "introduce una dirección sin nombre de host, URL, rango CIDR ni puerto"
+  target_unicast: "la dirección debe ser una dirección unicast válida"
+  target_ipv4_mapped: >-
+    las direcciones IPv6 asignadas a IPv4 no son compatibles; introduce la dirección IPv4 directamente
+  target_link_local: >-
+    IPv6 de enlace local requiere acceso al dispositivo con identificador de zona, que aún no es compatible; usa IPv4 o
+    IPv6 sin identificador de zona
+  target_scoped: >-
+    el acceso al dispositivo por IPv6 con identificador de zona aún no es compatible; usa IPv4 o IPv6 sin identificador
+    de zona
+  invalid_range: "rango aprobado no válido %{value}: %{reason}"
+  range_syntax: "introduce una subred IPv4 canónica en formato CIDR"
+  range_noncanonical: "introduce la dirección de red sin bits de host ni escritura alternativa"
+  range_too_wide: "introduce una subred de /23 a /32"
+  range_not_private: "introduce una subred situada por completo en el espacio de direcciones privadas RFC 1918"
+  observation_unavailable: "la búsqueda en subred necesita vigilar los cambios de red, y eso no está disponible"
+  observation_timeout: "la vigilancia de cambios de red no estuvo lista en %{limit}"
+  subnet_cancelled: "la búsqueda en subred se canceló antes de empezar"
+  subnet_stale: "la red cambió después de confirmar la búsqueda en subred"
+  subnet_busy: "ya hay otra búsqueda en subred en curso en este proceso"
+  subnet_request: "no se pudo codificar la solicitud de detección"
+  subnet_interfaces: >-
+    no se pudieron leer las interfaces de red locales, así que no se pueden excluir las direcciones de difusión
+  subnet_scope: >-
+    búsqueda en subred: %{subnet} tal como se introdujo; direcciones: %{candidates}; presupuesto de solicitudes
+    salientes: %{budget}; el enrutamiento actual del sistema elige la ruta
+  subnet_complete: "búsqueda en subred completada; %{sent}; %{refused}"
+  subnet_stopped: "búsqueda en subred incompleta: %{reason}; %{sent}; %{refused}"
+  requests_sent:
+    one: "%{count} solicitud saliente enviada"
+    other: "%{count} solicitudes salientes enviadas"
+  requests_refused:
+    one: "%{count} solicitud rechazada por el sistema y no reintentada"
+    other: "%{count} solicitudes rechazadas por el sistema y no reintentadas"
+  subnet_incomplete: "búsqueda en subred incompleta: %{reason}"
+  incomplete_deadline: "venció el plazo de 30 segundos"
+  incomplete_device_limit: "se alcanzó el límite de 64 dispositivos"
+  incomplete_network_changed: "la red cambió"
+  incomplete_cancelled: "se canceló"
+  incomplete_unprobed: "no se pudieron sondear algunas direcciones"
+  discovery_failed: "la detección falló: %{error}"
+  discovery_cancelled: "la detección se canceló"
+  inspection_registry: "no se pudo crear el registro de inspección de dispositivos: %{error}"
+  inspection_cancelled: "la inspección de dispositivos se canceló"
+  inspection_deadline: "la inspección de dispositivos superó su plazo de informe de %{deadline}"
+  inspection_report_limit: "el informe de inspección supera su límite para %{field}: %{actual}, máximo %{maximum}"
+  inspection_failed: "la inspección falló para %{failed} %{devices}"
+  of_discovered_devices:
+    one: "de %{count} dispositivo detectado"
+    other: "de %{count} dispositivos detectados"
+  no_tuners: "no se encontraron sintonizadores HDHomeRun"
+  inspection_no_locator: "problema de inspección: %{device} no tiene ningún localizador HTTP compatible actualmente"
+  inspection_locators_failed: >-
+    problema de inspección: %{device} falló en todos los localizadores HTTP compatibles; %{tried}
+  locators_tried:
+    one: "%{count} localizador probado"
+    other: "%{count} localizadores probados"
+
 navigation:
   devices: "Dispositivos"
   channels: "Canales"

@@ -5,6 +5,87 @@ app:
   main_menu: "Main menu"
   description: "A lightweight cross-platform HDHomeRun live TV viewer"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "Usage:"
+  usage: |-
+    No arguments performs ordinary local-interface discovery.
+    --inspect also fetches bounded device metadata and lineup counts; it never
+    starts a stream or allocates a tuner.
+    --approved-range searches one canonical RFC 1918 subnet, /23 through /32, and
+    is this invocation's confirmation of that subnet and its request budget: at
+    most 510 addresses, two requests each, 64 requests per second, 30 seconds.
+    The system's current routing selects the path. It needs network-change
+    observation, stops if the network changes, and is never repeated.
+    At most 32 actions and one approved range are accepted per invocation.
+    --target uses the desktop's unicast address rules and bounded reply budget.
+  error: "Error: %{message}"
+  missing_target: "--target requires an IP address"
+  missing_range: "--approved-range requires a private IPv4 CIDR"
+  duplicate_range: "only one approved range is allowed per invocation"
+  unknown_option: "unknown option %{option}"
+  too_many_actions:
+    one: "too many actions; at most %{count} action is accepted per invocation"
+    other: "too many actions; at most %{count} actions are accepted per invocation"
+  invalid_target: "invalid targeted address %{value}: %{reason}"
+  target_empty: "enter a numeric IPv4 or IPv6 address"
+  target_too_long:
+    one: "the address is too long; it can be at most %{count} byte"
+    other: "the address is too long; it can be at most %{count} bytes"
+  target_control_character: "the address contains a forbidden control character"
+  target_syntax: "enter an address without a hostname, URL, CIDR range, or port"
+  target_unicast: "the address must be a usable unicast address"
+  target_ipv4_mapped: "IPv4-mapped IPv6 addresses are not supported; enter the IPv4 address directly"
+  target_link_local: >-
+    link-local IPv6 requires scoped device access, which is not supported yet; use IPv4 or unscoped IPv6
+  target_scoped: "scoped IPv6 device access is not supported yet; use IPv4 or unscoped IPv6"
+  invalid_range: "invalid approved range %{value}: %{reason}"
+  range_syntax: "enter one canonical IPv4 CIDR subnet"
+  range_noncanonical: "enter the network address without host bits or alternate spelling"
+  range_too_wide: "enter a subnet from /23 through /32"
+  range_not_private: "enter a subnet wholly within RFC 1918 private address space"
+  observation_unavailable: "subnet search needs network-change observation, which is unavailable"
+  observation_timeout: "network-change observation did not become ready within %{limit}"
+  subnet_cancelled: "subnet search was cancelled before it started"
+  subnet_stale: "the network changed after the subnet search was confirmed"
+  subnet_busy: "another subnet search is already running in this process"
+  subnet_request: "the discovery request could not be encoded"
+  subnet_interfaces: "local network interfaces could not be read, so broadcast addresses cannot be excluded"
+  subnet_scope: >-
+    subnet search: %{subnet} as entered; addresses: %{candidates}; outbound request budget: %{budget}; the system's
+    current routing selects the path
+  subnet_complete: "subnet search complete; %{sent}; %{refused}"
+  subnet_stopped: "subnet search incomplete: %{reason}; %{sent}; %{refused}"
+  requests_sent:
+    one: "%{count} outbound request sent"
+    other: "%{count} outbound requests sent"
+  requests_refused:
+    one: "%{count} request refused by the system and not retried"
+    other: "%{count} requests refused by the system and not retried"
+  subnet_incomplete: "subnet search incomplete: %{reason}"
+  incomplete_deadline: "the 30-second deadline expired"
+  incomplete_device_limit: "the 64-device limit was reached"
+  incomplete_network_changed: "the network changed"
+  incomplete_cancelled: "it was cancelled"
+  incomplete_unprobed: "some addresses could not be probed"
+  discovery_failed: "discovery failed: %{error}"
+  discovery_cancelled: "discovery was cancelled"
+  inspection_registry: "could not build the device inspection registry: %{error}"
+  inspection_cancelled: "device inspection was cancelled"
+  inspection_deadline: "device inspection exceeded its report deadline of %{deadline}"
+  inspection_report_limit: "device inspection report exceeds its limit for %{field}: %{actual}, maximum %{maximum}"
+  inspection_failed: "inspection failed for %{failed} %{devices}"
+  of_discovered_devices:
+    one: "of %{count} discovered device"
+    other: "of %{count} discovered devices"
+  no_tuners: "no HDHomeRun tuners found"
+  inspection_no_locator: "inspection issue: %{device} has no currently supported HTTP locator"
+  inspection_locators_failed: "inspection issue: %{device} failed on every supported HTTP locator; %{tried}"
+  locators_tried:
+    one: "%{count} locator tried"
+    other: "%{count} locators tried"
+
 navigation:
   devices: "Devices"
   channels: "Channels"

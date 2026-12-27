@@ -5,6 +5,92 @@ app:
   main_menu: "Hoofdmenu"
   description: "Een lichte, platformonafhankelijke speler voor live-tv via HDHomeRun"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "Gebruik:"
+  usage: |-
+    Zonder argumenten wordt de gewone zoekopdracht via lokale interfaces uitgevoerd.
+    --inspect haalt ook begrensde apparaatmetadata en zenderaantallen op; het start
+    nooit een stream en bezet nooit een tuner.
+    --approved-range doorzoekt één canoniek RFC 1918-subnet, van /23 tot en met
+    /32, en is de bevestiging van deze aanroep voor dat subnet en zijn
+    verzoekbudget: hoogstens 510 adressen, elk twee verzoeken, 64 verzoeken per
+    seconde, 30 seconden. De huidige routering van het systeem kiest het pad. Het
+    vereist dat netwerkwijzigingen worden gevolgd, stopt als het netwerk wijzigt en
+    wordt nooit herhaald.
+    Per aanroep worden hoogstens 32 acties en één goedgekeurd bereik geaccepteerd.
+    --target gebruikt de unicast-adresregels en het begrensde antwoordbudget van
+    de desktop-app.
+  error: "Fout: %{message}"
+  missing_target: "--target vereist een IP-adres"
+  missing_range: "--approved-range vereist een privé-IPv4-CIDR"
+  duplicate_range: "per aanroep is slechts één goedgekeurd bereik toegestaan"
+  unknown_option: "onbekende optie %{option}"
+  too_many_actions:
+    one: "te veel acties; per aanroep wordt hoogstens %{count} actie geaccepteerd"
+    other: "te veel acties; per aanroep worden hoogstens %{count} acties geaccepteerd"
+  invalid_target: "ongeldig doeladres %{value}: %{reason}"
+  target_empty: "voer een numeriek IPv4- of IPv6-adres in"
+  target_too_long:
+    one: "het adres is te lang; het mag hoogstens %{count} byte zijn"
+    other: "het adres is te lang; het mag hoogstens %{count} bytes zijn"
+  target_control_character: "het adres bevat een niet-toegestaan stuurteken"
+  target_syntax: "voer een adres in zonder hostnaam, URL, CIDR-bereik of poort"
+  target_unicast: "het adres moet een bruikbaar unicast-adres zijn"
+  target_ipv4_mapped: "IPv4-mapped IPv6-adressen worden niet ondersteund; voer het IPv4-adres rechtstreeks in"
+  target_link_local: >-
+    link-local IPv6 vereist apparaattoegang met een zone-ID, wat nog niet wordt ondersteund; gebruik IPv4 of IPv6 zonder
+    zone-ID
+  target_scoped: >-
+    apparaattoegang via IPv6 met een zone-ID wordt nog niet ondersteund; gebruik IPv4 of IPv6 zonder zone-ID
+  invalid_range: "ongeldig goedgekeurd bereik %{value}: %{reason}"
+  range_syntax: "voer één canoniek IPv4-subnet in CIDR-notatie in"
+  range_noncanonical: "voer het netwerkadres in zonder hostbits of alternatieve schrijfwijze"
+  range_too_wide: "voer een subnet van /23 tot en met /32 in"
+  range_not_private: "voer een subnet in dat volledig binnen de privé-adresruimte van RFC 1918 valt"
+  observation_unavailable: "zoeken in een subnet vereist het volgen van netwerkwijzigingen, wat niet beschikbaar is"
+  observation_timeout: "het volgen van netwerkwijzigingen was niet binnen %{limit} gereed"
+  subnet_cancelled: "de subnetzoekopdracht is geannuleerd voordat deze begon"
+  subnet_stale: "het netwerk is gewijzigd nadat de subnetzoekopdracht was bevestigd"
+  subnet_busy: "in dit proces loopt al een andere subnetzoekopdracht"
+  subnet_request: "het zoekverzoek kon niet worden gecodeerd"
+  subnet_interfaces: >-
+    de lokale netwerkinterfaces konden niet worden gelezen, dus broadcastadressen kunnen niet worden uitgesloten
+  subnet_scope: >-
+    subnetzoekopdracht: %{subnet} zoals ingevoerd; adressen: %{candidates}; budget voor uitgaande verzoeken: %{budget};
+    de huidige routering van het systeem kiest het pad
+  subnet_complete: "subnetzoekopdracht voltooid; %{sent}; %{refused}"
+  subnet_stopped: "subnetzoekopdracht onvolledig: %{reason}; %{sent}; %{refused}"
+  requests_sent:
+    one: "%{count} uitgaand verzoek verzonden"
+    other: "%{count} uitgaande verzoeken verzonden"
+  requests_refused:
+    one: "%{count} verzoek door het systeem geweigerd en niet opnieuw geprobeerd"
+    other: "%{count} verzoeken door het systeem geweigerd en niet opnieuw geprobeerd"
+  subnet_incomplete: "subnetzoekopdracht onvolledig: %{reason}"
+  incomplete_deadline: "de termijn van 30 seconden is verstreken"
+  incomplete_device_limit: "de limiet van 64 apparaten is bereikt"
+  incomplete_network_changed: "het netwerk is gewijzigd"
+  incomplete_cancelled: "deze is geannuleerd"
+  incomplete_unprobed: "sommige adressen konden niet worden bevraagd"
+  discovery_failed: "zoeken naar apparaten mislukt: %{error}"
+  discovery_cancelled: "het zoeken naar apparaten is geannuleerd"
+  inspection_registry: "het apparaatregister voor inspectie kon niet worden opgebouwd: %{error}"
+  inspection_cancelled: "de apparaatinspectie is geannuleerd"
+  inspection_deadline: "de apparaatinspectie heeft de rapporttermijn van %{deadline} overschreden"
+  inspection_report_limit: "het inspectierapport overschrijdt de limiet voor %{field}: %{actual}, maximaal %{maximum}"
+  inspection_failed: "inspectie mislukt voor %{failed} %{devices}"
+  of_discovered_devices:
+    one: "van %{count} gevonden apparaat"
+    other: "van %{count} gevonden apparaten"
+  no_tuners: "geen HDHomeRun-tuners gevonden"
+  inspection_no_locator: "inspectieprobleem: %{device} heeft geen momenteel ondersteunde HTTP-locator"
+  inspection_locators_failed: "inspectieprobleem: %{device} is mislukt op elke ondersteunde HTTP-locator; %{tried}"
+  locators_tried:
+    one: "%{count} locator geprobeerd"
+    other: "%{count} locators geprobeerd"
+
 navigation:
   devices: "Apparaten"
   channels: "Kanalen"

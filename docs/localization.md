@@ -5,8 +5,9 @@ slice provides the shared catalog, startup selection, application menu, its
 tooltip/accessibility label, and the About description. A follow-on slice adds
 navigation titles, player-control copy, playback progress and failures, and device dialogs.
 Subnet search copy is translated too. Later slices add plural forms, the channel and
-device sidebars, and the window's device-search notices. The CLI, desktop metadata,
-layout evidence, and native-speaker review of the translations remain pending.
+device sidebars, the window's device-search notices, and the
+[`balun-discover` help and messages](#command-line-diagnostic). Desktop metadata, layout
+evidence, and native-speaker review of the translations remain pending.
 
 ## Catalog and startup contract
 
@@ -72,7 +73,7 @@ the platform's own translations and locale setup.
 
 Use a literal key in a `rust_i18n::t!` call in the shared presentation module and
 add it to **every** catalog. Keep translated text in presentation helpers so the
-desktop and later CLI integration can share the backend without duplicating it.
+desktop and `balun-discover` share the backend without duplicating it.
 Retain mnemonic underscores only in menu action labels; tooltips and accessible
 names share their plain-text key. Brands, channel names, guide content, URLs,
 trace fields, and domain diagnostics do not become translation keys.
@@ -127,8 +128,9 @@ its noun, such as "at most %{count} requests", so each language can choose the c
 that context needs; Russian uses the genitive after "не более". Portable tests check
 the selection rules and selected forms in every catalog.
 
-Device rows count tuners and addresses this way, and the subnet-search
-confirmation states its request budget this way.
+Device rows count tuners and addresses this way, the subnet-search
+confirmation states its request budget this way, and `balun-discover` uses it for
+its counted messages.
 
 ## Navigation and player controls
 
@@ -276,3 +278,37 @@ interpolated once and never translated or expanded as placeholders.
 
 Portable tests check row text, plural counts, literal names, the Refresh shortcut, and that
 every discovery outcome has translated copy in all thirteen catalogs.
+
+## Command-line diagnostic
+
+`balun-discover` selects its language at startup exactly as the desktop does, with the same
+quiet English fallback, from the GTK-free library. Its help, usage errors, error messages, the
+subnet-search scope and outcome summaries, the empty-result line, and the inspection prose
+diagnostics come from the `cli` catalog group. Errors are printed as one translated message
+(previously Rust's debug form); every failure still exits with status 1, and help and success
+with 0.
+
+Output that a script might read is not catalog text and stays English, byte for byte, in every
+locale: each `key=value` record line on standard output or standard error (device observations,
+advertised-URL presence, probe counters and limits, the probe budget, inspection summaries, and
+the probe-issue and inspection-route-issue lines, including their category words), option
+names, and exit statuses. Typed arguments are quoted with Rust's escaping before interpolation,
+so control characters are never printed, and domain diagnostics inside a message (for example an
+operating-system error) keep their English text.
+
+Counted phrases use the [plural forms](#plural-forms): the action and address-length limits,
+the subnet-search request budget (the desktop confirmation's own phrase), the requests sent and
+refused, and the inspected devices and locators. Labeled values such as `addresses: 510` and
+the report-limit values stay count-neutral. The usage text is pre-wrapped in each catalog at 80
+terminal columns, counting East Asian wide characters as two; tests check that width, the option
+names, and the limits it states in every locale. Library tests render every message and every
+plural form in every catalog; unit tests pin the record lines in all thirteen locales; and Linux
+integration tests run the real binary under `LANG` for German, Japanese, French, unsupported,
+and absent locales.
+
+```sh
+env -u LANGUAGE -u LC_ALL -u LC_MESSAGES LANG=de_DE.UTF-8 \
+  cargo run --locked --bin balun-discover -- --help
+```
+
+The `cli` translations were machine-written and still need native-speaker review.

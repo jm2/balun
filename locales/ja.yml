@@ -5,6 +5,80 @@ app:
   main_menu: "メインメニュー"
   description: "HDHomeRun のライブテレビを視聴できる軽量なクロスプラットフォームプレーヤー"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "使い方："
+  usage: |-
+    引数を指定しない場合は、ローカルインターフェースで通常の検出を行います。
+    --inspect は、制限付きのデバイスメタデータとチャンネル数も取得します。
+    ストリームを開始したり、チューナーを確保したりすることはありません。
+    --approved-range は、/23から/32までの正規化されたRFC 1918サブネットを1つ
+    検索します。この指定が、今回の呼び出しにおけるそのサブネットとリクエスト
+    上限の確認になります。上限は最大510アドレス、各2リクエスト、毎秒64
+    リクエスト、30秒です。経路はシステムの現在のルーティングが選択します。
+    ネットワーク変化の監視が必要で、ネットワークが変化すると停止し、再実行は
+    されません。
+    1回の呼び出しで受け付けるのは、最大32個の操作と1つの承認済み範囲です。
+    --target は、デスクトップ版と同じユニキャストアドレス規則と、制限付きの
+    応答上限を使用します。
+  error: "エラー：%{message}"
+  missing_target: "--target にはIPアドレスが必要です"
+  missing_range: "--approved-range にはプライベートIPv4のCIDRが必要です"
+  duplicate_range: "1回の呼び出しで指定できる承認済み範囲は1つだけです"
+  unknown_option: "不明なオプション %{option}"
+  too_many_actions:
+    other: "操作が多すぎます。1回の呼び出しで受け付ける操作は最大%{count}件です"
+  invalid_target: "無効なターゲットアドレス %{value}：%{reason}"
+  target_empty: "数値形式のIPv4またはIPv6アドレスを入力してください"
+  target_too_long:
+    other: "アドレスが長すぎます。最大%{count}バイトまでです"
+  target_control_character: "アドレスに使用できない制御文字が含まれています"
+  target_syntax: "ホスト名、URL、CIDR範囲、ポートを含まないアドレスを入力してください"
+  target_unicast: "アドレスは使用可能なユニキャストアドレスである必要があります"
+  target_ipv4_mapped: "IPv4射影IPv6アドレスには対応していません。IPv4アドレスを直接入力してください"
+  target_link_local: "リンクローカルIPv6にはゾーン識別子付きのデバイスアクセスが必要ですが、まだ対応していません。IPv4またはゾーン識別子のないIPv6を使用してください"
+  target_scoped: "ゾーン識別子付きIPv6でのデバイスアクセスにはまだ対応していません。IPv4またはゾーン識別子のないIPv6を使用してください"
+  invalid_range: "無効な承認済み範囲 %{value}：%{reason}"
+  range_syntax: "正規化されたIPv4サブネットをCIDR形式で1つ入力してください"
+  range_noncanonical: "ホストビットや別表記を含まないネットワークアドレスを入力してください"
+  range_too_wide: "/23から/32までのサブネットを入力してください"
+  range_not_private: "RFC 1918のプライベートアドレス空間に完全に含まれるサブネットを入力してください"
+  observation_unavailable: "サブネット検索にはネットワーク変化の監視が必要ですが、利用できません"
+  observation_timeout: "ネットワーク変化の監視が%{limit}以内に準備完了になりませんでした"
+  subnet_cancelled: "サブネット検索は開始前にキャンセルされました"
+  subnet_stale: "サブネット検索を確認した後にネットワークが変化しました"
+  subnet_busy: "このプロセスでは別のサブネット検索がすでに実行中です"
+  subnet_request: "検出リクエストをエンコードできませんでした"
+  subnet_interfaces: "ローカルネットワークインターフェースを読み取れなかったため、ブロードキャストアドレスを除外できません"
+  subnet_scope: "サブネット検索：入力どおりの%{subnet}、アドレス数：%{candidates}、送信リクエストの上限：%{budget}。経路はシステムの現在のルーティングが選択します"
+  subnet_complete: "サブネット検索が完了しました。%{sent}、%{refused}"
+  subnet_stopped: "サブネット検索は完了していません：%{reason}。%{sent}、%{refused}"
+  requests_sent:
+    other: "送信リクエスト%{count}件"
+  requests_refused:
+    other: "システムに拒否され再試行しなかったリクエスト%{count}件"
+  subnet_incomplete: "サブネット検索は完了していません：%{reason}"
+  incomplete_deadline: "30秒の期限が切れました"
+  incomplete_device_limit: "64台のデバイス上限に達しました"
+  incomplete_network_changed: "ネットワークが変化しました"
+  incomplete_cancelled: "キャンセルされました"
+  incomplete_unprobed: "一部のアドレスを調べられませんでした"
+  discovery_failed: "検出に失敗しました：%{error}"
+  discovery_cancelled: "検出はキャンセルされました"
+  inspection_registry: "デバイス検査用のレジストリを作成できませんでした：%{error}"
+  inspection_cancelled: "デバイス検査はキャンセルされました"
+  inspection_deadline: "デバイス検査がレポートの期限（%{deadline}）を超えました"
+  inspection_report_limit: "検査レポートが%{field}の上限を超えています：%{actual}（最大%{maximum}）"
+  inspection_failed: "検出された%{devices}のうち%{failed}台の検査に失敗しました"
+  of_discovered_devices:
+    other: "%{count}台のデバイス"
+  no_tuners: "HDHomeRunチューナーが見つかりません"
+  inspection_no_locator: "検査の問題：%{device}には現在対応しているHTTPロケーターがありません"
+  inspection_locators_failed: "検査の問題：%{device}は対応しているすべてのHTTPロケーターで失敗しました。%{tried}"
+  locators_tried:
+    other: "試行したロケーター：%{count}個"
+
 navigation:
   devices: "デバイス"
   channels: "チャンネル"

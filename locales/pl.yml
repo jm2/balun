@@ -5,6 +5,105 @@ app:
   main_menu: "Menu główne"
   description: "Lekki, wieloplatformowy odtwarzacz telewizji na żywo z HDHomeRun"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "Użycie:"
+  usage: |-
+    Bez argumentów wykonywane jest zwykłe wykrywanie przez interfejsy lokalne.
+    --inspect pobiera też ograniczone metadane urządzenia i liczby kanałów; nigdy
+    nie uruchamia strumienia ani nie zajmuje tunera.
+    --approved-range przeszukuje jedną kanoniczną podsieć RFC 1918, od /23 do /32,
+    i stanowi potwierdzenie tej podsieci i jej budżetu żądań dla tego wywołania:
+    najwyżej 510 adresów, po dwa żądania na adres, 64 żądania na sekundę,
+    30 sekund. Ścieżkę wybiera bieżący routing systemu. Wymaga obserwacji zmian
+    sieci, zatrzymuje się, gdy sieć się zmieni, i nigdy nie jest powtarzane.
+    Jedno wywołanie przyjmuje najwyżej 32 akcje i jeden zatwierdzony zakres.
+    --target stosuje reguły adresów unicast i ograniczony budżet odpowiedzi
+    aplikacji desktopowej.
+  error: "Błąd: %{message}"
+  missing_target: "--target wymaga adresu IP"
+  missing_range: "--approved-range wymaga prywatnego CIDR IPv4"
+  duplicate_range: "w jednym wywołaniu dozwolony jest tylko jeden zatwierdzony zakres"
+  unknown_option: "nieznana opcja %{option}"
+  too_many_actions:
+    one: "za dużo akcji; na jedno wywołanie dozwolona jest najwyżej %{count} akcja"
+    few: "za dużo akcji; na jedno wywołanie dozwolone są najwyżej %{count} akcje"
+    many: "za dużo akcji; na jedno wywołanie dozwolonych jest najwyżej %{count} akcji"
+    other: "za dużo akcji; na jedno wywołanie dozwolone jest najwyżej %{count} akcji"
+  invalid_target: "nieprawidłowy adres docelowy %{value}: %{reason}"
+  target_empty: "wpisz liczbowy adres IPv4 lub IPv6"
+  target_too_long:
+    one: "adres jest za długi; może mieć najwyżej %{count} bajt"
+    few: "adres jest za długi; może mieć najwyżej %{count} bajty"
+    many: "adres jest za długi; może mieć najwyżej %{count} bajtów"
+    other: "adres jest za długi; może mieć najwyżej %{count} bajta"
+  target_control_character: "adres zawiera niedozwolony znak sterujący"
+  target_syntax: "wpisz adres bez nazwy hosta, adresu URL, zakresu CIDR ani portu"
+  target_unicast: "adres musi być użytecznym adresem unicast"
+  target_ipv4_mapped: "adresy IPv6 mapowane na IPv4 nie są obsługiwane; wpisz bezpośrednio adres IPv4"
+  target_link_local: >-
+    lokalny dla łącza IPv6 wymaga dostępu do urządzenia z identyfikatorem strefy, który nie jest jeszcze obsługiwany;
+    użyj IPv4 lub IPv6 bez identyfikatora strefy
+  target_scoped: >-
+    dostęp do urządzenia przez IPv6 z identyfikatorem strefy nie jest jeszcze obsługiwany; użyj IPv4 lub IPv6 bez
+    identyfikatora strefy
+  invalid_range: "nieprawidłowy zatwierdzony zakres %{value}: %{reason}"
+  range_syntax: "wpisz jedną kanoniczną podsieć IPv4 w notacji CIDR"
+  range_noncanonical: "wpisz adres sieci bez bitów hosta i bez alternatywnego zapisu"
+  range_too_wide: "wpisz podsieć od /23 do /32"
+  range_not_private: "wpisz podsieć leżącą w całości w prywatnej przestrzeni adresów RFC 1918"
+  observation_unavailable: "wyszukiwanie w podsieci wymaga obserwacji zmian sieci, która jest niedostępna"
+  observation_timeout: "obserwacja zmian sieci nie była gotowa w ciągu %{limit}"
+  subnet_cancelled: "wyszukiwanie w podsieci anulowano przed rozpoczęciem"
+  subnet_stale: "sieć zmieniła się po potwierdzeniu wyszukiwania w podsieci"
+  subnet_busy: "w tym procesie trwa już inne wyszukiwanie w podsieci"
+  subnet_request: "nie udało się zakodować żądania wykrywania"
+  subnet_interfaces: >-
+    nie udało się odczytać lokalnych interfejsów sieciowych, więc nie można wykluczyć adresów rozgłoszeniowych
+  subnet_scope: >-
+    wyszukiwanie w podsieci: %{subnet} (tak jak wpisano); adresy: %{candidates}; budżet żądań wychodzących: %{budget};
+    ścieżkę wybiera bieżący routing systemu
+  subnet_complete: "wyszukiwanie w podsieci zakończone; %{sent}; %{refused}"
+  subnet_stopped: "wyszukiwanie w podsieci niezakończone: %{reason}; %{sent}; %{refused}"
+  requests_sent:
+    one: "%{count} wysłane żądanie wychodzące"
+    few: "%{count} wysłane żądania wychodzące"
+    many: "%{count} wysłanych żądań wychodzących"
+    other: "%{count} wysłanego żądania wychodzącego"
+  requests_refused:
+    one: "%{count} żądanie odrzucone przez system i niepowtórzone"
+    few: "%{count} żądania odrzucone przez system i niepowtórzone"
+    many: "%{count} żądań odrzuconych przez system i niepowtórzonych"
+    other: "%{count} żądania odrzuconego przez system i niepowtórzonego"
+  subnet_incomplete: "wyszukiwanie w podsieci niezakończone: %{reason}"
+  incomplete_deadline: "upłynął limit 30 sekund"
+  incomplete_device_limit: "osiągnięto limit 64 urządzeń"
+  incomplete_network_changed: "sieć się zmieniła"
+  incomplete_cancelled: "zostało anulowane"
+  incomplete_unprobed: "nie udało się sprawdzić niektórych adresów"
+  discovery_failed: "wykrywanie nie powiodło się: %{error}"
+  discovery_cancelled: "wykrywanie anulowano"
+  inspection_registry: "nie udało się utworzyć rejestru inspekcji urządzeń: %{error}"
+  inspection_cancelled: "inspekcję urządzeń anulowano"
+  inspection_deadline: "inspekcja urządzeń przekroczyła limit czasu raportu wynoszący %{deadline}"
+  inspection_report_limit: "raport inspekcji przekracza limit dla %{field}: %{actual}, maksimum %{maximum}"
+  inspection_failed: "inspekcja nie powiodła się dla %{failed} %{devices}"
+  of_discovered_devices:
+    one: "z %{count} wykrytego urządzenia"
+    few: "z %{count} wykrytych urządzeń"
+    many: "z %{count} wykrytych urządzeń"
+    other: "z %{count} wykrytego urządzenia"
+  no_tuners: "nie znaleziono tunerów HDHomeRun"
+  inspection_no_locator: "problem z inspekcją: %{device} nie ma obecnie obsługiwanego lokalizatora HTTP"
+  inspection_locators_failed: >-
+    problem z inspekcją: inspekcja %{device} nie powiodła się na żadnym obsługiwanym lokalizatorze HTTP; %{tried}
+  locators_tried:
+    one: "%{count} wypróbowany lokalizator"
+    few: "%{count} wypróbowane lokalizatory"
+    many: "%{count} wypróbowanych lokalizatorów"
+    other: "%{count} wypróbowanego lokalizatora"
+
 navigation:
   devices: "Urządzenia"
   channels: "Kanały"

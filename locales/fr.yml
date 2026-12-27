@@ -5,6 +5,96 @@ app:
   main_menu: "Menu principal"
   description: "Un lecteur léger et multiplateforme de télévision en direct pour HDHomeRun"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "Utilisation :"
+  usage: |-
+    Sans argument, effectue la découverte habituelle sur les interfaces locales.
+    --inspect récupère aussi des métadonnées limitées sur l’appareil et le nombre
+    de chaînes ; il ne démarre jamais de flux et n’occupe jamais de tuner.
+    --approved-range recherche dans un sous-réseau RFC 1918 canonique, de /23 à
+    /32, et vaut confirmation, pour cette invocation, de ce sous-réseau et de son
+    budget de requêtes : au plus 510 adresses, deux requêtes chacune, 64 requêtes
+    par seconde, 30 secondes. Le routage actuel du système choisit le chemin. Il
+    faut que les changements de réseau soient surveillés ; la recherche s’arrête si
+    le réseau change et n’est jamais répétée.
+    Au plus 32 actions et une plage approuvée sont acceptées par invocation.
+    --target applique les règles d’adresse unicast et le budget de réponses limité
+    de l’application de bureau.
+  error: "Erreur : %{message}"
+  missing_target: "--target nécessite une adresse IP"
+  missing_range: "--approved-range nécessite un CIDR IPv4 privé"
+  duplicate_range: "une seule plage approuvée est autorisée par invocation"
+  unknown_option: "option inconnue %{option}"
+  too_many_actions:
+    one: "trop d’actions ; %{count} action au maximum est acceptée par invocation"
+    other: "trop d’actions ; %{count} actions au maximum sont acceptées par invocation"
+  invalid_target: "adresse ciblée non valide %{value} : %{reason}"
+  target_empty: "saisissez une adresse IPv4 ou IPv6 numérique"
+  target_too_long:
+    one: "l’adresse est trop longue ; elle peut compter %{count} octet au maximum"
+    other: "l’adresse est trop longue ; elle peut compter %{count} octets au maximum"
+  target_control_character: "l’adresse contient un caractère de contrôle interdit"
+  target_syntax: "saisissez une adresse sans nom d’hôte, URL, plage CIDR ni port"
+  target_unicast: "l’adresse doit être une adresse unicast utilisable"
+  target_ipv4_mapped: >-
+    les adresses IPv6 mappées IPv4 ne sont pas prises en charge ; saisissez directement l’adresse IPv4
+  target_link_local: >-
+    l’IPv6 de liaison locale nécessite un accès à l’appareil avec identifiant de zone, qui n’est pas encore pris en
+    charge ; utilisez IPv4 ou une adresse IPv6 sans identifiant de zone
+  target_scoped: >-
+    l’accès à l’appareil en IPv6 avec identifiant de zone n’est pas encore pris en charge ; utilisez IPv4 ou une adresse
+    IPv6 sans identifiant de zone
+  invalid_range: "plage approuvée non valide %{value} : %{reason}"
+  range_syntax: "saisissez un sous-réseau IPv4 canonique en notation CIDR"
+  range_noncanonical: "saisissez l’adresse réseau sans bits d’hôte ni autre graphie"
+  range_too_wide: "saisissez un sous-réseau de /23 à /32"
+  range_not_private: "saisissez un sous-réseau entièrement compris dans l’espace d’adresses privées RFC 1918"
+  observation_unavailable: >-
+    la recherche de sous-réseau nécessite la surveillance des changements de réseau, qui n’est pas disponible
+  observation_timeout: "la surveillance des changements de réseau n’a pas été prête dans le délai de %{limit}"
+  subnet_cancelled: "la recherche de sous-réseau a été annulée avant de démarrer"
+  subnet_stale: "le réseau a changé après la confirmation de la recherche de sous-réseau"
+  subnet_busy: "une autre recherche de sous-réseau est déjà en cours dans ce processus"
+  subnet_request: "la requête de découverte n’a pas pu être encodée"
+  subnet_interfaces: >-
+    les interfaces réseau locales n’ont pas pu être lues ; les adresses de diffusion ne peuvent donc pas être exclues
+  subnet_scope: >-
+    recherche de sous-réseau : %{subnet} tel que saisi ; adresses : %{candidates} ; budget de requêtes sortantes :
+    %{budget} ; le routage actuel du système choisit le chemin
+  subnet_complete: "recherche de sous-réseau terminée ; %{sent} ; %{refused}"
+  subnet_stopped: "recherche de sous-réseau incomplète : %{reason} ; %{sent} ; %{refused}"
+  requests_sent:
+    one: "%{count} requête sortante envoyée"
+    other: "%{count} requêtes sortantes envoyées"
+  requests_refused:
+    one: "%{count} requête refusée par le système et non réessayée"
+    other: "%{count} requêtes refusées par le système et non réessayées"
+  subnet_incomplete: "recherche de sous-réseau incomplète : %{reason}"
+  incomplete_deadline: "le délai de 30 secondes a expiré"
+  incomplete_device_limit: "la limite de 64 appareils a été atteinte"
+  incomplete_network_changed: "le réseau a changé"
+  incomplete_cancelled: "elle a été annulée"
+  incomplete_unprobed: "certaines adresses n’ont pas pu être interrogées"
+  discovery_failed: "échec de la découverte : %{error}"
+  discovery_cancelled: "la découverte a été annulée"
+  inspection_registry: "impossible de créer le registre d’inspection des appareils : %{error}"
+  inspection_cancelled: "l’inspection des appareils a été annulée"
+  inspection_deadline: "l’inspection des appareils a dépassé son délai de rapport de %{deadline}"
+  inspection_report_limit: "le rapport d’inspection dépasse sa limite pour %{field} : %{actual}, maximum %{maximum}"
+  inspection_failed: "l’inspection a échoué pour %{failed} %{devices}"
+  of_discovered_devices:
+    one: "sur %{count} appareil découvert"
+    other: "sur %{count} appareils découverts"
+  no_tuners: "aucun tuner HDHomeRun trouvé"
+  inspection_no_locator: "problème d’inspection : %{device} n’a aucun localisateur HTTP actuellement pris en charge"
+  inspection_locators_failed: >-
+    problème d’inspection : %{device} a échoué sur chaque localisateur HTTP pris en charge ; %{tried}
+  locators_tried:
+    one: "%{count} localisateur essayé"
+    other: "%{count} localisateurs essayés"
+
 navigation:
   devices: "Appareils"
   channels: "Chaînes"
