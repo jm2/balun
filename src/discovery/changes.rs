@@ -312,8 +312,17 @@ impl fmt::Debug for InterfaceInventory {
 
 mod observation;
 
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    windows
+))]
 mod watch;
+
+// The poller is target-independent so every test lane runs it.
+#[cfg(any(target_os = "android", test))]
+mod android;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -328,12 +337,19 @@ mod route_socket;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(target_os = "android")]
+pub use android::AndroidNetworkChangeWatcher;
 #[cfg(target_os = "linux")]
 pub use linux::LinuxNetworkChangeWatcher;
 #[cfg(target_os = "macos")]
 pub use macos::MacosNetworkChangeWatcher;
 pub use observation::{ObservationGate, ObservationGeneration, ObservationState, ObservationWatch};
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    windows
+))]
 pub use watch::NetworkChangeWatchError;
 #[cfg(windows)]
 pub use windows::WindowsNetworkChangeWatcher;

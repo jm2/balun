@@ -2,7 +2,10 @@
 //!
 //! Each platform watcher subscribes to its operating-system notifications
 //! first, reads the interface baseline second, and then hands both to
-//! [`deliver_bursts`]. Notifications arrive as a kind recorded in
+//! [`deliver_bursts`]; Android, whose kernel notifications an app cannot
+//! subscribe to, polls the inventory instead and reports each difference the
+//! same way.
+//! Notifications arrive as a kind recorded in
 //! [`EventKinds`] followed by a wake-up on a small channel; every burst of
 //! wake-ups is coalesced, the inventory is re-read, and one
 //! [`NetworkChange`] naming what each interface lost is sent.
@@ -43,6 +46,8 @@ pub enum NetworkChangeWatchError {
 
 /// What one raw operating-system notification reported.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// Android's poller reports only inventory changes.
+#[cfg_attr(all(target_os = "android", not(test)), allow(dead_code))]
 pub(super) enum ChangeKind {
     /// An interface appeared, disappeared, or changed state.
     Link,
@@ -55,14 +60,21 @@ pub(super) enum ChangeKind {
     /// notification, it matters only when the inventory changed.
     #[cfg(any(windows, test))]
     Refresh,
+    /// A poll found the interface inventory changed since the poll before.
+    /// That is a change, so readiness is revoked where it is recorded; like
+    /// an address notification, it is delivered only if the inventory still
+    /// differs from the baseline when its burst closes.
+    #[cfg(any(target_os = "android", test))]
+    Inventory,
 }
 
 /// Records whether anything other than an address notification arrived, so
 /// a burst of address-lifetime refreshes can be recognized, and revokes
-/// observation readiness at once for a link or route notification, which is
-/// always a change. Any recorded notification also blocks declaring a new
-/// ready generation until its burst is taken, without revoking one already
-/// ready: an address refresh is judged by the inventory re-read.
+/// observation readiness at once for a link or route notification or a
+/// polled inventory change, each of which is always a change. Any recorded
+/// notification also blocks declaring a new ready generation until its burst
+/// is taken, without revoking one already ready: an address refresh is judged
+/// by the inventory re-read.
 #[derive(Debug, Default)]
 pub(super) struct EventKinds {
     beyond_addresses: AtomicBool,
@@ -85,9 +97,14 @@ impl EventKinds {
     /// the watcher, so every notification of a delivered burst is counted.
     pub(super) fn record(&self, kind: ChangeKind) {
         self.pending.store(true, Ordering::Release);
-        if matches!(kind, ChangeKind::Link | ChangeKind::Route) {
-            self.beyond_addresses.store(true, Ordering::Release);
-            self.revoke();
+        match kind {
+            ChangeKind::Link | ChangeKind::Route => {
+                self.beyond_addresses.store(true, Ordering::Release);
+                self.revoke();
+            }
+            #[cfg(any(target_os = "android", test))]
+            ChangeKind::Inventory => self.revoke(),
+            _ => {}
         }
     }
 
@@ -275,7 +292,7 @@ async fn revoke_if_changed<R>(
 }
 
 /// Read the inventory on the blocking pool; `None` when it cannot be read.
-async fn read_off_runtime<R>(read: &R) -> Option<InterfaceInventory>
+pub(super) async fn read_off_runtime<R>(read: &R) -> Option<InterfaceInventory>
 where
     R: Fn() -> io::Result<InterfaceInventory> + Clone + Send + 'static,
 {
@@ -388,6 +405,20 @@ mod tests {
         }
         // Kinds without a gate only classify.
         EventKinds::default().record(ChangeKind::Link);
+    }
+
+    #[test]
+    fn a_polled_inventory_change_revokes_at_once_but_is_judged_by_the_re_read() {
+        let gate = ObservationGate::new();
+        let kinds = EventKinds::revoking(gate.clone());
+        gate.establish();
+        kinds.record(ChangeKind::Inventory);
+        assert_eq!(gate.state(), ObservationState::Unavailable);
+        assert!(kinds.notification_pending());
+        assert!(!kinds.change_pending());
+        // Like an address, it is delivered only if the inventory differs.
+        assert!(!kinds.take_beyond_addresses());
+        assert!(!kinds.notification_pending());
     }
 
     #[test]

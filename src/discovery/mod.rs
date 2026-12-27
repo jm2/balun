@@ -10,11 +10,18 @@ mod subnet;
 mod typed_subnet;
 mod types;
 
+#[cfg(target_os = "android")]
+pub use changes::AndroidNetworkChangeWatcher;
 #[cfg(target_os = "linux")]
 pub use changes::LinuxNetworkChangeWatcher;
 #[cfg(target_os = "macos")]
 pub use changes::MacosNetworkChangeWatcher;
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    windows
+))]
 pub use changes::NetworkChangeWatchError;
 #[cfg(windows)]
 pub use changes::WindowsNetworkChangeWatcher;
