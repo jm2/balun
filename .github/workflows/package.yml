@@ -146,8 +146,13 @@ jobs:
       - name: Reopen and validate the completed bundle
         run: build-aux/flatpak/validate-bundle-compliance.sh balun-linux-${{ matrix.arch }}.flatpak
 
-      - name: Probe the packaged runtime for the playback factories
-        run: build-aux/flatpak/validate-bundle-runtime.sh balun-linux-${{ matrix.arch }}.flatpak
+      - name: Test the installed-bundle probe
+        run: bash build-aux/flatpak/test-bundle-runtime.sh
+
+      # A fresh installation, with the related refs Flatpak installs for a user: the probe
+      # needs a decoder for each broadcast format from the runtime and its codecs-extra.
+      - name: Probe the installed bundle for the playback factories and broadcast decoders
+        run: build-aux/flatpak/validate-bundle-runtime.sh --decoders balun-linux-${{ matrix.arch }}.flatpak
 
       - name: Upload internal candidate bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -504,6 +509,105 @@ jobs:
           path: dist/balun-x86_64.pkg.tar.zst
           if-no-files-found: error
           retention-days: 7
+
+  # Each Linux package, installed as a user would install it in a clean container of its
+  # distribution, must bring a software MPEG-2, H.264, AC-3, and AAC decoder and decode the
+  # repository's fixtures (build-aux/linux/probe-package-decoders.sh). The containers start
+  # from the build jobs' pinned images, with nothing installed: checkout downloads the
+  # repository without git.
+  linux-deb-probe:
+    name: Debian ${{ matrix.deb_arch }} package decoder probe
+    needs: linux-deb
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    container:
+      image: debian:sid@sha256:c1acdb109bacb5adf0f2078892ac177ee2e2ce6f88e96c5b743998b5489d36a9
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            deb_arch: amd64
+          - runner: ubuntu-24.04-arm
+            deb_arch: arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Test the decoder probes
+        run: bash build-aux/linux/test-probe-decoders.sh
+
+      - name: Download the Debian package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: balun-${{ matrix.deb_arch }}-deb-${{ inputs.version }}
+          path: dist
+
+      - name: Install the Debian package with its recommendations and probe its decoders
+        run: bash build-aux/linux/probe-package-decoders.sh deb dist/balun-${{ matrix.deb_arch }}.deb
+
+  linux-rpm-probe:
+    name: RPM ${{ matrix.rpm_arch }} package decoder probe
+    needs: linux-rpm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    container:
+      image: fedora:44@sha256:43b29f65a41eb9c35e1cd5323e3bdf3b655c2357a9f4f1ff2f9c2798e5045d80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rpm_arch: x86_64
+          - runner: ubuntu-24.04-arm
+            rpm_arch: aarch64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Test the decoder probes
+        run: bash build-aux/linux/test-probe-decoders.sh
+
+      - name: Download the RPM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: balun-${{ matrix.rpm_arch }}-rpm-${{ inputs.version }}
+          path: dist
+
+      - name: Install the RPM with its weak dependencies and the Cisco repository and probe its decoders
+        run: bash build-aux/linux/probe-package-decoders.sh rpm dist/balun-${{ matrix.rpm_arch }}.rpm
+
+  linux-arch-probe:
+    name: Arch Linux x86_64 package decoder probe
+    needs: linux-arch
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    container:
+      image: archlinux:base-devel@sha256:4894f5a268c696fad671966f383175a13faf433c9d9c88cdd4e32eaa2d18838b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Test the decoder probes
+        run: bash build-aux/linux/test-probe-decoders.sh
+
+      - name: Download the Arch package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: balun-x86_64-arch-${{ inputs.version }}
+          path: dist
+
+      - name: Install the Arch package and probe its decoders
+        run: bash build-aux/linux/probe-package-decoders.sh arch dist/balun-x86_64.pkg.tar.zst
 
   android:
     name: Android package candidate
