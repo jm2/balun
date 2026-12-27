@@ -3,9 +3,10 @@
 //!
 //! The stream side plays one channel at a time the way the playback session
 //! does: the predecessor's connection is closed and its handler has finished
-//! before the successor's request is sent. The fake does not answer 503 for an
-//! exhausted tuner, so the proof is that no two stream requests are ever open
-//! at once, which is when a one-tuner device would refuse.
+//! before the successor's request is sent. Like a real one-tuner device, the
+//! fake answers 503 to a request while its tuner serves another stream, so the
+//! proof is both that no two stream requests are ever open at once and that the
+//! device never refused one.
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
@@ -178,6 +179,7 @@ fn most_open(events: &[StreamEvent]) -> usize {
     for event in events {
         match event.kind {
             StreamEventKind::Connected => open += 1,
+            StreamEventKind::Busy => {}
             StreamEventKind::Closed => open = open.saturating_sub(1),
         }
         most = most.max(open);
@@ -316,6 +318,11 @@ async fn ten_channel_steps_within_a_second_tune_the_one_tuner_once() {
         most_open(&events),
         1,
         "the one tuner never serves two streams, so it never answers 503"
+    );
+    assert_eq!(
+        count(&events, StreamEventKind::Busy),
+        0,
+        "the device never refused a stream as busy"
     );
     assert_eq!(
         count(&events, StreamEventKind::Closed),

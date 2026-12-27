@@ -572,9 +572,9 @@ successor connects. Until then the playing channel keeps playing; a step back to
 window passes keeps it rather than tuning it again. Stop, a direct activation, a lineup or device
 change, and close drop a pending step. Paused-clock tests prove the window, and a fake-device test
 drives ten steps within one second through the controller against one tuner: one tune request,
-and never two streams open at once. The loopback fake device does not answer 503 for an
-exhausted tuner, so the absence of a 503 on real hardware is proven by that non-overlap rather
-than observed; a PRIME check of ten presses within a second remains hardware evidence.
+and never two streams open at once. Like a real device, the loopback fake answers 503 to a
+stream request while every tuner serves a stream, and the test also shows it never did. A PRIME
+check of ten presses within a second remains hardware evidence.
 
 ## Synthetic display-backed acceptance
 
@@ -655,7 +655,9 @@ device: a UDP discovery responder on an ephemeral loopback port advertising a
 checksum-valid identity and the fake's metadata origin, identity-checked
 `discover.json`/`lineup.json` responses on an ephemeral loopback port, and an
 MPEG-TS stream server on the fixed device stream port that records per-path
-connection open and close instants. Because an unprivileged test process
+connection open and close instants, and answers `503 Service Unavailable` while
+each advertised tuner serves a stream, until that stream's handler sees the
+client close. Because an unprivileged test process
 cannot bind port 80, a test-only exemption accepts exactly the installed
 loopback fake metadata port — and nothing else — in place of the production
 port-80 policy for the device's lifetime. Because Windows can reserve the

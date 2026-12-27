@@ -425,6 +425,13 @@ mod tests {
             .map(|event| event.path)
             .collect();
         assert_eq!(paths, ["/auto/v4.1", "/auto/v5.1"]);
+        assert!(
+            device
+                .stream_events()
+                .iter()
+                .all(|event| event.kind != StreamEventKind::Busy),
+            "the one tuner never refused a stream as busy"
+        );
 
         session.shut_down().expect("shut the session down");
         drop(_owner);
@@ -514,6 +521,13 @@ mod tests {
             .map(|event| event.path)
             .collect();
         assert_eq!(paths, ["/auto/v4.1", "/auto/v5.1", "/auto/v4.1"]);
+        assert!(
+            device
+                .stream_events()
+                .iter()
+                .all(|event| event.kind != StreamEventKind::Busy),
+            "each successor reached the one tuner after its predecessor released it"
+        );
 
         session.shut_down().expect("shut the session down");
         drop(_owner);

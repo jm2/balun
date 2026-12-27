@@ -8,6 +8,10 @@
 //! every test in one process, where the in-file port lock is sufficient.
 //! Nothing here contacts an external network, resolves a name, or opens a
 //! tuner.
+//!
+//! Like a real device, the fake refuses a stream request with
+//! `503 Service Unavailable` while each of its tuners is serving a stream.
+//! A tuner is free again once its handler has seen the client close.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -126,6 +130,9 @@ pub(crate) struct FakeChannelSpec {
 pub(crate) enum StreamEventKind {
     /// The handler parsed a stream request path.
     Connected,
+    /// The handler answered `503 Service Unavailable`, because every tuner
+    /// was serving a stream. `Closed` still follows.
+    Busy,
     /// The handler finished serving the connection.
     Closed,
 }
@@ -227,10 +234,15 @@ impl FakeHdhrDevice {
             let connection_events = Arc::clone(&events);
             let workers = Arc::clone(&stream_workers);
             let channels = channels.to_vec();
+            let tuners = Arc::new(Tuners {
+                count: usize::from(tuner_count),
+                in_use: AtomicUsize::new(0),
+            });
             thread::spawn(move || {
                 accept_stream_connections(
                     &stream_listener,
                     &channels,
+                    &tuners,
                     &connection_events,
                     &workers,
                     &stop,
@@ -398,9 +410,44 @@ fn serve_metadata_request(
     let _ = stream.flush();
 }
 
+/// The device's tuners: how many there are and how many serve a stream.
+struct Tuners {
+    count: usize,
+    in_use: AtomicUsize,
+}
+
+impl Tuners {
+    /// Take a free tuner for one stream, or `None` when all are in use.
+    fn claim(self: &Arc<Self>) -> Option<TunerClaim> {
+        let mut in_use = self.in_use.load(Ordering::Acquire);
+        while in_use < self.count {
+            match self.in_use.compare_exchange_weak(
+                in_use,
+                in_use + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(TunerClaim(Arc::clone(self))),
+                Err(current) => in_use = current,
+            }
+        }
+        None
+    }
+}
+
+/// One tuner serving one stream, freed when dropped.
+struct TunerClaim(Arc<Tuners>);
+
+impl Drop for TunerClaim {
+    fn drop(&mut self) {
+        self.0.in_use.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 fn accept_stream_connections(
     listener: &TcpListener,
     channels: &[FakeChannelSpec],
+    tuners: &Arc<Tuners>,
     events: &Arc<Mutex<Vec<StreamEvent>>>,
     workers: &Arc<Mutex<Vec<JoinHandle<()>>>>,
     stop: &Arc<AtomicBool>,
@@ -418,10 +465,12 @@ fn accept_stream_connections(
                 let handler_events = Arc::clone(events);
                 let handler_live = Arc::clone(&live_handlers);
                 let handler_channels = channels.to_vec();
+                let handler_tuners = Arc::clone(tuners);
                 let handler = thread::spawn(move || {
                     serve_stream_connection(
                         stream,
                         &handler_channels,
+                        &handler_tuners,
                         &handler_events,
                         &handler_stop,
                     );
@@ -443,6 +492,7 @@ fn accept_stream_connections(
 fn serve_stream_connection(
     mut stream: TcpStream,
     channels: &[FakeChannelSpec],
+    tuners: &Arc<Tuners>,
     events: &Mutex<Vec<StreamEvent>>,
     stop: &AtomicBool,
 ) {
@@ -458,15 +508,27 @@ fn serve_stream_connection(
         .iter()
         .find(|spec| format!("/auto/v{}", spec.guide_number) == path)
     {
-        match spec.body {
-            FakeStreamBody::FixtureOnce => serve_fixture_once(&mut stream, stop),
-            FakeStreamBody::FixtureRepeat => serve_fixture_repeat(&mut stream, stop),
-            FakeStreamBody::NullTrickle => serve_null_trickle(&mut stream, stop),
-            FakeStreamBody::NotFound => {
-                let bytes = response("404 Not Found", &[("Content-Length", "0".to_owned())], b"");
-                let _ = stream.write_all(&bytes);
-                let _ = stream.flush();
+        if matches!(spec.body, FakeStreamBody::NotFound) {
+            let bytes = response("404 Not Found", &[("Content-Length", "0".to_owned())], b"");
+            let _ = stream.write_all(&bytes);
+            let _ = stream.flush();
+        } else if let Some(_tuner) = tuners.claim() {
+            // The claim ends with this block, before `Closed` is recorded.
+            match spec.body {
+                FakeStreamBody::FixtureOnce => serve_fixture_once(&mut stream, stop),
+                FakeStreamBody::FixtureRepeat => serve_fixture_repeat(&mut stream, stop),
+                FakeStreamBody::NullTrickle => serve_null_trickle(&mut stream, stop),
+                FakeStreamBody::NotFound => {}
             }
+        } else {
+            record_event(events, &path, StreamEventKind::Busy);
+            let bytes = response(
+                "503 Service Unavailable",
+                &[("Content-Length", "0".to_owned())],
+                b"",
+            );
+            let _ = stream.write_all(&bytes);
+            let _ = stream.flush();
         }
     } else {
         let bytes = response("404 Not Found", &[("Content-Length", "0".to_owned())], b"");
@@ -957,6 +1019,93 @@ mod tests {
                 .any(|event| event.path == "/auto/v4.1" && event.kind == StreamEventKind::Closed)
         });
         assert!(observed);
+    }
+
+    #[test]
+    fn a_stream_beyond_the_tuner_count_is_refused_busy_until_a_tuner_is_free() {
+        let device = FakeHdhrDevice::start(
+            1,
+            &[
+                FakeChannelSpec {
+                    guide_number: "7.1",
+                    guide_name: "FAKE REPEAT",
+                    drm: false,
+                    body: FakeStreamBody::FixtureRepeat,
+                },
+                FakeChannelSpec {
+                    guide_number: "9.1",
+                    guide_name: "FAKE MISSING",
+                    drm: false,
+                    body: FakeStreamBody::NotFound,
+                },
+            ],
+        );
+        let head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: video/mpeg\r\n\r\n";
+        let busy: &[u8] =
+            b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+        let open = |path: &str| {
+            let mut stream =
+                TcpStream::connect(STREAM_TARGET).expect("connect to the fake stream server");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("bound the test client read");
+            write!(
+                stream,
+                "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:5004\r\n\r\n"
+            )
+            .expect("send the stream request");
+            stream
+        };
+
+        let mut first = open("/auto/v7.1");
+        let received = read_until(&mut first, head.len(), Duration::from_secs(10));
+        assert_eq!(
+            received,
+            head.as_bytes(),
+            "the one tuner serves the first stream"
+        );
+
+        // Every tuner is serving, so the same or another channel is refused,
+        // while a missing channel, which needs no tuner, is still a 404.
+        for path in ["/auto/v7.1", "/auto/v7.1"] {
+            let mut refused = open(path);
+            let received = read_until(&mut refused, busy.len() + 1, Duration::from_secs(10));
+            assert_eq!(received, busy);
+        }
+        let mut missing = open("/auto/v9.1");
+        let received = read_until(&mut missing, 64, Duration::from_secs(10));
+        assert!(received.starts_with(b"HTTP/1.1 404 Not Found\r\n"));
+        assert!(
+            device.wait_for_stream_events(Duration::from_secs(5), |events| {
+                events
+                    .iter()
+                    .filter(|event| event.kind == StreamEventKind::Closed)
+                    .count()
+                    == 3
+            })
+        );
+        let events = device.stream_events();
+        let busy_events: Vec<_> = events
+            .iter()
+            .filter(|event| event.kind == StreamEventKind::Busy)
+            .map(|event| event.path.as_str())
+            .collect();
+        assert_eq!(busy_events, ["/auto/v7.1", "/auto/v7.1"]);
+
+        // Once the device has seen the first stream close, its tuner is free.
+        drop(first);
+        assert!(
+            device.wait_for_stream_events(Duration::from_secs(5), |events| {
+                events
+                    .iter()
+                    .filter(|event| event.kind == StreamEventKind::Closed)
+                    .count()
+                    == 4
+            })
+        );
+        let mut again = open("/auto/v7.1");
+        let received = read_until(&mut again, head.len(), Duration::from_secs(10));
+        assert_eq!(received, head.as_bytes());
     }
 
     #[test]
