@@ -136,8 +136,10 @@ H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays pause
   builder/input identity to final artifact digests, publish verifiable
   attestations, and test mismatched source or payload rejection.
   Landed 2026-12-12: every release file has a GitHub attestation naming `release.yml`, the tag,
-  its commit, and a GitHub-hosted runner, verified as users verify it before the draft. Open:
-  native build input identity (H2.2) and an automated mismatch test.
+  its commit, and a GitHub-hosted runner, verified as users verify it before the draft.
+  Landed 2026-12-27: `scripts/test-verify-release-provenance.sh` verifies v0.3.0's committed
+  attestation offline and requires that another commit, tag, repository, or payload, or an
+  unattested file, is refused. Open: native build input identity (H2.2).
 
 - [ ] **H2.4 — Contain native archive inspection.** After [member preflight](linux-archive-snapshots.md),
   add native parser isolation and extraction/header-query budgets. Retain the
