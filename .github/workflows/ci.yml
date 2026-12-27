@@ -460,6 +460,8 @@ jobs:
         run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
       - name: Test desktop bridge
+        env:
+          BALUN_REQUIRE_GST_FACTORIES: '1'
         run: cargo test --locked --features desktop --all-targets
 
       - name: Install the fixed coverage compiler and matching LLVM tools
@@ -677,6 +679,8 @@ jobs:
       # copies are separate processes on macOS, so concurrent saves matter).
       - name: Test desktop library and settings session on macOS
         if: runner.os == 'macOS'
+        env:
+          BALUN_REQUIRE_GST_FACTORIES: '1'
         run: |
           cargo test --locked --features desktop --lib
           cargo test --locked --features desktop --bin balun settings_session
@@ -689,6 +693,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
+          BALUN_REQUIRE_GST_FACTORIES: '1'
           MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
           TMPDIR: ${{ runner.temp }}
         run: ./scripts/build-windows.ps1 -Test
