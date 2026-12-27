@@ -1160,12 +1160,17 @@ mod tests {
         assert_eq!(events[1].kind, StreamEventKind::Closed);
     }
 
+    /// Read exactly `wanted` bytes, or fewer if the server closes or the
+    /// deadline passes. TCP keeps no write boundaries, and a stack that
+    /// coalesces small writes (as Windows CI did) delivers several in one read,
+    /// so no read asks for more than is still wanted.
     fn read_until(stream: &mut TcpStream, wanted: usize, timeout: Duration) -> Vec<u8> {
         let deadline = Instant::now() + timeout;
         let mut received = Vec::with_capacity(wanted);
         let mut buffer = [0_u8; 4_096];
         while received.len() < wanted && Instant::now() < deadline {
-            match stream.read(&mut buffer) {
+            let limit = (wanted - received.len()).min(buffer.len());
+            match stream.read(&mut buffer[..limit]) {
                 Ok(0) => break,
                 Ok(count) => received.extend_from_slice(&buffer[..count]),
                 Err(error) if is_timeout(&error) => {}
