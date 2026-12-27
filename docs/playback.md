@@ -469,6 +469,13 @@ to operating-system policy and never prevent an explicit user shutdown.
 requiring another broadcast discovery. It stops playback on command admission and creates a new
 lineup generation. The action is available after success or failure and disabled while loading.
 
+The channel list applies each published lineup by ChannelKey. A channel that is still listed
+keeps its row, with a changed name or flag redrawn in place, and only the rows that were added,
+removed, or moved are changed in the model, so a long lineup keeps its scroll position, keyboard
+focus, and highlight. A highlight whose channel disappears or becomes protected is cleared, never
+moved to another channel. A 400-row test bounds a one-channel change to one model change, and a
+display smoke checks the highlight, scroll position, and redraw.
+
 ## Synthetic display-backed acceptance
 
 The synthetic acceptance is one ignored desktop integration test which is compiled by ordinary

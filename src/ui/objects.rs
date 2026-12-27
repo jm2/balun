@@ -176,6 +176,22 @@ impl ChannelRowObject {
             .is_some_and(|projection| projection == ChannelRowProjection::from_summary(summary))
     }
 
+    /// Show `summary`'s name and flags in place, keeping this object and so
+    /// the list row GTK built for it. Identity never changes: a summary for
+    /// another ChannelKey leaves the row alone. Returns whether it changed.
+    pub(crate) fn refresh(&self, summary: &ChannelSummary) -> bool {
+        if self.key().as_ref() != Some(summary.key()) || self.matches(summary) {
+            return false;
+        }
+        let projection = ChannelRowProjection::from_summary(summary);
+        self.imp().number.replace(projection.number);
+        self.imp().name.replace(projection.name);
+        self.imp().favorite.set(projection.favorite);
+        self.imp().drm.set(projection.drm);
+        self.imp().hd.set(projection.hd);
+        true
+    }
+
     #[must_use]
     pub(crate) fn key(&self) -> Option<ChannelKey> {
         self.imp().key.borrow().clone()
@@ -226,6 +242,29 @@ mod tests {
         assert!(row.matches(&summary));
         let unfavorited = ChannelSummary::new(key, "News".to_owned(), false, false, true).unwrap();
         assert!(!row.matches(&unfavorited));
+    }
+
+    #[test]
+    fn channel_row_refreshes_its_name_and_flags_in_place_but_never_its_key() {
+        let key = ChannelKey::new(device_id(), GuideNumber::new("5.1").unwrap());
+        let summary = |name: &str, favorite, drm| {
+            ChannelSummary::new(key.clone(), name.to_owned(), favorite, drm, true).unwrap()
+        };
+        let row = ChannelRowObject::from_summary(&summary("News", false, false));
+        assert!(!row.refresh(&summary("News", false, false)));
+        assert!(row.refresh(&summary("Weather", true, true)));
+        assert_eq!(row.name(), "Weather");
+        assert!(row.is_favorite());
+        assert!(row.is_drm());
+        assert!(row.matches(&summary("Weather", true, true)));
+
+        let other = ChannelKey::new(device_id(), GuideNumber::new("6.1").unwrap());
+        let stranger =
+            ChannelSummary::new(other, "Sports".to_owned(), false, false, false).unwrap();
+        assert!(!row.refresh(&stranger));
+        assert_eq!(row.key(), Some(key.clone()));
+        assert_eq!(row.number(), "5.1");
+        assert_eq!(row.name(), "Weather");
     }
 
     #[test]

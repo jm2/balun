@@ -334,6 +334,12 @@ dbus-run-session -- \
 dbus-run-session -- \
     timeout --signal=TERM --kill-after=5s 30s \
     cargo test --locked --features desktop --bin balun \
+        ui::channel_sidebar::tests::keyed_lineup_diff_keeps_selection_scroll_and_redraws_changed_rows -- \
+        --exact --ignored --nocapture
+
+dbus-run-session -- \
+    timeout --signal=TERM --kill-after=5s 30s \
+    cargo test --locked --features desktop --bin balun \
         ui::device_sidebar::tests::device_sidebar_accessibility_contract -- \
         --exact --ignored --nocapture
 

@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   language's plural forms. The new translations still need review by native speakers.
 - `balun-discover` help and messages, and Balun's app-menu entry and software-center listing, are
   translated into all thirteen languages; the tool's report lines stay English for scripts.
+- A changed channel lineup updates only the channels that changed, so a long channel list keeps
+  its scroll position and highlighted channel.
 
 ## [0.3.0] — 2026-12-23
 
