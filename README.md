@@ -599,12 +599,13 @@ Push an annotated `v` tag on a commit of `main` and run the **Release candidate*
 `gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`. Tag signing is deferred (H2.1); releases
 use unsigned annotated tags by maintainer approval. The workflow repeats the check, builds and
 checks every artifact from that one commit with the canary's jobs, verifies the exact inventory,
-attests each artifact's build provenance and verifies it as users would, and creates a draft
-GitHub release with `SHA256SUMS.txt` and the changelog section as its notes. It refuses to touch a
-release that is already published, or a draft holding other files; publishing the draft is a manual
-step. The APK is signed with the key in the `android-release` environment (`ANDROID_KEYSTORE`,
-base64, and `ANDROID_KEYSTORE_PASSWORD`), which only the `main` branch and `v*` tags can use;
-without it, no release is made.
+attests each artifact's build provenance and verifies it as users would
+(`scripts/verify-release-provenance.sh`, whose test shows that another commit, tag, repository, or
+payload is refused), and creates a draft GitHub release with `SHA256SUMS.txt` and the changelog
+section as its notes. It refuses to touch a release that is already published, or a draft holding
+other files; publishing the draft is a manual step. The APK is signed with the key in the
+`android-release` environment (`ANDROID_KEYSTORE`, base64, and `ANDROID_KEYSTORE_PASSWORD`), which
+only the `main` branch and `v*` tags can use; without it, no release is made.
 
 ### Release component policy
 

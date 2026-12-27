@@ -339,6 +339,17 @@ jobs:
           name: release-assets-${{ needs.prepare.outputs.version }}
           path: release-assets
 
+      # Only the verifier, from the tagged commit: it is what scripts/test-verify-release-provenance.sh
+      # proves refuses another commit, tag, repository, or payload.
+      - name: Check out the provenance verifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.build_ref }}
+          path: source
+          persist-credentials: false
+          sparse-checkout: scripts/verify-release-provenance.sh
+          sparse-checkout-cone-mode: false
+
       - name: Verify every file against the tag and its commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -346,23 +357,10 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           SOURCE_SHA: ${{ needs.prepare.outputs.build_ref }}
         run: |
-          cd release-assets
           read -r -a expected_assets <<< "${RELEASE_ASSETS}"
-          for name in "${expected_assets[@]}"; do
-            # A new attestation can take a moment to be served.
-            for attempt in 1 2 3 4 5 6; do
-              if gh attestation verify "${name}" --repo "${REPOSITORY}" \
-                  --signer-workflow "${REPOSITORY}/.github/workflows/release.yml" \
-                  --source-ref "refs/tags/${TAG}" --source-digest "${SOURCE_SHA}" \
-                  --deny-self-hosted-runners > /dev/null; then
-                echo "${name}: provenance verified (refs/tags/${TAG} at ${SOURCE_SHA})"
-                continue 2
-              fi
-              sleep $(( attempt * 10 ))
-            done
-            echo "${name}: provenance does not verify for refs/tags/${TAG} at ${SOURCE_SHA}" >&2
-            exit 1
-          done
+          cd release-assets
+          ../source/scripts/verify-release-provenance.sh --repo "${REPOSITORY}" --tag "${TAG}" \
+            --source-sha "${SOURCE_SHA}" -- "${expected_assets[@]}"
 
   # The only job with a repository write token. It checks out no project or
   # build code, uses immutable action revisions only, and creates a draft
