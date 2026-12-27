@@ -293,18 +293,8 @@ jobs:
           build-aux/linux/test-package-compliance.sh
           build-aux/linux/validate-package-metadata.sh
 
-      - name: Install the pinned cargo-source generator dependencies
-        run: |
-          unset PYTHONPATH PYTHONHOME
-          python3 -m venv --without-pip "$RUNNER_TEMP/flatpak-generator"
-          python3 -m pip --python "$RUNNER_TEMP/flatpak-generator/bin/python" install \
-            --require-hashes --only-binary=:all: \
-            --requirement build-aux/flatpak/generator-lock-requirements.txt
-
-      - name: Generate cargo-sources.json from Balun's lockfile
-        run: |
-          unset PYTHONPATH PYTHONHOME
-          PYTHON="$RUNNER_TEMP/flatpak-generator/bin/python" bash build-aux/flatpak/generate-cargo-sources.sh
+      - name: Generate cargo-sources.json with the pinned generator
+        uses: ./.github/actions/flatpak-build-setup
 
       # The image preinstalls its runtimes in a read-only overlay layer, and
       # overlayfs cannot rename a lower-layer directory ("Invalid cross-device
@@ -655,26 +645,11 @@ jobs:
       - name: Set up Windows desktop build environment
         if: runner.os == 'Windows'
         id: msys2
-        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
-        env:
-          __SETUP_MSYS2_USE_MAIN_MIRROR_ONLY: 'true'
+        uses: ./.github/actions/setup-msys2
         with:
           msystem: ${{ matrix.msystem }}
-          path-type: inherit
-          update: true
-          # setup-msys2's package-cache cleanup is flaky on native ARM64.
+          package-prefix: ${{ matrix.mingw_package_prefix }}
           cache: ${{ matrix.msys_cache }}
-          install: >-
-            ${{ matrix.mingw_package_prefix }}-gtk4
-            ${{ matrix.mingw_package_prefix }}-gstreamer
-            ${{ matrix.mingw_package_prefix }}-gst-plugins-base
-            ${{ matrix.mingw_package_prefix }}-gst-plugins-good
-            ${{ matrix.mingw_package_prefix }}-gst-plugins-bad
-            ${{ matrix.mingw_package_prefix }}-gst-plugins-rs
-            ${{ matrix.mingw_package_prefix }}-gst-libav
-            ${{ matrix.mingw_package_prefix }}-libadwaita
-            ${{ matrix.mingw_package_prefix }}-pkg-config
-            ${{ matrix.mingw_package_prefix }}-toolchain
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master

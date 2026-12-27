@@ -1,0 +1,46 @@
+# The one list of MSYS2 packages the Windows desktop build, its playback probes, and its
+# package need. ci.yml's compile smoke and package.yml's Windows package both use it, so CI
+# tests the closure a release bundles.
+name: Set up the Windows desktop build environment
+description: Install MSYS2 with the GTK, libadwaita, and GStreamer packages for the Windows desktop.
+
+inputs:
+  msystem:
+    description: MSYS2 environment, CLANG64 or CLANGARM64
+    required: true
+  package-prefix:
+    description: MinGW package prefix, mingw-w64-clang-x86_64 or mingw-w64-clang-aarch64
+    required: true
+  cache:
+    description: Whether setup-msys2 caches its packages; its cache cleanup is flaky on native ARM64
+    required: true
+
+outputs:
+  msys2-location:
+    description: The MSYS2 installation root
+    value: ${{ steps.msys2.outputs.msys2-location }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install MSYS2 and the desktop packages
+      id: msys2
+      uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+      env:
+        __SETUP_MSYS2_USE_MAIN_MIRROR_ONLY: 'true'
+      with:
+        msystem: ${{ inputs.msystem }}
+        path-type: inherit
+        update: true
+        cache: ${{ inputs.cache }}
+        install: >-
+          ${{ inputs.package-prefix }}-gtk4
+          ${{ inputs.package-prefix }}-gstreamer
+          ${{ inputs.package-prefix }}-gst-plugins-base
+          ${{ inputs.package-prefix }}-gst-plugins-good
+          ${{ inputs.package-prefix }}-gst-plugins-bad
+          ${{ inputs.package-prefix }}-gst-plugins-rs
+          ${{ inputs.package-prefix }}-gst-libav
+          ${{ inputs.package-prefix }}-libadwaita
+          ${{ inputs.package-prefix }}-pkg-config
+          ${{ inputs.package-prefix }}-toolchain

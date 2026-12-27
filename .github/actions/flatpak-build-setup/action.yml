@@ -1,0 +1,23 @@
+# What a Flatpak build needs before flatpak-builder runs, shared by ci.yml and the release
+# packages: cargo-sources.json, generated from the checked-out Cargo.lock by the vendored
+# generator with its hash-pinned dependencies.
+name: Prepare the Flatpak build
+description: Generate cargo-sources.json with the pinned cargo-source generator.
+
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned cargo-source generator dependencies
+      shell: bash
+      run: |
+        unset PYTHONPATH PYTHONHOME
+        python3 -m venv --without-pip "$RUNNER_TEMP/flatpak-generator"
+        python3 -m pip --python "$RUNNER_TEMP/flatpak-generator/bin/python" install \
+          --require-hashes --only-binary=:all: \
+          --requirement build-aux/flatpak/generator-lock-requirements.txt
+
+    - name: Generate cargo-sources.json from the checked-out lockfile
+      shell: bash
+      run: |
+        unset PYTHONPATH PYTHONHOME
+        PYTHON="$RUNNER_TEMP/flatpak-generator/bin/python" bash build-aux/flatpak/generate-cargo-sources.sh

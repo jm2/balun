@@ -39,8 +39,11 @@ updates:
       interval: daily
     open-pull-requests-limit: 1
 
+  # The workflows, and the local composite actions they call.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: daily
     open-pull-requests-limit: 10
