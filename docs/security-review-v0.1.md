@@ -1,730 +1,894 @@
-# Balun v0.1 security and privacy review
+# Balun security and privacy review
 
-Reviewed: 2026-09-03 at main `8c0df0ed94b3f0db49d9baa57ab8820256f7c736` (ledger
-record P4.3). The package section also covers the Flatpak package as merged
-into main in `946a2ee`.
+- Reviewed: 2026-12-27 at commit `297baed215e2e3a9633559004afc298a26d8f5be` (ledger record
+  H3.4, [#187]).
+- Replaces: the v0.1 review of 2026-09-03 (P4.3, at `8c0df0e`), its 2026-09-04 delta check, and
+  the dated sections added after them. Each statement of theirs that is still true is restated
+  below. [History](#history) keeps the dates that explain a current boundary.
+- Contracts checked: [`plan-v0.1.md`](plan-v0.1.md) §5–§8,
+  [ADR-0001](architecture/adr-0001-discovery-playback.md),
+  [ADR-0002](architecture/adr-0002-scope-and-diagnostics.md),
+  [ADR-0003](architecture/adr-0003-retire-route-derived-discovery.md), the
+  [typed-subnet contract](typed-subnet-discovery.md), [`playback.md`](playback.md), the
+  [settings boundary](settings-file-trust.md), the
+  [native media boundary](native-media-failure-boundary.md), the
+  [release component policy](release-component-policy.md), and the contracts in
+  [`CONTRIBUTING.md`](../CONTRIBUTING.md#contracts-a-change-must-not-weaken).
 
-Contracts audited: [`plan-v0.1.md`](plan-v0.1.md) §5-§8,
-[ADR-0001](architecture/adr-0001-discovery-playback.md),
-[ADR-0002](architecture/adr-0002-scope-and-diagnostics.md),
-[`release-component-policy.md`](release-component-policy.md), and
-[`playback.md`](playback.md). Every claim names the file and function it was
-checked in. The default and `desktop` test suites, strict Clippy, and
-`cargo audit` pass with the fixes applied; the live-hardware tests were not run.
+## How to read this review
 
-## 2026-09-25 typed-subnet search (V2.4)
+Each area has four parts:
 
-V2.4 ([#206](https://github.com/jm2/balun/pull/206)) added the desktop's **Search a
-subnet** and moved `balun-discover --approved-range` onto the same
-[typed-subnet contract](typed-subnet-discovery.md). A search admits one
-canonical RFC 1918 `/23`–`/32` scope only through a consent that is bound to a
-ready network-change observation generation and consumed once
-(`SubnetSearchConsent::admit`, `src/discovery/subnet.rs`). Readiness comes only
-from a reconciled baseline and is revoked on detection; a change cancels and
-joins the search. Limits: at most 510 candidates and 1,020 requests, 15.625 ms
-pacing plus up to 25% jitter at the send boundary, 16 probes in flight, 200 ms
-per attempt, 64 devices, and 30 seconds; sockets keep broadcast disabled. The
-last admitted prefix is stored in `<profile>/subnet-prefix` (at most 64 bytes)
-under the settings file's pinned-profile checks. It never authorizes a search,
-and `settings.json` stays at schema 2. The pending H3.4 refresh covers this surface.
+- **Guaranteed now**: what the code at the reviewed commit enforces, where, and the tests or
+  scripts that fail if it stops holding.
+- **Threat boundary**: what the guarantee assumes, and what it does not cover.
+- **Accepted exceptions**: limits the maintainer accepted, with who and when, as the linked
+  document records it. An exception with no recorded approver says so.
+- **Findings**: open findings, then closed issues with what fixed them.
 
-## 2026-09-24 route-derived discovery retired (V2.9)
+Tests are named by function, with their file. Unmarked tests run in CI's `cargo test`: the Linux
+jobs run them all, and the macOS and Windows lanes run the library suites. Tests marked *display*
+run in `scripts/test-desktop-lifecycle.sh`, which the Linux desktop job runs under an isolated
+compositor. Scripts are named by path; the CI job that runs each is in `.github/workflows/`.
 
-V2.9 ([#181](https://github.com/jm2/balun/issues/181)) removed route-table-derived
-tunnel discovery under [ADR-0003](architecture/adr-0003-retire-route-derived-discovery.md).
-The route providers, approval policy and store, fresh-route gate, monitored
-runner, and interface-pinned sender reviewed below and in the H0.1 correction no
-longer exist. Findings about them are historical and need no further action. The
-approved-range scanner kept at the time was replaced a day later by V2.4's
-typed-subnet search (above), which `balun-discover --approved-range` now uses.
-Balun no longer reads or writes the `routed-approvals/` profile directory. The
-pending H3.4 refresh covers the reduced surface.
+### Checks run for this review
 
-## 2026-09-17 playback description correction
+On 2026-12-27, at the reviewed commit:
 
-The interface review found a rendering-boundary gap in
-`src/ui/player_view.rs`. Device and channel names admit printable punctuation,
-but [AdwStatusPage descriptions](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/class.StatusPage.html)
-interpret markup. Unescaped names such as `News & Weather` could make a status
-description invalid; tag-like names could alter its formatting. This affects
-the connecting message and device-specific playback failures.
+- 83 of the cited tests passed and none failed, in an Ubuntu 26.04 container with GTK 4.22 and
+  GStreamer 1.28: 38 built without the `desktop` feature and 45 with it.
+- These scripts passed on a Linux host: `scripts/test-verify-release-provenance.sh` (the real
+  file verifies; all 11 mismatches are refused), `scripts/test-release-source.sh`,
+  `scripts/check_workflow_pins.py` and `scripts/test_workflow_pins.py`,
+  `scripts/check_builder_images.py`, `scripts/check_release_rust.py`,
+  `build-aux/flatpak/test-permissions.sh`,
+  `build-aux/packaging/test-release-component-policy.sh`,
+  `scripts/test-hardware-validation-privacy.sh`, and `build-aux/linux/test-probe-decoders.sh`.
+- The branch protection of `main` and the repository's security settings were read through the
+  GitHub API.
 
-Playback descriptions now compose ordinary text and escape it exactly once at
-the widget boundary, including initial/idle/failure copy. Titles and ordinary
-labels keep their plain-text API. Parsed names and diagnostic text are unchanged.
-Pango regressions cover ampersands, formatting tags, link-like text, existing
-entities, quotes, and Unicode across every pipeline-failure category. They
-require the original rendered text and no formatting attributes. The native
-player smoke also exercises the production connecting and failure setters.
+Not run here: the *display* tests, the native macOS, Windows, and Android CI lanes, the package
+jobs, and anything that needs a tuner or an Android device. CI runs the display tests and native
+lanes on every push, and the package jobs in each release and weekly canary.
 
-This targeted fix does not complete H3.4's broader refreshed audit or H4.3's
-platform accessibility review.
+## Threat model
 
-## 2026-09-17 routed-send correction (H0.1)
+What Balun protects:
 
-The historical pre-send proof below did not cover an asynchronous send waiting
-for write readiness. [Issue #85](https://github.com/jm2/balun/issues/85) identified
-that gap. The pinned sender now waits for readiness, rechecks current authority
-(including cancellation/epoch invalidation and the deadline) and both kernel
-pin views, then attempts a synchronous nonblocking send without another await.
-Every `WouldBlock` retry repeats the same checks. This closes the pending-send
-gap without relying on cancellation-select ordering or changing packet budgets.
+- `DeviceAuth`, and any credential or query value a device might put in a URL.
+- Stream URLs.
+- The user's network topology: interfaces, addresses, routes, and the private prefixes they type.
+- Tuners. A device has few, frees one only on its own idle timer after a stream closes, and
+  answers HTTP 503 when all are busy.
+- The settings profile.
+- Release artifacts and the workflows that build them.
 
-Deterministic Linux regressions in `src/discovery/routed/linux.rs` cover a
-pending request cancelled, invalidated, or expired before readiness; a failed
-kernel pin readback; revocation after `WouldBlock`; and a valid retry sending
-exactly one datagram. The receiver reads the kernel directly to verify that
-refused attempts produce no packet. Existing monitored-runner tests retain
-reservation completion, invalidation, and cancellation coverage.
+Who it assumes:
 
-This is a targeted correction, not H3.4's refreshed audit. The historical
-summary and findings below describe their reviewed revisions; the other open
-findings in [the adopted review](archive/review-and-backlog-proposal-2026-09.md) remain
-tracked in [the active ledger](task.md).
+- Any host on the LAN, or reached through a tunnel, can answer discovery and HTTP as a tuner.
+  HDHomeRun devices offer no TLS and no device authentication. DeviceID checks pin identity and
+  send HTTP only to the responder, but nothing authenticates the responder. Every device reply is
+  untrusted input and is bounded.
+- Anyone on the network path can read and alter the cleartext UDP and HTTP the device speaks.
+- Anyone can open a pull request, and Dependabot proposes dependency updates.
+
+Out of scope: the operating system and the account owner, and other processes of the same
+account ([settings boundary](settings-file-trust.md#accepted-trust-boundary)). Also out of scope
+are downstream routers' directed-broadcast forwarding
+([delivery boundary](typed-subnet-discovery.md#approved-delivery-boundary)), native decoder code
+beyond the [H3.5 boundary](native-media-failure-boundary.md), and HDHomeRun firmware
+([`SECURITY.md`](../SECURITY.md)).
 
 ## Summary
 
-### 2026-09-17 hostname worker lifetime (H0.3)
-
-[Issue #89](https://github.com/jm2/balun/issues/89) showed that the five-second
-async timeout did not stop a system resolver job in Tokio's blocking pool;
-dropping the controller runtime could therefore wait indefinitely. System
-lookups now use separately owned threads under one process-wide four-slot
-semaphore. Admission never queues, and the worker holds its slot until it
-actually exits, including after timeout, caller cancellation, or controller
-shutdown. All controller instances and the public resolver share this limit.
-
-The OS resolver remains non-cancellable. Up to four native threads can remain
-for an unbounded duration, until their system calls return or the process
-exits. This is a bounded worker-count policy, not a claim that the OS lookup
-itself finishes within five seconds. At saturation, further names return the
-fixed `Busy` category; direct IP entry remains available. No controller Tokio
-runtime owns these jobs, so they cannot delay its destruction or window close.
-
-Workers only send to a private one-shot result channel. Timeout, dropped
-receivers, and shutdown discard late results; workers never initiate device
-probes. `hostname::resolver::tests` uses a blocked resolver and virtual time to
-prove timeout/cancellation retain admission, repeated submissions add no work,
-and capacity returns on actual exit. The controller regression keeps a resolver
-blocked past timeout, checks 100 rejected submissions, closes the controller,
-and starts a replacement that still observes the occupied slot, without a
-discovery service call. Normal address filtering and the four-address cap remain.
-
-### 2026-09-17 macOS native closure (H0.4)
-
-[Issue #86](https://github.com/jm2/balun/issues/86) reproduced a dependency under
-an arbitrary external prefix that the old final check silently accepted.
-`scripts/macos_native_closure.py` now reads bounded Mach-O headers and every
-architecture's load commands. It enumerates all regular native members, including
-scanner/query helpers, frameworks, and dynamically loaded GStreamer/pixbuf modules.
-The completed-tree component gate brackets closure inspection with its existing
-content manifests, so changes during inspection invalidate the result.
-
-Every non-system dependency must resolve to a compatible native slice inside the
-canonical app root. Loader and executable tokens use their owning contexts;
-run paths include the importing chain, and an external run-path candidate rejects
-the package even if a later bundled candidate exists. Dynamic modules must work
-under every compatible packaged executable context. Absolute non-system install
-names, bare relative names, missing dependencies, symlink escapes, malformed
-headers, and dyld environment overrides fail closed. Weak dependencies receive
-the same closure requirement. Only normalized `/usr/lib/`,
-`/System/Library/Frameworks/`, and `/System/Library/PrivateFrameworks/` install
-names may remain external: Apple supplies these from the OS, including its shared
-cache. This policy does not assert their availability on every older OS version.
-
-The packager extracts complete import strings, including spaces, and stops on
-failed copies/rewrites or an exhausted traversal. It repeats completed-tree and
-closure validation after ad-hoc signing, after the runtime probe, and on the
-read-only reopened DMG. The existing relocated playback probe now uses a checked-in
-`sandbox-exec` profile denying reads from the actual Homebrew prefix and both
-standard Homebrew roots. The app, home, and caches are relocated to a canonical
-scratch directory outside those roots; an unsuitable `TMPDIR` fails with an
-explicit diagnostic. A native fixture launches a relocated copy from a checkout
-inside the denied prefix. This is packaging evidence, not a decoder sandbox or new
-signing/provenance policy.
-
-Portable fixtures cover malformed headers, hidden fat slices, loader/run-path
-resolution, pixbuf imports, path escapes, architecture mismatch, and valid
-transitive closure. The native CI fixture compiles real Mach-O files, reproduces
-external/missing/pixbuf dependencies, proves the probe profile denies the vendor
-library, and launches the valid bundled case after deleting that external library.
-Physical packaged-tuner acceptance closed with P4.1 (v0.1.1); archive containment remains H2.4.
-
-### 2026-09-17 Windows complete-tree probe receipt (H0.5)
-
-[Issue #87](https://github.com/jm2/balun/issues/87) reproduced a changed or deleted
-non-anchor DLL retaining the four-file runtime-probe receipt. Version 3 binds the
-whole staged tree: ordinal, case-collision-checked relative paths, member types,
-file sizes, and SHA-256 content hashes, including hidden files and empty directories.
-It also binds the selected profile and local packaging helper, Cargo manifest/lock,
-component-policy file, and Inno recipe. Reparse points, hard-link aliases, unsafe
-paths, and Windows alternate data streams are refused.
-
-Manifest budgets are 65,536 members, 64 path components, 1,024 path characters,
-1 GiB per file, 4 GiB total file bytes, 16 MiB manifest text, and five minutes.
-Files are hashed in bounded chunks with a post-read size/write-time check; Windows
-opens exclude concurrent writes/deletes. The receipt itself is at most 4 KiB and
-strictly decoded as UTF-8. A pre-probe manifest must match before a receipt is
-written; final gates and the last step before invoking Inno revalidate it.
-
-The portable PowerShell regressions exercise both profiles, every former non-anchor
-class, same-size/write-time modifications, missing/extra members, aliases, policy
-changes, malformed/legacy receipts, and mutation while the probe runs. Native
-Windows CI changes only the COFF timestamp of the already-probed GStreamer core
-DLL, preserving its code/imports/exports and PE structure, verifies receipt rejection,
-restores it, and verifies acceptance again.
-
-This receipt is not an authenticity boundary against someone able to rewrite both
-payload and receipt. The separate H1.1 gate below inspects the completed installer.
-No signing identities, release attestations, or new provenance work are introduced.
-
-### 2026-09-17 Windows policy snapshot (H1.2)
-
-[Issue #92](https://github.com/jm2/balun/issues/92) identified that Windows accepted
-syntactically valid replacement policy tokens without checking the reviewed digest.
-The native Windows loader now opens the leaf with `FILE_FLAG_OPEN_REPARSE_POINT`,
-checks the opened disk-file handle's attributes, size, and single-link count, and
-shares it for reads only. A bounded byte snapshot is strictly decoded without NUL,
-hashed against the shared checksum, then parsed using the shared token/line limits.
-The digest and parser never reread a pathname. No source-directory immutability or
-parent-path trust stronger than the existing local-checkout boundary is claimed.
-
-Portable and native PowerShell regressions cover replaced/deleted tokens, invalid
-digest, malformed UTF-8, NUL, oversized bytes, aliases/reparse inputs, case-folding,
-duplicates, and each syntax limit. Routing fixtures verify refusal before downstream
-packaging tools or Cargo. The [component-policy document](release-component-policy.md)
-records the historical overclaim and the exercised replacement guarantee.
-
-### 2026-09-17 completed Windows installer payload (H1.1)
-
-[Issue #90](https://github.com/jm2/balun/issues/90) is covered by the
-[installer inspection gate](windows-installer-inspection.md). After compilation,
-a pinned non-executing tool supplies raw paths, sizes, and SHA-256 hashes for
-bounded preflight and exact comparison with staging. Only a matching manifest
-can trigger extraction into a fresh scratch directory. The extracted tree must
-match again, pass the native/resource gates and relocated runtime probe, and
-remain identical through the final check. The installer is held read-only on
-Windows and its content hash is checked before and after inspection.
-
-Portable regressions prove changed, missing, extra, escaping, conflicting,
-oversized, and unsupported member declarations cannot start extraction. They
-also exercise wrong PE architecture and mutation during the final probe. The
-document records the separate static comparison of both published v0.1.0
-installers with their ZIPs. Both native Windows CI lanes must validate the new
-implementation before merge. P4.1 installed playback and H2.4 containment for
-arbitrary untrusted native archives remain separate outcomes.
-
-### 2026-09-17 value-free JSON diagnostics (H3.1)
-
-[Issue #93](https://github.com/jm2/balun/issues/93) demonstrated that a mistyped
-JSON field could echo a secret-shaped URL through serde's error text. The earlier
-claim that these errors could never include a URL was incorrect; ignoring the
-`DeviceAuth` field did not prevent a value in another field from being echoed.
-
-Both device metadata and lineup parsing now convert serde errors immediately into
-`JsonParseError`: a fixed I/O/syntax/data/end-of-input category and numeric line/column
-positions. The original error is discarded, including its source chain. `Display`,
-`Debug`, and nested `DeviceSnapshotError`/`LineupFetchError` sources therefore cannot
-recover a device-chosen JSON value. The public category/position accessors preserve
-useful classification without changing response bounds or identity validation.
-
-Regressions prove the raw serde error would expose a synthetic credential/query URL,
-then verify its absence from parser errors, both debug formats, every nested source,
-inspection issue messages/report debug, and the actual CLI stderr writer. Cases cover
-wrong field types, arbitrary strings, malformed/truncated JSON, trailing data, ignored
-authorization fields, and an I/O source carrying the marker. No real credential is used.
-This closes the prior JSON diagnostic exception; it is not the broader H3.4 audit.
-
-### 2026-09-17 accepted native media failure boundary (H3.5)
-
-The maintainer accepted [in-process native decoding with explicit limits](native-media-failure-boundary.md).
-A native call can block the UI and close path before any timed wait is reached;
-the five-second teardown deadline is not a universal release guarantee. Native
-code shares application memory and is not confined by Rust's unsafe-code lint.
-Since V2.8 (2026-09-24) the crate forbids unsafe code on Linux and macOS and in
-every other crate root; on Windows only the IP Helper network-change module
-allows it, for three registrations and their callbacks, each with a SAFETY note.
-On Android only `src/android.rs` allows it: the entry point and its Java calls (V2.10).
-Network progress and first body bytes do not establish useful-media progress.
-Since 2026-12-27 (V2.1) a tune with no first decoded media eight seconds after its
-first bytes fails and releases its tuner; continuing media progress is not enforced.
-
-Owner: `jm2`; review before beta and after any reproduced native hang. The
-isolated startup/teardown stall fixture records why later timed waits cannot
-supply recovery. This accepted boundary supersedes unconditional teardown-bound
-wording in the historical review below. H3.4's consolidated review remains open.
-
-### Historical review summary
-
-H3.3 corrections and maintainer-approved bounded acceptances are recorded in the
-[September 17 finding dispositions](archive/discovery-low-findings-2026-09.md).
-Routed positive jitter, stricter CLI admission/reply budgets, and a distinct
-newer-schema quarantine supersede the corresponding historical findings below.
-The maintainer accepted the library-loopback and sibling-key boundaries on
-September 17, 2026, with `jm2` as owner and the linked review triggers. H3.3
-completed when these corrections and dispositions landed on `main`.
-
-H0.2 / [#88](https://github.com/jm2/balun/issues/88) also has a targeted
-[startup/retirement correction](playback.md#source-startup-and-retirement-correction-2026-09-17):
-admission and worker ownership now share one lifecycle lock, including partial
-thread-creation failures. Its deterministic overlap evidence is described there.
-The following table remains the historical September 3 review summary.
-
-| Area | Result | Section |
+| Area | Result | Open findings |
 | --- | --- | --- |
-| 1. Network admission | Pass; Low findings open | [§1](#1-network-admission) |
-| 2. Persisted state | Pass with fixes | [§2](#2-persisted-state) |
-| 3. Logs and diagnostics | Pass with fixes | [§3](#3-logs-and-diagnostics) |
-| 4. Package contents and CI | Pass with fixes | [§4](#4-package-contents-and-ci) |
-| 5. Tuner-allocation paths | Pass | [§5](#5-unexpected-tuner-allocation-paths) |
+| [1. Network admission](#1-network-admission) | Guarantees hold, each with tests | None; Android no-readiness lacks a test |
+| [2. Persisted state](#2-persisted-state) | Guarantees hold, each with tests | Low: Android device-to-device transfer |
+| [3. Logs, diagnostics, and displayed text](#3-logs-diagnostics-and-displayed-text) | Guarantees hold, each with tests | Re-audit new log sites at each review |
+| [4. Packages, CI, and release](#4-packages-ci-and-release) | Guarantees hold; repository settings have no test | H2.1–H2.4, H1.3/H1.4, [#275] |
+| [5. Tuner allocation, playback, and native code](#5-tuner-allocation-playback-and-native-code) | Guarantees hold within the H3.5 boundary | V2.1 continuing media progress |
 
-No High or Medium finding is open. "Fixed here" means the fix landed in the
-review's pull request.
+No High or Medium finding is open. Closed issues placed in this refresh: [#148] (§1), [#156]
+(§1), [#166] (§3), and [#172] (§4).
 
 ## 1. Network admission
 
-### Verified
+### Guaranteed now
 
-- The controller sends nothing on its own: `ControllerActor::new` opens no socket and
-  only `RefreshLocalDiscovery` and `DiscoverExact` reach `start_discovery`
-  (`src/controller/runtime.rs`); the window queues one local discovery at
-  launch and seeds `RediscoveryQueue` from remembered targets alone, one per
-  settled lane (`src/ui/window.rs`
-  `advance_rediscovery`, `src/controller/remembered.rs`). Remembered hostnames
-  are resolved once before their probe. Test `construction_is_inert`.
-- Local discovery is bounded per interface: `ProbeConfig::default` is 2 requests
-  with 200 ms windows, 256 datagrams, and 64 devices per socket; one socket per
-  eligible interface address (`src/discovery/local.rs` `ipv4_endpoint`,
-  `ipv6_endpoint`); replies accepted only from the probed prefix on port 65001
-  (`src/discovery/client.rs` `source_matches`, `validate_endpoint`).
-- Exact probes are unicast-only: `exact_probe_config` is 2 requests, 200 ms, 16
-  datagrams, one identity; `MAX_EXACT_DISCOVERY_TARGETS_PER_SESSION` (32) is
-  checked before I/O in `start_discovery`; `validate_address`
-  (`src/discovery/manual.rs`) refuses URLs, ports, ranges, unspecified,
-  loopback, multicast, limited broadcast, IPv4-mapped, and scoped IPv6 input.
-  `resolve_hostname` (`src/discovery/hostname.rs`) is bounded to 5 s and four
-  addresses, each revalidated through `ExactDiscoveryTarget::from_ip`.
-- Approved ranges: `ApprovedIpv4Range::new` (`src/discovery/routed.rs`) requires
-  `/24` or narrower inside RFC 1918 (`routes.rs` `wholly_rfc1918`); 256
-  candidates, 64 datagrams/s, 16 in flight, 15 s default deadline, paced in
-  `scan_approved_targets_until` with cancellation; IPv6 is never enumerated;
-  default, loopback, link-local, multicast, public, and directly connected
-  networks are excluded (`InterfacePolicy::from_snapshot`, `direct_networks`).
-- Routed runner: `MonitoredRoutedDiscovery::run_now`
-  (`src/discovery/approval/controller/runner.rs`) registers in the current
-  route and store epoch, reserves, rebaselines after its own publication,
-  re-registers in the fresh epoch, and only then builds `AdmittedRoutedScan`;
-  every datagram passes `PinnedProbeSocket::verify_before_send`
-  (`src/discovery/routed/linux.rs`), proven by
-  `pinned_probe_socket_reaches_a_loopback_responder_only_while_authority_holds`.
-- Nothing scans automatically: no timer exists, `await_replacement` only
-  rebaselines, and approval comes only from `from_user_approval` with 15 to 30
-  minute cooldowns (`src/discovery/approval.rs`). The runner has no production
-  caller yet (`allow(dead_code)`).
-- Device HTTP: `normalize_url` (`src/hdhr/http.rs`) pins every advertised host
-  to the responder with `set_ip_host` and rejects other schemes, credentials,
-  query, fragment, port 0, host mismatch, cross-origin lineup URLs, and ports
-  other than 80 and 5004; `DeviceHttpClient::new` sets `redirect::Policy::none()`,
-  `referer(false)`, `no_proxy()`, and deadlines; `get_json` caps bodies at
-  64 KiB and 4 MiB, `RawLineupVisitor` at 4096 rows. Numeric hosts mean no DNS.
-  Test `rejects_redirects_without_contacting_the_location`.
-- `balun-discover` (`main`): only the default local run, `--target`, and
-  `--approved-range` send; `--inspect` fetches `discover.json` and `lineup.json`.
+- **Nothing is sent unasked.** `ControllerActor::new` opens no socket. Only a local refresh, an
+  exact or hostname target, and a consented subnet search send (`start_discovery`,
+  `start_subnet_search`, `src/controller/runtime.rs`). The window queues one local discovery at
+  launch, then probes each remembered target once, in settled lanes (`advance_rediscovery`,
+  `src/ui/window.rs`; `src/controller/remembered.rs`). A network change expires addresses and
+  cancels an in-flight refresh; nothing rescans on its own. Tests: `construction_is_inert` and
+  `network_change_cancels_an_in_flight_local_refresh_into_idle` (`src/controller/runtime.rs`),
+  `construction_is_inert_and_subscription_is_single_use` (`src/controller/network.rs`).
+- **Local discovery is bounded per interface.** `ProbeConfig::default`
+  (`src/discovery/client.rs`) allows 2 attempts with 200 ms reply windows, 256 datagrams, and 64
+  devices per socket. There is one socket per eligible interface address; loopback and
+  point-to-point interfaces are skipped (`src/discovery/local.rs`). Only the IPv4 broadcast probe
+  enables broadcast. A reply counts only from the probed prefix on port 65001
+  (`source_matches`, `validate_endpoint`). Tests: `default_budget_matches_two_official_windows`,
+  `targeted_source_must_match_address_and_port`, and
+  `broadcast_source_must_belong_to_the_probed_interface_prefix` (`src/discovery/client.rs`).
+- **Exact targets are unicast and budgeted.** `ExactDiscoveryTarget::parse`
+  (`src/discovery/manual.rs`) bounds input size and control characters before parsing. It refuses
+  URLs, hostnames, ports, ranges, unspecified, loopback, multicast, and limited-broadcast
+  addresses, IPv4-mapped IPv6, and scoped or link-local IPv6. The desktop and
+  `balun-discover --target` share it and `ProbeConfig::exact_target`: 2 attempts, 200 ms, 16
+  datagrams, and one identity. A session admits at most 32 exact targets
+  (`MAX_EXACT_DISCOVERY_TARGETS_PER_SESSION`) before any I/O. The CLI admits its whole command
+  line, at most 32 actions and one range, before it runs any. Tests:
+  `rejects_non_unicast_and_ipv4_mapped_addresses`,
+  `rejects_hostname_url_cidr_port_and_malformed_brackets`, and
+  `input_size_and_control_characters_are_bounded_before_parsing` (`src/discovery/manual.rs`);
+  `exact_probe_budget_is_fixed_and_neighbor_friendly` (`src/controller/runtime.rs`);
+  `target_admission_and_reply_budget_match_the_desktop_boundary` and
+  `complete_cli_is_admitted_before_any_action_can_run` (`src/bin/balun-discover.rs`).
+- **Hostname lookups are bounded (H0.3).** `resolve_hostname` (`src/discovery/hostname.rs`) takes
+  names of at most 253 bytes, waits five seconds, and keeps at most four addresses, each checked
+  again as an exact target. Lookups run on owned threads under a process-wide limit of four
+  (`MAX_CONCURRENT_HOSTNAME_LOOKUPS`). Admission never queues: at the limit a name fails as
+  `Busy`. A worker keeps its slot until its system call returns, and its late result is discarded
+  and never starts a probe. No controller runtime owns these threads, so they cannot delay closing
+  the window. Tests: `timed_out_worker_keeps_its_slot_until_actual_exit`,
+  `cancelled_waiter_keeps_its_slot_and_discards_the_late_result`, and
+  `every_default_resolver_shares_the_process_wide_admission_limit`
+  (`src/discovery/hostname/resolver.rs`);
+  `timed_out_system_lookup_cannot_hold_controller_close_or_start_late_probes`
+  (`src/controller/runtime.rs`).
+- **Subnet search sends only what the user confirmed (V2.4).** A search admits one canonical RFC
+  1918 `/23`–`/32` scope (`TypedSubnetScope`, `src/discovery/typed_subnet.rs`). Admission goes
+  through a `SubnetSearchConsent` that is bound to a ready network-change observation generation
+  and consumed once (`src/discovery/subnet.rs`). Its limits:
+  - at most 510 candidates and 1,020 requests;
+  - 15.625 ms pacing plus 0–25% jitter, at the send boundary;
+  - 16 probes in flight, and one search per process;
+  - 200 ms, 16 datagrams, and one identity per candidate;
+  - 64 devices or 30 seconds end it as incomplete.
+
+  Sockets keep broadcast disabled. A send the OS classifies as a broadcast is refused and never
+  retried. Authority is checked again after readiness, before every send and retry. A detected
+  network change revokes the search and joins it before any debounce, and voids an open
+  confirmation. The desktop asks before every search; the CLI's consent waits for an observation
+  and is spent once. The contract's [implementation table](typed-subnet-discovery.md#implementation-v24)
+  maps each limit to its test. Those run for this review:
+  `a_slash_23_spends_exactly_its_budget_paced_at_the_send_boundary`,
+  `revocation_after_readiness_prevents_every_send_including_a_retry`,
+  `a_local_directed_broadcast_is_refused_before_the_socket_on_every_platform`, and
+  `consent_binds_the_scope_and_its_generation` (`src/discovery/subnet.rs`);
+  `subnet_search_without_observation_is_refused_before_any_send`,
+  `a_detected_change_revokes_and_joins_an_active_search_before_any_debounce`, and
+  `the_production_service_refuses_a_second_search_in_the_process`
+  (`src/controller/runtime.rs`);
+  `a_network_change_invalidates_an_open_or_queued_confirmation_for_good`
+  (`src/ui/subnet_search_dialog.rs`); `subnet_consent_waits_for_observation_and_is_spent_once`
+  (`src/bin/balun-discover.rs`).
+- **Network-change sources fail closed.** Linux reads rtnetlink, macOS a `PF_ROUTE` socket, and
+  Windows IP Helper notifications (`src/discovery/changes/`). Each offers subnet-search readiness
+  only from a reconciled baseline, and revokes it on detection.
+
+  Android gives an app no kernel notification, so Balun polls the interface inventory once a
+  second (`src/discovery/changes/android.rs`, V2.11):
+  - a change revokes readiness at the next poll and is delivered after the debounce;
+  - an unreadable poll revokes at once and ends the observation;
+  - an unreadable baseline fails closed.
+
+  Polling cannot see a change that moves only a route, so the Android source never offers
+  readiness (`offered_readiness`, `src/controller/network.rs`). Subnet search stays unavailable
+  there, while addresses found through a vanished interface still expire. Tests:
+  `a_polled_change_revokes_at_the_next_poll_and_is_delivered_after_the_debounce`,
+  `a_change_undone_between_two_polls_is_not_seen`,
+  `an_unreadable_poll_revokes_at_once_and_ends_the_observation`, and
+  `an_unreadable_baseline_fails_closed_before_readiness` (`src/discovery/changes/android.rs`,
+  which also compiles and runs on Linux). No test covers Android's `offered_readiness`: it
+  compiles only for Android, and Android CI builds and lints but runs no tests.
+- **Device HTTP goes only to the responder.** `normalize_url` (`src/hdhr/http.rs`) pins every
+  advertised host to the address that answered (`set_ip_host`). It refuses other schemes,
+  credentials, a query or fragment, port 0, cross-host and cross-origin lineup URLs, URLs over
+  4,096 bytes, and scoped IPv6. Metadata and lineups use port 80 (`ensure_metadata_port`), and
+  streams port 5004 (`require_port`). The fake device's loopback exemption exists only in desktop
+  test builds. `DeviceHttpClient::new` disables redirects, Referer, and proxies, with 3 s connect,
+  5 s metadata, and 10 s lineup deadlines. Bodies are capped at 64 KiB for `discover.json` and
+  4 MiB for `lineup.json`, and a lineup at 4,096 channels (`MAX_LINEUP_CHANNELS`). Numeric hosts
+  mean no DNS. Tests: `rejects_redirects_without_contacting_the_location`,
+  `rejects_cross_host_numeric_and_unsafe_urls`, `production_locators_require_the_device_http_port`,
+  `rejects_scoped_ipv6_until_the_http_transport_can_preserve_it`, and
+  `loopback_fake_device_metadata_port_is_exempt_exactly_while_installed` (`src/hdhr/http.rs`).
+- **The stream transport is Balun's own.** `StreamTransport` (`src/playback/transport.rs`) uses
+  its own client. It reads no proxy configuration, follows no redirect, and sends no Referer. It
+  speaks HTTP/1.1 with no idle pool, and has a 5 s connect deadline and 10 s header and idle-read
+  deadlines. It accepts only a credential-free HTTP URL with a numeric host
+  (`parse_private_stream_url`), and maps HTTP statuses to fixed categories. Tests:
+  `private_stream_urls_require_direct_numeric_http_without_credentials`,
+  `http_statuses_map_to_fixed_categories_without_following_redirects`, and
+  `ambient_proxy_configuration_is_never_consulted_by_the_transport`
+  (`src/playback/transport.rs`).
+- **One bad reply cannot hide other devices ([#148]).** A reply's tuner count must be 1 to 32,
+  the range device metadata accepts (`ProtocolError::InvalidTunerCount`,
+  `src/hdhr/protocol.rs`). The controller projects each device on its own (`project_devices`), so
+  an invalid reply drops only that device. Tests:
+  `response_accepts_only_tuner_counts_that_device_metadata_accepts` (`src/hdhr/protocol.rs`);
+  `one_invalid_tuner_count_is_skipped_without_hiding_other_devices` and
+  `network_change_unlists_a_device_whose_surviving_evidence_is_invalid`
+  (`src/controller/runtime.rs`). The [adversarial suites](adversarial-regressions.md) replay
+  packet, JSON, and URL corpora against the same parsers.
+
+### Threat boundary
+
+- Balun bounds what it sends and what it accepts, but cannot authenticate a tuner. A host that
+  answers from the probed prefix with a valid DeviceID is listed. It can then serve metadata,
+  lineups, and streams.
+- Subnet search bounds Balun's outbound requests, not deliveries downstream. It relies on routers
+  keeping directed-broadcast forwarding disabled (accepted below).
+- The OS resolver cannot be cancelled. Up to four lookup threads can outlive their timeout, until
+  their system calls return or the process exits.
+- Limits are per operation and per session. A user who refreshes again, or adds targets, sends
+  more within those caps.
+
+### Accepted exceptions
+
+| Exception | Accepted | Review trigger |
+| --- | --- | --- |
+| The library's `DiscoveryClient` (`invalid_target`) still accepts loopback, for real-socket fixtures and embedders. Both shipped entry points use the stricter exact-target parser. | `jm2`, 2026-09-17 ([H3.3 dispositions](archive/discovery-low-findings-2026-09.md#maintainer-approved-bounded-acceptances)) | Before beta; any new network entry point |
+| Subnet search trusts downstream routers to block directed broadcasts (option A). Balun keeps broadcast off and refuses local directed broadcasts. | `jm2`, 2026-09-18 ([delivery boundary](typed-subnet-discovery.md#approved-delivery-boundary)) | Before beta; changed routing assumptions; unexpected broadcast delivery |
+| IPv4 link-local and interior directed-broadcast addresses pass the exact-target parser. Broadcast is off, so a send the OS classifies as a broadcast fails; delivery downstream falls under the boundary above. | Recorded by the 2026-09-03 review and clarified 2026-09-18; no named approver | With the delivery boundary |
 
 ### Findings
 
-- Low, open: plan §5 and ADR-0001 promise jitter on the routed sender;
-  `target_start_spacing` is a fixed interval. The rate cap holds.
-- Low, open: `DiscoveryClient` `invalid_target` does not refuse loopback; only
-  the desktop parser does, so `balun-discover --target` can probe loopback.
-- Low, accepted: the diagnostic's exact probe uses the library default budget
-  (256 datagrams, 64 identities), and its `--approved-range` sends from an
-  unpinned socket because it is an explicit user command.
-- Low, accepted: IPv4 link-local and directed-broadcast addresses pass the
-  exact-target parser; `SO_BROADCAST` is unset, so a send the local OS classifies
-  as a broadcast fails. Clarified 2026-09-18: this does not establish downstream
-  delivery behavior. V2.4's [accepted outbound-request boundary](typed-subnet-discovery.md#approved-delivery-boundary)
-  records its downstream broadcast-blocking requirement and review before beta.
-
-### Not covered
-
-- macOS and Windows route providers (fail closed by design) and the routed
-  approval UX, still in open pull requests.
+- Open: none. Android's lack of readiness has no test (see Follow-ups, V2.11).
+- [#148] (P2) closed 2026-09-24 by [#194]: the tuner-count check and per-device projection above.
+  A notice for a controller thread that exits was left undone: no issue tracks it, and an internal
+  registry invariant failure still ends the controller (`expire_origins`). Requests then fail as
+  `ControllerStopped`, with no window-wide notice.
+- [#156] (P2) closed 2026-09-24 by [#189] and its follow-up `f6c313a`. **Forget routed approvals**
+  cancelled a running routed scan when the command was admitted. V2.9 removed routed discovery,
+  that command, and its tests the same day ([History](#2026-09-24-route-derived-discovery-retired-v29)).
 
 ## 2. Persisted state
 
-### Verified
+### Guaranteed now
 
-- `settings.json` (`src/settings/mod.rs`, `src/settings/store.rs`): pinned private
-  profile and cooperative transaction lock, no-follow opens, regular single-link
-  files, checked owner/modes on Unix and trusted inherited DACL on Windows;
-  every save preserves a newer or malformed current document. The accepted
-  [settings boundary](settings-file-trust.md) excludes shared/network profiles
-  and hostile same-account writers; one worker and two-second load/close waits
-  bound UI waiting without claiming cancellation of OS I/O. The schema uses
-  `SCHEMA_VERSION` 2, `deny_unknown_fields` on every stored struct;
-  `StoredSettingsV2` can hold only window state, remembered addresses or
-  hostnames, and DeviceID-to-name pairs; `load` refuses symlinks, non-regular
-  files, files over 64 KiB, newer schemas, and malformed documents with fixed
-  errors and leaves the file untouched; `save` is temp file, fsync, rename,
-  directory fsync. Test
-  `serialized_document_is_versioned_and_carries_no_endpoints_or_secrets`.
-- Routed approval store (`src/discovery/approval/store.rs`, Linux, library
-  only): the state holds counters, run ids, and keyed BLAKE3 fingerprints
-  (`StoredEnvelopeV1`; `fingerprint` in `approval.rs` hashes addresses,
-  prefixes, and interface names into the digest); directory 0700, files 0600,
-  owner and link-count checks on every read (`unix_entry_metadata`);
-  `publish_state_bytes` is temp, fsync, rename, directory fsync;
-  `read_state_locked` quarantines unknown fields, oversize, symlinks, and
-  invalid content without rewriting. Test `strict_round_trip_persists_no_topology`.
-- Nothing else is written by production code (grep of `fs::write`,
-  `File::create`, `OpenOptions`, `tempfile`). No type carries `DeviceAuth`
-  (`RawDeviceInfo` has no such field) and `LineupChannel` is not serializable.
-- Live-hardware captures: `write_metadata_captures`
-  (`src/playback/live_hardware.rs`) writes under `target/tmp/live-hardware/`
-  (ignored through `/target/`) model, firmware, counts, and per-channel guide
-  number, flags, and synthesized names; no address, DeviceID, name, or URL.
-- Fixtures in `tests/fixtures/hdhr/`: RFC 5737 documentation hosts, the test
-  DeviceIDs used by the unit tests, a placeholder `DeviceAuth`, synthesized
-  guide names, and header-only 404/503 captures. No private address appears
-  outside README examples and synthetic test data.
+- **`settings.json` holds no secrets or topology.** It is schema 2 (`src/settings/mod.rs`), with
+  `deny_unknown_fields` on every stored struct. `StoredSettingsV2` holds only the window's width,
+  height, and maximized state, and remembered targets, each an address or a hostname. The retired
+  `device_names` field of earlier builds is read, ignored, and never written again. Loading
+  refuses symlinks, non-regular and hard-linked files, files over 64 KiB, newer schemas, and
+  malformed documents with fixed, path-free errors, and leaves the file untouched. Tests:
+  `serialized_document_is_versioned_and_carries_no_endpoints_or_secrets`,
+  `newer_schema_is_reported_and_left_untouched`,
+  `malformed_documents_are_reported_and_left_untouched`,
+  `oversized_file_is_rejected_without_reading_it`, `symlinked_settings_file_is_rejected`,
+  `errors_are_path_free`, and `retired_device_names_from_earlier_builds_load_and_are_not_rewritten`
+  (`src/settings/mod.rs`).
+- **Saves are private and transactional (H3.2).** `SettingsStore` (`src/settings/store.rs`) pins
+  the profile on first access through `cap-std` handles. A cooperative lock covers each read,
+  check, and replace, and every save re-reads the current document and preserves a newer or
+  malformed one. A save writes a private temporary file, flushes it, renames it, and flushes the
+  directory. On Unix the store enforces the owner and owner-only modes, and clears group and other
+  bits on a legacy profile through the held handle. On Windows it requires a restrictive inherited
+  DACL. One worker thread does the I/O, with two-second load and close waits. Tests:
+  `saved_file_is_readable_by_its_owner_only` (`src/settings/mod.rs`);
+  `newer_or_malformed_document_after_startup_is_never_overwritten`,
+  `a_pinned_profile_cannot_follow_a_replacement_directory`,
+  `hard_linked_settings_or_lock_are_rejected`,
+  `a_fifo_substituted_after_inspection_cannot_block_or_be_read`,
+  `foreign_owned_directory_metadata_is_rejected`, and
+  `private_modes_are_enforced_and_legacy_owned_directories_are_tightened`
+  (`src/settings/store.rs`). The boundary's [regression evidence](settings-file-trust.md#regression-evidence-and-limits)
+  lists the rest.
+- **`subnet-prefix` never authorizes a search (V2.4).** The file holds one canonical prefix, at
+  most 64 bytes, written only after the controller admitted a search the user confirmed. It fills
+  in the dialog and nothing more. It uses the same pinned profile and checks; an invalid file is
+  ignored and left untouched, and `settings.json` stays at schema 2. Tests:
+  `the_subnet_prefix_file_holds_one_canonical_prefix_beside_an_unchanged_schema` and
+  `an_invalid_subnet_prefix_file_is_ignored_and_left_untouched` (`src/settings/mod.rs`);
+  `subnet_prefix_operations_fail_closed_like_the_settings_document` (`src/settings/store.rs`);
+  `a_sent_subnet_search_is_remembered_only_once_seen_admitted` (`src/ui/window.rs`).
+- **Nothing else is written.** Production code writes only the settings files, plus:
+  - the Windows packaged-runtime probe's fresh cache and sentinel, during the package build
+    (`src/playback/platform_runtime.rs`);
+  - Android's GLib and fontconfig caches in the app directory (`src/android.rs`).
+
+  Test-only code also writes: the desktop-metadata generator (`src/localization/desktop_entry.rs`)
+  and the live-hardware harness. Balun never reads, writes, or deletes the `routed-approvals/`
+  directory that v0.1.x kept ([retired store](settings-file-trust.md#retired-routed-approval-store-2026-09-24)).
+  No type carries `DeviceAuth`: `RawDeviceInfo` has no such field, and `LineupChannel` cannot be
+  serialized.
+- **Android keeps settings private.** Settings live in the app's private directory
+  (`<app>/.config/balun`, `src/android.rs`), and the manifest sets `android:allowBackup="false"`.
+  No test checks the manifest attribute.
+- **Captures and fixtures stay synthetic.** `write_metadata_captures`
+  (`src/playback/live_hardware.rs`) writes under the ignored `target/tmp/live-hardware/`. It
+  writes model, firmware, counts, and each channel's guide number, flags, and synthesized name;
+  it writes no address, DeviceID, name, or URL. Fixtures in `tests/fixtures/hdhr/` use
+  documentation addresses, the unit tests' DeviceIDs, a placeholder `DeviceAuth`, synthesized
+  names, and header-only 404 and 503 captures.
+
+### Threat boundary
+
+- The profile is local, private, and per user. Balun trusts the OS, the account owner, and the
+  existing configuration parent. Shared and network profiles are excluded, as are hostile
+  processes of the same account and editors that ignore the lock.
+- The store gives no confidentiality against someone who can read the profile. Remembered
+  addresses and hostnames are stored in plain text.
+- On Windows, Rust's mode checks do not attest the inherited ACL.
+- OS I/O already in progress cannot be cancelled. A save that times out may still complete.
+
+### Accepted exceptions
+
+| Exception | Accepted | Review trigger |
+| --- | --- | --- |
+| The private-profile boundary and the two-second load and close waits: a stalled save may lose the newest preferences. | `jm2`, 2026-09-17; amended for [#152] ([settings boundary](settings-file-trust.md#accepted-trust-boundary)) | Before beta; profile import, export, or sync; shared or network profiles; a changed local-user threat model |
+| Live-hardware captures keep real guide numbers, model, and firmware under the ignored `target/` tree; the fixture provenance records the renumbering applied before anything is committed. | Recorded by the 2026-09-03 review; no named approver | — |
 
 ### Findings
 
-- Low, fixed here: `settings.json` relied on the temporary file's default mode;
-  `save` now requests 0600 explicitly and a Unix test asserts it.
-- Low, open: the approval store keeps its fingerprint key beside the state it
-  protects, so the key is an anti-correlation salt for a copied state file, not
-  a secret held apart; document that threat model when P2.2 wires the store.
-- Low, open: the approval store reports a newer schema as `InvalidState`,
-  indistinguishable from corruption; add an unsupported-version reason.
-- Low, accepted: live-hardware captures keep real guide numbers, model, and
-  firmware under the ignored target tree; the fixture provenance records the
-  renumbering applied before anything is committed.
+- Low, open: for apps that target Android 12 or later, Android's
+  [backup behavior changes](https://developer.android.com/about/versions/12/behavior-changes-12#backup-restore)
+  say that on some devices `allowBackup="false"` still allows device-to-device transfer. Balun
+  targets API 36 and sets no `android:dataExtractionRules`, so remembered targets, the window
+  state, and the last subnet could move to a new device. They hold no credentials. No issue
+  tracks this.
 
-### Not covered
+## 3. Logs, diagnostics, and displayed text
 
-- Non-Unix store permissions; no permit is ever released there.
+### Guaranteed now
 
-## 3. Logs and diagnostics
+- **`DeviceAuth` is never parsed.** `RawDeviceInfo` (`src/hdhr/http.rs`) has no such field, and
+  `fetch_device_info` zeroizes the body. Test:
+  `fetches_metadata_without_referer_and_discards_device_auth` (`src/hdhr/http.rs`).
+- **JSON errors carry no device value (H3.1).** Metadata and lineup parsing turn serde errors at
+  once into `JsonParseError`, a fixed category plus line and column (`src/hdhr/json_error.rs`).
+  The original error and its source chain are discarded. Tests:
+  `original_serde_value_is_discarded_in_every_error_representation` (`src/hdhr/json_error.rs`),
+  `inspection_messages_and_debug_omit_json_value_markers` (`src/hdhr/inspection.rs`), and
+  `cli_inspection_stderr_keeps_json_category_and_position_without_values`
+  (`src/bin/balun-discover.rs`).
+- **`Debug` output redacts.** These types redact URLs, addresses, or prefixes:
+  - `LineupChannel`, `DeviceLineup`, and `DeviceSnapshot` (`src/hdhr/lineup.rs`);
+  - `DeviceSnapshotTarget` and `ResolvedDeviceSnapshot` (`src/hdhr/resolver.rs`);
+  - `StreamHandoff`, whose URI is zeroized on drop and settable only inside the crate, and
+    `StreamHandoffReceiver` (`src/controller/handoff.rs`);
+  - `DeviceHttpClient` (`src/hdhr/http.rs`) and `DiscoveryObservation`
+    (`src/discovery/client.rs`);
+  - `LocatorClaim` (`src/discovery/registry.rs`);
+  - `TypedSubnetScope` and, through it, `SubnetSearchConsent` (`src/discovery/typed_subnet.rs`,
+    `src/discovery/subnet.rs`);
+  - network-change events, which never name an interface or address.
 
-### 2026-09-17 native diagnostic correction (H3.4 slice)
+  Tests: `handoff_debug_always_redacts_the_uri` (`src/controller/handoff.rs`);
+  `stream_handoff_is_current_generation_origin_checked_and_url_redacted`
+  (`src/controller/runtime.rs`); `snapshot_and_resolution_debug_never_render_stream_urls`
+  (`src/hdhr/resolver.rs`); `observation_debug_redacts_advertised_urls`
+  (`src/discovery/client.rs`); `locator_claim_debug_redacts_advertised_urls`
+  (`src/discovery/registry.rs`); `diagnostic_formatting_cannot_echo_scope_or_rejected_input`
+  (`src/discovery/typed_subnet.rs`); `debug_output_never_names_an_interface_or_address`
+  (`src/discovery/changes.rs`); `debug_and_errors_do_not_expose_entered_topology`
+  (`src/discovery/manual.rs`).
+- **Transport errors drop the URL.** `DeviceHttpError::Transport` is built through
+  `reqwest::Error::without_url`, and `EndpointError` renders roles, addresses, and ports only.
+  Test: `transport_failures_render_without_the_endpoint` (`src/hdhr/http.rs`).
+- **Snapshots are URL-free.** `DeviceSummary` (`src/controller/state.rs`) holds the DeviceID,
+  name, model, tuner count, and socket addresses. `ChannelSummary` holds the channel key, name,
+  and flags, and status enums fail by category. `balun-discover` prints DeviceID, address,
+  method, interface, counts, name, model, and firmware; `advertised_url_summary` hides advertised
+  URLs. Test: `advertised_url_summary_never_exposes_the_value` (`src/bin/balun-discover.rs`).
+- **GStreamer never sees a device URL.** The pipeline gets only `appsrc://balun`
+  (`PIPELINE_URI`), set and read back by `GstreamerBackend::start` (`src/playback/session.rs`).
+  The transport parses the URL inside its own reader thread, and posts a failure as one integer
+  category (`FailureSink::post`, `src/playback/transport.rs`). Tests:
+  `fake_device_end_to_end_reaches_the_controller_handoff_and_transport_eos`
+  (`src/playback/fake_device_e2e.rs`); the Linux, macOS, and Windows package builds run
+  `installed_runtime_maps_the_constant_uri_to_exact_appsrc` (`src/playback/source_policy.rs`).
+- **Native diagnostics are closed labels.** Balun's native playback reports discard GStreamer
+  error and debug text and details (`src/playback/pipeline_failure.rs`). They map domains and
+  factory names to closed labels, keep only known error codes and typed counters, and accept
+  caps only from a closed media and format vocabulary with bounded integers. Stream collections
+  report at most 16 entries, and frame rates use a fixed vocabulary or `other`. Tests:
+  `emitted_native_logs_discard_plugin_text_and_stream_values` and
+  `diagnostic_caps_require_typed_bounded_fields_and_known_labels`.
+- **Log sites added up to 2026-12-27 carry closed labels and typed values:**
+  - "no usable media before the deadline" logs the deadline in milliseconds and whether video was
+    selected;
+  - "tune startup phase" logs a phase label and its elapsed microseconds;
+  - "pipeline playing" logs the latency, each audio sink's factory label and caps summary, the
+    video decoder's class (`hardware`, `software`, or `none`, `describe_decoder`), and the
+    deinterlacer's closed output and memory labels;
+  - "stream handoff refused", "stream transport failed to start", and "discovered device not
+    listed" log value-free error enums;
+  - "tune requested" logs the `ChannelKey`, a DeviceID and guide number, as ADR-0002 allows for
+    device identity.
 
-The earlier claim that a constant pipeline URI made native error text safe was
-incorrect. A plugin can put stream-derived values into errors, debug strings,
-caps fields, structure names, or stream identifiers. No actual credential leak
-was observed; synthetic secret-shaped values demonstrate the logging path.
-
-Balun's native playback reports now discard error/debug text and details, map
-domains and factory names to closed labels, and retain only known GStreamer error
-codes and typed counters. Unknown domains or out-of-table codes omit the code
-field, including codes the Rust bindings would otherwise map to `Failed`.
-Caps reports accept a closed media/format vocabulary and bounded
-integer dimensions/rates; familiar field names do not authorize arbitrary text,
-lists, or nested values. Stream collection summaries include at most 16 entries.
-Application markers report only known categories. Unknown labels become fixed
-`unknown`/`other` values. Deinterlacer reports expose the configured YADIF label
-or `other`, never an arbitrary native enum nickname.
-Their negotiated output rate uses a fixed vocabulary of standard frame-rate
-fractions; other fractions become `other`, without printing either integer.
-This changes diagnostics only, not which frame rates the pipeline can play.
-
-`emitted_native_logs_discard_plugin_text_and_stream_values` captures the actual
-tracing output for errors, warnings, missing plugins, stream collections,
-selection, application markers, and pipeline diagnostics. Fixtures poison the
-error domain and numeric code, source name, error/debug/details, caps name and fields, stream ID,
-and collection ID; known event categories remain visible and none of the markers
-appear. `diagnostic_caps_require_typed_bounded_fields_and_known_labels` rejects
-mistyped/list/oversized fields and retains known audio/video formats.
-
-This applies to Balun's tracing subscriber. Separately enabled `GST_DEBUG` and
-other native libraries' own output bypass it; it is not a native-code sandbox.
-It does not finish H3.4's consolidated review or decide H3.5's recovery policy.
-
-### Verified
-
-- Logging arrived on 2026-09-03: `tracing` with a standard-error subscriber
-  (`src/logging.rs`, `RUST_LOG`, default `balun=info`). Log lines carry closed
-  categories, the corrected native labels and numeric fields described above,
-  HTTP status codes, the `Debug` of value-free
-  error enums, and the device identity ADR-0002 allows; no logged type carries
-  `DeviceAuth`, a query value, or a stream URL, and the redacted `Debug`
-  implementations above were re-checked when the sites were added. The 17
-  production print sites
-  (`src/bin/balun-discover.rs`, `src/app.rs`, `src/ui/window.rs`,
-  `src/ui/settings_session.rs`) interpolate fixed text, counters, `SocketAddr`,
-  `DeviceId`, or value-free error enums; the opt-in `live_hardware.rs` harness
-  prints model, counts, durations, caps, and factory names only.
-- `DeviceAuth` is never deserialized: `RawDeviceInfo` (`src/hdhr/http.rs`) has
-  no such field and `fetch_device_info` zeroizes the body. Test
-  `fetches_metadata_without_referer_and_discards_device_auth`.
-- Redacting `Debug` impls: `LineupChannel`, `DeviceLineup`, `DeviceSnapshot`,
-  `DeviceSnapshotTarget`, `ResolvedDeviceSnapshot`, `StreamHandoff` (URI
-  zeroized on drop, `with_uri` crate-private), `StreamHandoffReceiver`,
-  `DeviceHttpClient`, `StorePaths`, `RouteFingerprintKey`, and now
-  `DiscoveryObservation` and `LocatorClaim`.
-- `DeviceHttpError::Transport` strips the URL with `without_url()` at all three
-  construction sites; `EndpointError` renders roles, addresses, and ports only.
-  New test `transport_failures_render_without_the_endpoint`.
-- Snapshots (`src/controller/state.rs`): `DeviceSummary` carries a locator only,
-  `ChannelSummary` no URL, and the status enums fail by category, never text.
-  `balun-discover` prints DeviceID, address, method, interface, counts, name,
-  model, and firmware; `advertised_url_summary` hides advertised URLs.
-- Playback copy: `classify_pipeline_message` (`src/playback/pipeline_failure.rs`)
-  reads only the error domain and code, the missing-plugin caps name, and the
-  transport marker's one integer; `pipeline_failure_copy`
-  (`src/ui/player_view.rs`) interpolates device and channel text only. Test
+  Test: `diagnostics_report_interlaced_frames_the_filter_passes_through`
+  (`src/playback/deinterlace.rs`).
+- **Failure copy reads only categories.** `classify_pipeline_message`
+  (`src/playback/pipeline_failure.rs`) reads only the error domain and code, the caps name of a
+  missing plugin, and the transport marker's integer. `pipeline_failure_copy`
+  (`src/ui/player_view.rs`) adds only the device and channel names. Test:
   `pipeline_failure_copy_is_exhaustive_stable_and_endpoint_free`.
-- GStreamer receives only `PIPELINE_URI`: `GstreamerBackend::start`
-  (`src/playback/session.rs`) sets and reads back `appsrc://balun` after
-  `SourcePolicy::install` has taken the handoff; `StreamTransport::start`
-  (`src/playback/transport.rs`) parses the URL inside the reader thread and
-  posts failures as one integer category (`FailureSink::post`).
+- **Device text renders literally ([#166]).** Device and channel names allow punctuation. Every
+  status-page description in the sidebars and the player goes through `src/ui/plain_text.rs`
+  (`description_markup`, `set_status_description`), which escapes once at the widget boundary.
+  The device banner, the toasts, and the dialogs' headings and bodies turn markup off. Device rows
+  use plain `set_text` and `set_tooltip_text`. Translations substitute a value once and never
+  expand placeholders inside it. Tests: `markup_metacharacters_render_literally`
+  (`src/ui/plain_text.rs`); `status_descriptions_preserve_literal_names_without_formatting` and
+  `every_failure_description_keeps_device_metadata_literal` (`src/ui/player_view.rs`);
+  `device_sidebar_accessibility_contract` (*display*, `src/ui/device_sidebar.rs`), which checks
+  the banner; `subnet_dialogs_preview_confirm_once_and_close_when_the_network_changes`
+  (*display*, `src/ui/subnet_search_dialog.rs`); `device_rows_keep_names_literal_everywhere`
+  (`src/localization/device_sidebar.rs`). No test checks the toasts' markup setting.
+- **CLI output is translated; records stay English.** `balun-discover` translates its help,
+  usage errors, and failures into all 13 catalogs, falling back to English. Failures print a
+  message, not a `Debug` dump. Its `key=value` report records stay English for scripts. Rejected
+  values are quoted with Rust's escaping, so control characters print as escapes, and placeholder
+  text in an argument is never expanded. Tests: `report_records_stay_english_in_every_locale`
+  (`src/bin/balun-discover.rs`); `help_follows_lang_and_falls_back_to_english_quietly`,
+  `usage_errors_are_translated_and_exit_with_status_one`, and
+  `rejected_values_are_quoted_inside_translated_errors` (`tests/discover_cli.rs`);
+  `interpolated_text_is_never_expanded_again` (`src/localization/cli.rs`).
+- **Packaged-hardware output is sanitized.** The opt-in packaged-hardware validator passes its
+  output through `scripts/hardware-validation-privacy.sh`, which replaces credentials, channel
+  names, addresses, DeviceIDs, and RF frequencies. Test:
+  `scripts/test-hardware-validation-privacy.sh`.
+
+### Threat boundary
+
+- Logs go to standard error through Balun's `tracing` subscriber (`src/logging.rs`; `RUST_LOG`,
+  default `balun=info`). Under ADR-0002 they and the failure copy may name a device's friendly
+  name, address, and DeviceID, and the tuned channel's guide number.
+- GStreamer's own `GST_DEBUG` output, and other native libraries' output, bypass the subscriber;
+  this is not a native-code sandbox.
+- On Android, standard output and error are copied to the system log (`copy_output_to_logcat`,
+  `src/android.rs`), so the same lines reach logcat. Two Android startup lines print GStreamer's
+  own initialization and sink-registration error text, before any stream exists.
+
+### Accepted exceptions
+
+| Exception | Accepted | Review trigger |
+| --- | --- | --- |
+| Logs, failure copy, and `balun-discover` output may name the device; `DeviceEndpoint`'s derived `Debug` shows responder-pinned URLs, and the lineup body is not zeroized. | ADR-0002, accepted 2026-09-02 | Firmware that puts credentials in lineup or stream URLs |
 
 ### Findings
 
-- Low, fixed here: the derived `Debug` of `DiscoveryObservation` and
-  `LocatorClaim` would print advertised URLs exactly as received, before the
-  HTTP layer rejects credentials and query values; both now redact, with tests.
-  No production path rendered them.
-- Low, fixed here (test only): `DeviceHttpError::Transport` depends on
-  `without_url()` at each construction site; the new test guards it.
-- Low, resolved by H3.1 on 2026-09-17: `DeviceHttpError::Json` and
-  `LineupError::Json` previously rendered serde's value-bearing message.
-  Contrary to the earlier review text, a mistyped field could include a URL
-  or secret-shaped value. Both errors now retain only category and position.
-- Accepted under ADR-0002: `DeviceEndpoint`'s derived `Debug` shows
-  responder-pinned URLs, and the lineup body is not zeroized.
+- Open: none. Re-audit each log site added after this review against the `Debug` list above.
+- [#166] (P3) closed 2026-10-24 by [#236]. The routed dialog it named had already left with V2.9.
+  The pull request turned markup off for the banner and toasts, and moved escaping into
+  `src/ui/plain_text.rs` for every status page, as described above. It extended the
+  [2026-09-17 player correction](#2026-09-17-overclaims-corrected-h31-111-125) ([#125]).
 
-### Not covered
+## 4. Packages, CI, and release
 
-- New log sites; re-audit any type first logged after this review against the
-  `Debug` list above.
+### Guaranteed now
 
-## 4. Package contents and CI
+#### Workflow tokens
 
-### Verified
+Every workflow sets a top-level token of `contents: read`, or none, and a job widens it only
+where named below. No workflow uses `pull_request_target`.
 
-- `ci.yml` and `release.yml`: top-level `permissions: contents: read`, no
-  GitHub token permission elevation in any job, `persist-credentials: false`
-  on every checkout, no secrets except Android release signing (see 2026-12-11 below),
-  no `pull_request_target`; `dtolnay/rust-toolchain` and `msys2/setup-msys2`
-  pinned by SHA; actionlint pinned by SHA-256; markdownlint, taplo, and
-  yamllint pinned by version; a `cargo audit` job; `--locked` on every cargo
-  step; `Cargo.lock` committed; Dependabot for cargo, rust-toolchain, and
-  actions; an exact-MSRV job.
-- The Flatpak job is the one privilege exception: its container runs with
-  `options: --privileged` because `flatpak-builder` needs to create its own
-  bubblewrap sandbox inside the runner's container. That privilege is
-  container-local; the job's token stays at the read-only default, it reads
-  only the checked-out tree and the pinned `gnome-50` image, and its only
-  output is the bundle uploaded as a seven-day workflow artifact.
-- `release.yml`: `workflow_dispatch` with a regex-validated tag that must be
-  annotated and agree with `Cargo.toml` and the changelog, builds from the
-  resolved SHA, and uploads the diagnostic only.
-- Component policy: `forbidden-bundled-components.txt` is pinned by SHA-256 in
-  `validate-release-components.sh`; its fixture suite and the Linux, Flatpak,
-  and macOS validators run in both workflows.
-- Flatpak package (main `946a2ee`): `finish-args` are exactly `wayland`,
-  `fallback-x11`, `ipc`, `pulseaudio`, `network`, and `dri`, enforced in
-  canonical form and count by `validate-permissions.sh`; no filesystem, D-Bus,
-  or `--device=all` grant; decoders come from the runtime's `codecs-extra`
-  extension outside the app payload; the build is offline and `--locked` from the
-  checksum-pinned generator's sources; `validate-bundle-compliance.sh` reopens
-  the bundle in an isolated OSTree repository, requires one app ref, and runs
-  the metadata and tree validators; `validate-bundle-runtime.sh` probes the
-  installed bundle for the factories; the Flatpak jobs keep `contents: read`.
-- Windows package (P3.3, re-audited 2026-09-03): `build-windows.ps1` stages
-  only the plugin closure named in its `$GStreamerPluginClosure` table and the
-  DLLs those binaries import, applies the pinned deny policy at every copy,
-  during import traversal (a denied import fails the run), over the completed
-  tree, and inside the reopened ZIP, and prunes stale plugins and unreachable
-  DLLs from incremental trees. The packaged runtime probe runs the staged
-  `balun.exe` with every `GST_*`, GIO, and proxy variable removed, `PATH` set to
-  `System32` only, and `GST_REGISTRY` in a fresh temporary cache that is deleted
-  afterwards; the Rust side (`src/playback/platform_runtime.rs`) rejects any
-  other inherited policy key, requires the cache root to be absolute, fresh, and
-  outside the package, and writes its sentinel last. Its loopback fixture server
-  binds `127.0.0.1:0`, serves one connection, and the transport's request is
-  checked for the exact path, host, agent, and the absence of Referer and proxy
-  headers. The probe's `StreamHandoff` constructor is crate-private and Windows
-  only. The package sets no environment variable at launch; GStreamer derives
-  every path from its own DLL. The Windows CI and release jobs keep
-  `contents: read`, and the release inventory now lists the ZIP and installer.
+| Workflow | Runs on | Elevated jobs | Secrets |
+| --- | --- | --- | --- |
+| `ci.yml` | Push to and pull requests for `main` | None | None; the provenance test downloads a public release file with the default token |
+| `package.yml`, `android.yml` | `package.yml` is called by `release.yml` and `canary.yml`; `android.yml` by `ci.yml` and `package.yml` | None | None; the APK gets a throwaway key |
+| `canary.yml` | Mondays 04:37 UTC, and by hand | None: no `id-token`, no `contents: write`, no `android-release` | None |
+| `release.yml` | By hand on a release tag | `attest` (`id-token`, `attestations: write`); `verify-provenance` (`attestations: read`); `publish` (`contents: write`); `android-sign` (environment `android-release`) | The Android keystore, in `android-sign` only |
+| `adversarial.yml`, `security-audit.yml` | Daily | None | None |
+| `bundled-libraries.yml` | Daily | `issues: write`, to open the update issue | None |
+| `dependabot-auto-merge.yml` | Pull requests | `contents` and `pull-requests: write`, only for a `dependabot[bot]` pull request in this repository; it checks out nothing and queues a merge only for non-major updates | The default token |
+
+The canary's read-only token comes from its own `permissions` and GitHub's rule that a called
+workflow cannot widen its caller's token. No script checks either.
+
+#### Pinned inputs
+
+- Every `uses:` names a full commit, and every checkout drops its token
+  (`persist-credentials: false`), across 9 workflows and 2 local actions:
+  `scripts/check_workflow_pins.py` and `scripts/test_workflow_pins.py`, in the Lint job.
+- Every job container uses a reviewed image-index digest (10 containers, decoder probes
+  included): `scripts/check_builder_images.py` and `scripts/test_builder_images.py`, against
+  `build-aux/toolchain/builder-images.json` ([build-input pins](build-input-pins.md)).
+- The five rustup-based release jobs read one exact Rust release, now 1.101.0, from
+  `build-aux/release-toolchain/rust-toolchain.toml`: `scripts/check_release_rust.py` and
+  `scripts/test_release_rust.py`. The compiler floor stays 1.98.
+- The Inno Setup compiler is a fixed 6.7.3 download, capped in size and time and checked against
+  its SHA-256 (`build-aux/inno/install-compiler.ps1`).
+- `Cargo.lock` is committed and every cargo step is `--locked`. `cargo audit` (cargo-audit 0.22.2)
+  runs on every push and daily, with `npm audit` for the lint tools and an OSV query for the
+  pinned Python tools. Dependabot covers cargo, the release toolchain, npm, and actions.
+- The [component policy](release-component-policy.md)
+  (`build-aux/packaging/forbidden-bundled-components.txt`) is pinned by SHA-256 in
+  `validate-release-components.sh`. Its fixtures run in CI and before every release
+  (`build-aux/packaging/test-release-component-policy.sh`). The Linux, Flatpak, macOS, Windows,
+  and Android package jobs apply it to their completed trees.
+
+#### Linux packages and Flatpak
+
+- The Flatpak's `finish-args` are exactly `wayland`, `fallback-x11`, `ipc`, `pulseaudio`,
+  `network`, and `dri`, checked in canonical form and count by
+  `build-aux/flatpak/validate-permissions.sh` (test: `build-aux/flatpak/test-permissions.sh`).
+  There is no filesystem, D-Bus, or `--device=all` grant. Decoders come from the runtime's
+  `codecs-extra` extension, outside the app. The build is offline and `--locked`.
+  `validate-bundle-compliance.sh` reopens the bundle in an isolated OSTree repository and runs the
+  metadata and tree validators.
+- The deb, RPM, and Arch validators apply the component policy to the reopened payloads
+  (`build-aux/linux/validate-package-compliance.sh`; test:
+  `build-aux/linux/test-package-compliance.sh`). Their member preflight is described in
+  [Linux archive snapshots](linux-archive-snapshots.md).
+- **Decoder probes (2026-12-27).** Each release and canary installs every Linux package in a
+  clean container of its distribution, from the build job's pinned image. The probe requires
+  software MPEG-2, H.264, AC-3, and AAC decoders, and every MPEG-2 decoder must decode the
+  checked-in fixture (`build-aux/linux/probe-package-decoders.sh`,
+  `build-aux/linux/probe-playback-decoders.sh`; test: `build-aux/linux/test-probe-decoders.sh`).
+  The Flatpak is probed the same way inside its sandbox
+  (`build-aux/flatpak/validate-bundle-runtime.sh --decoders`; test:
+  `build-aux/flatpak/test-bundle-runtime.sh`). These jobs read the repository only. The packages
+  they install come from distribution mirrors and are not pinned (H2.2).
+- CI's Linux desktop, macOS, and Windows test steps set `BALUN_REQUIRE_GST_FACTORIES=1`, so a
+  playback test fails, rather than skips, when a GStreamer factory is missing (`ci.yml`).
+
+#### macOS native closure (H0.4)
+
+`scripts/macos_native_closure.py` reads bounded Mach-O headers and every architecture's load
+commands for every native member: executables, helpers, frameworks, and loaded GStreamer and
+pixbuf modules. Every dependency outside `/usr/lib/`, `/System/Library/Frameworks/`, and
+`/System/Library/PrivateFrameworks/` must resolve to a compatible slice inside the app. The check
+refuses an external run-path candidate, even when a bundled one follows, and also refuses absolute
+non-system install names, bare relative names, missing dependencies, symlink escapes, malformed
+headers, and dyld environment overrides. The packager repeats the check after ad-hoc signing,
+after the runtime probe, and on the read-only reopened DMG. The relocated playback probe runs
+under a `sandbox-exec` profile that denies reads from the Homebrew prefixes. The launcher accepts
+its install key only as 16 hex digits and creates its cache under `umask 077`. Tests:
+`scripts/test_macos_native_closure.py` (portable fixtures, plus real Mach-O files and an isolated
+launch on the macOS lane) and `scripts/test-macos-package-policy.sh`. This is packaging evidence,
+not a decoder sandbox, and it does not assert that the system libraries exist on older macOS.
+
+#### Windows packages (H0.5, H1.1, H1.2)
+
+- `build-windows.ps1` stages only its plugin closure and the DLLs those import, applying the deny
+  policy at every copy, during import traversal, over the completed tree, and in the reopened
+  ZIP. A packaged `balun.exe` must be a GUI-subsystem image.
+- The packaged runtime probe runs the staged app with every `GST_*`, GIO, and proxy variable
+  removed, `PATH` set to `System32`, and a fresh `GST_REGISTRY` that is deleted afterwards. The
+  Rust side (`src/playback/platform_runtime.rs`) refuses any other inherited policy variable and
+  writes its sentinel last.
+- **Probe receipt (H0.5):** version 3 binds the whole staged tree, with ordinals, paths, member
+  types, sizes, and SHA-256 hashes. It also binds the profile, packaging helper, Cargo manifest
+  and lock, component policy, and Inno recipe, within fixed budgets. Reparse points, hard links,
+  unsafe paths, and alternate data streams are refused. Tests: `scripts/test-windows-probe-receipt.ps1`;
+  the native lanes also change one probed DLL's timestamp and require rejection.
+- **Policy snapshot (H1.2):** the policy file is opened once with `FILE_FLAG_OPEN_REPARSE_POINT`.
+  The handle must name a regular single-link file. A bounded byte snapshot is decoded strictly,
+  hashed against the reviewed digest, and parsed, and no pathname is read again. Tests:
+  `scripts/test-windows-component-policy.ps1` and `scripts/test-build-windows-routing.ps1`.
+- **Completed installer (H1.1):** the [installer inspection gate](windows-installer-inspection.md)
+  lists the compiled installer with a pinned tool that runs nothing, compares it with staging,
+  then extracts it into fresh scratch space. The extracted tree is checked again and probed, and
+  the installer's hash is checked before and after. Test:
+  `scripts/test-windows-installer-policy.ps1`.
+
+#### Android package
+
+- Only `release.yml`'s `android-sign` job holds the release key, through the `android-release`
+  environment. It checks out no code, takes the APK by its exact artifact name, and checks the
+  signing certificate's SHA-256. Pull requests, CI, and the canary use a throwaway key.
+- `android/build.sh` reopens the APK and requires exactly the staged files, exactly the reviewed
+  permissions, and no import beyond the built libraries and Android's own. The reviewed
+  permissions are `INTERNET`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`,
+  `WAKE_LOCK`, and `REORDER_TASKS`. The script also applies the component policy to the reopened
+  tree. The playback service is not exported. Its notification names no channel or device, and it
+  stops playback on its own controls, on a call, on loss of audio focus, on unplugged headphones,
+  or when Android refuses to run it.
+- The APK carries the licence files of each library built from `android/subprojects` and of
+  each linked Rust crate.
+
+#### Release source and provenance (H2.1, H2.3)
+
+- A release runs on its annotated tag, whose commit must be on `main`. `scripts/release-source.sh`
+  refuses a branch run, a lightweight or misnamed tag, a tag moved since the run began, another
+  checkout, and a commit off `main`. `scripts/release_check.py` checks every version declaration.
+  Tests: `scripts/test-release-source.sh` and `scripts/test_release_check.py`, in CI and before
+  every release.
+- `checksums` requires the exact inventory of 13 public files and `SHA256SUMS.txt`. `attest`,
+  the only job that can request an OIDC token, checks out nothing and attests every listed file.
+- `verify-provenance` checks every file as a user would, with `scripts/verify-release-provenance.sh`
+  from a sparse checkout of the tagged commit. The attestation must name this repository's
+  `release.yml`, the tag, its commit, and a GitHub-hosted runner.
+- **Verifier test (H2.3, 2026-12-27).** `scripts/test-verify-release-provenance.sh` verifies
+  against v0.3.0's attestation and Sigstore's trusted root, both committed under
+  `tests/fixtures/provenance/`. Only the release file itself is downloaded, and its SHA-256 must
+  match a pinned digest. The real file must verify. The test refuses another commit, tag, or
+  repository, an appended byte, an unattested file, a short SHA, a branch name, a leading zero, a
+  missing file argument, a prerelease tag, and a missing file. CI runs it.
+- `publish` checks out nothing, uploads exactly the release files after checking them against
+  the attested sums, and creates a draft only. It refuses a published release, or a draft holding
+  any other file.
+- **Package canary (2026-12-27).** `canary.yml` runs `package.yml`, the release's own package
+  jobs, from the latest `main` every Monday. It signs, attests, and publishes nothing.
+
+#### Bundled native libraries
+
+The DMG, the Windows packages, and the APK carry their own GStreamer, FFmpeg, GLib, GTK, and
+related libraries; a fix reaches users only with a Balun release. The daily
+`bundled-libraries.yml` (`scripts/bundled_versions.py`; test: `scripts/test_bundled_versions.py`)
+compares Homebrew's and MSYS2's current versions, and upstream releases of the Android package's
+GStreamer, FFmpeg, GLib, GTK, Pango, HarfBuzz, and FreeType, with those recorded at the last
+release. It opens an issue when one moves. The APK's other sources are checked by hand before each
+release ([how](../android/README.md#layout)).
+
+#### Repository settings ([#172])
+
+On 2026-12-27, branch protection on `main` requires a pull request and 11 status checks: Linux
+quality, Linux desktop, Desktop metadata, Flatpak (x86_64), Lint, MSRV, Security audit, macOS
+compile smoke, Windows compile smoke, Windows ARM64 compile smoke, and Android / APK. It forbids
+force pushes and deletion. Dependabot security updates, secret scanning, push protection, and
+private vulnerability reporting are on. CodeRabbit reviews pull requests when its limit allows
+([`CONTRIBUTING.md`](../CONTRIBUTING.md#pull-requests)). These are repository settings; no test
+checks them.
+
+### Threat boundary
+
+- Checksums and attestations bind each file to the workflow, tag, commit, and a GitHub-hosted
+  runner. They do not identify every build input: runner images, packages installed during the
+  build, the Rust bootstrap, and the Flatpak runtime stay mutable (H2.2, H2.3). The maintainer
+  deferred their pinning, and H2.4's containment, on 2026-09-24; neither is an accepted
+  exception ([remaining scope](build-input-pins.md#remaining-h22-scope)).
+- Tags are unsigned, so the tag's author is not verified (H2.1). Whoever can push a `v` tag can
+  run that tag's release with the Android key; only the maintainer can push.
+- The Linux archive validators assume trusted local build output; native archive inspection is
+  not contained (H2.4).
+- The Flatpak jobs' containers run `--privileged` so `flatpak-builder` can start bubblewrap. Their
+  token is read-only, and they hold no secrets. Their host is an ephemeral GitHub-hosted runner,
+  but a privileged container is not a host security boundary.
+- Non-major Dependabot updates merge automatically once the required checks pass. The rule
+  requires no approving review, does not apply to administrators, and does not require a branch
+  to be up to date before merging.
+- The desktop packages are not code-signed: the DMG is ad-hoc signed and not notarized.
+- The `android-release` environment's own deployment rules could not be read through the API for
+  this review. The rules above are the workflow's.
+
+### Accepted exceptions
+
+| Exception | Accepted | Review trigger |
+| --- | --- | --- |
+| Unsigned annotated release tags | Maintainer: for v0.1.0 (P4.5); signing held 2026-09-17 and kept deferred 2026-09-24; tag signing still paused when H2.1 resumed 2026-12-12 ([ledger](task.md#h2--beta-release-assurance)) | When trusted signers are designated |
+| One Android release key, held in `android-release`; other signing paused | Maintainer, 2026-12-11 ([ledger](task.md#h2--beta-release-assurance)) | — |
+| Privileged Flatpak build containers | Recorded by the 2026-09-03 review, its framing corrected by the [September review](archive/review-and-backlog-proposal-2026-09.md); no named approver | — |
+| The packaged Windows app uses GStreamer's per-user registry cache under `%LOCALAPPDATA%`, shared with any other GStreamer there; it holds plugin metadata only. | Recorded by the 2026-09-03 review; no named approver | — |
+| `avformat` imports the generic `libbluray`, which the component policy allows; no decryption component ships. | Component policy; recorded by the 2026-09-03 review | — |
 
 ### Findings
 
-- Low, fixed here: `actions/checkout@v7` and `actions/upload-artifact@v7` were
-  floating tags; every use in both workflows, including the Flatpak jobs, is
-  pinned to the v7.0.1 commit.
-- Low, subsequently fixed: the Flatpak builder action is pinned by commit
-  (see the September 4 delta below). The `gnome-50` container and all other
-  job containers now use [reviewed image-index digests](build-input-pins.md);
-  packages installed afterward remain mutable H2.2 inputs.
-- Resolved 2026-11-12: CI pins cargo-audit 0.22.2 and also audits the npm and
-  Python CI tool locks; the advisory databases are fetched live.
-- Low, accepted: the release workflow installs Inno Setup with an unpinned
-  `choco install innosetup`, as Tributary does; the installer payload is the
-  tree validated immediately before compilation, and the compiled installer's
-  version resource is reopened.
-- Low, accepted: the packaged Windows application uses GStreamer's default
-  per-user registry cache under `%LOCALAPPDATA%\gstreamer-1.0`, shared with any
-  other GStreamer on the machine, because safe Rust cannot set `GST_REGISTRY`.
-  The registry holds plugin metadata only, and GStreamer drops entries whose
-  files are not found on the next scan.
-- Low, accepted: `avformat` imports the generic `libbluray`, which the
-  component policy deliberately allows; no decryption component is present.
+- Open: H2.1, H2.2, H2.3, H2.4, and H1.3/H1.4, and the bundled-library rebuild in [#275] (see
+  [Follow-ups](#follow-ups)).
+- [#172] (P2) closed 2026-11-23 by the maintainer, who turned on the settings above: required
+  checks (10 when it closed; Android / APK has been added since), Dependabot alerts and security
+  updates, and the CodeRabbit wording in `CONTRIBUTING.md`.
 
-### Not covered
+## 5. Tuner allocation, playback, and native code
 
-- The release publication job with write permission (P3.5, PR #18); the macOS
-  package does not exist yet; the privileged flathub builder container was
-  reviewed only through its inputs; the Windows installer, compiled locally and
-  by the release workflow's Inno Setup, is inspected only through its version
-  resource.
+### Guaranteed now
 
-## 5. Unexpected tuner-allocation paths
+- **One fetch path.** The only stream fetch is `stream_body` in `StreamTransport::start`
+  (`src/playback/transport.rs`). It is reached from `SourcePolicy::install`, on the pipeline that
+  `PlaybackSession::begin_tune` builds for one `StreamSelection`. A selection comes only from a
+  channel row's activation or a settled channel step (`activation_selection`, `step_selection`,
+  `src/ui/channel_sidebar.rs`). The controller authorizes it without I/O
+  (`resolve_stream_handoff`). It must name the current generation and the selected device, a
+  channel in the current lineup that is not protected, and an origin that is still authorized.
+  Each tune uses one reader thread and one connection. Nothing tunes at launch, and no preload,
+  thumbnail, guide, or PSIP path exists. Tests:
+  `stream_handoff_is_current_generation_origin_checked_and_url_redacted`
+  (`src/controller/runtime.rs`);
+  `fake_device_end_to_end_reaches_the_controller_handoff_and_transport_eos`
+  (`src/playback/fake_device_e2e.rs`).
+- **Metadata takes no tuner.** Device selection, inspection, and `--inspect` fetch only
+  `discover.json` and `lineup.json` (`DeviceSnapshotResolver`, `fetch_device_snapshot`), and
+  `LineupChannel::stream_url` is private to the crate. Test:
+  `snapshot_verifies_identity_before_requesting_the_lineup` (`src/hdhr/lineup.rs`), which allows
+  exactly two requests.
+- **A burst of channel steps tunes once (2026-12-27).** Channel up and down move the highlight at
+  once, and tune only after steps pause for 500 ms (`CHANNEL_STEP_SETTLE`,
+  `src/controller/settle.rs`). A burst therefore cannot use up a device's tuners. Tests:
+  `ten_channel_steps_within_a_second_tune_the_one_tuner_once` (`src/controller/settle.rs`), against
+  a one-tuner fake device, with no busy refusal allowed;
+  `channel_steps_name_each_channel_and_tune_only_the_last` (*display*,
+  `src/ui/player_view.rs`).
+- **The fake device refuses like a tuner (2026-12-27).** The test-only fake device
+  (`src/hdhr/fake_device.rs`, compiled only for desktop tests) answers HTTP 503 and records a
+  busy event when every tuner is serving. A test that claims release now fails if a stream was
+  left open. Test: `a_stream_beyond_the_tuner_count_is_refused_busy_until_a_tuner_is_free`. The
+  settle and deadline tests require no busy event.
+- **Every exit releases the stream.** `SourcePolicy::retire` cancels the transport, and
+  `begin_tune` retires the predecessor first. Stop, a device change, and window close call
+  `PlaybackSession::stop`, and `retire_active` joins the reader, feeder, and pipeline within five
+  seconds or quarantines them. Startup and retirement share one lifecycle lock (H0.2,
+  [correction](playback.md#source-startup-and-retirement-correction-2026-09-17)). Tests:
+  `fake_device_window_releases_tuners_on_device_change_mutation_and_close` (*display*,
+  `src/ui/window.rs`); `fake_device_production_session_tunes_switches_and_releases_the_tuner`
+  and `fake_device_production_session_failure_releases_the_tuner` (*display*,
+  `src/playback/fake_device_e2e.rs`);
+  `rapid_replacement_joins_the_predecessor_while_the_successor_streams`
+  (`src/playback/transport.rs`).
+- **Unusable media fails and frees the tuner (V2.1, 2026-12-27).** Eight seconds after a tune's
+  first body bytes, it must have decoded a picture, or sound if the stream has no video. If not,
+  it fails with its own message and releases its tuner (`USABLE_MEDIA_DEADLINE`,
+  `src/playback/session.rs`). The timer runs on the GTK main context. A superseded, stopped, or
+  failed tune never reports it. Tests:
+  `bytes_without_usable_media_by_the_deadline_fail_and_retire_the_owner`,
+  `the_usable_media_deadline_counts_from_the_first_body_bytes`,
+  `a_decoded_picture_or_sound_without_video_meets_the_usable_media_deadline`, and
+  `superseded_stopped_or_failed_tunes_never_report_the_usable_media_deadline`
+  (`src/playback/session.rs`);
+  `fake_device_trickle_without_media_fails_by_the_deadline_and_releases_the_tuner` and
+  `fake_device_superseded_or_stopped_trickle_tunes_never_report_the_deadline`
+  (`src/playback/fake_device_e2e.rs`), which trickle bytes from a fake channel.
+- **A switch keeps a copy, not the old pipeline.** The last frame is held as a detached memory
+  copy, for at most three seconds, while the predecessor is torn down. Test:
+  `a_switch_holds_a_detached_copy_of_the_last_frame_until_the_next_one` (*display*,
+  `src/ui/player_view.rs`).
+- **Live-hardware tests never run by accident.** They compile only for desktop tests, are
+  `#[ignore]`, and need `BALUN_LIVE_HARDWARE=1`. CI and the build helpers pass `--ignored` only
+  with `--exact` names of runtime probes and display smokes (`scripts/test-desktop-lifecycle.sh`,
+  `scripts/build-linux.sh`, `scripts/build-macos.sh`).
+- **Unsafe Rust is confined.** `src/lib.rs` forbids unsafe code on every target except Windows
+  and Android. `src/main.rs`, `src/bin/balun-discover.rs`, and `build.rs` forbid it everywhere,
+  and `Cargo.toml` denies it. On Windows only `src/discovery/changes/windows.rs` allows it: three
+  IP Helper registrations, their callbacks, and their cancellation. On Android only
+  `src/android.rs` allows it: the entry point, directory setup for GLib, fontconfig, and
+  GStreamer, the log copy, and the Java calls. Each unsafe block has a SAFETY note. The compiler
+  enforces this.
 
-### Verified
+### Threat boundary
 
-- The only stream fetch is `stream_body` in `StreamTransport::start`
-  (`src/playback/transport.rs`), reached from `SourcePolicy::install` on the
-  pipeline that `PlaybackSession::begin_tune` builds for one `StreamSelection`,
-  which the channel sidebar creates only on row activation
-  (`src/ui/channel_sidebar.rs`) and `resolve_stream_handoff` authorizes without
-  I/O. One reader thread and one connection per tune (`pool_max_idle_per_host(0)`).
-- Release: `SourcePolicy::retire` cancels the transport; `begin_tune` retires the
-  predecessor first; `PlaybackSession::stop` is called by the Stop control,
-  `connect_device_selection`, and `connect_close_request` (`src/ui/window.rs`);
-  `retire_active` joins reader, feeder, and pipeline within 5 s or quarantines.
-  Test `fake_device_window_releases_tuners_on_device_change_mutation_and_close`
-  observes the stream close on switch, device change, mutation, and close.
-- Device selection resolves `discover.json` and `lineup.json` only
-  (`DeviceSnapshotResolver`); inspection and `--inspect` call
-  `fetch_device_snapshot`, and `LineupChannel::stream_url` is crate-private. Test
-  `snapshot_verifies_identity_before_requesting_the_lineup` asserts exactly two
-  requests. No preload, thumbnail, guide, or PSIP path exists.
-- Grep for port 5004, `/auto/`, `/tuner`, `stream_url`, `reqwest::Client`, and
-  `TcpStream::connect`: production hits are `normalize_stream_url`,
-  `stream_url_matches`, `parse_private_stream_url`, and the two clients above;
-  every other hit is test code against loopback fixtures.
-- Live-hardware tests are `#[cfg(all(test, feature = "desktop"))]`, `#[ignore]`,
-  and gated on `BALUN_LIVE_HARDWARE=1`; CI and the helpers pass `--ignored` only
-  with `--exact` names of runtime probes and Wayland smokes.
+- Native decoders, plugins, sinks, and graphics drivers run in the application process, and
+  share its memory. Rust's lint does not confine them.
+- A native call can block the UI and the close path before any timed wait. The five-second
+  teardown deadline limits only waits that come after synchronous native work returns. Test:
+  `synchronous_native_stalls_outlive_the_later_state_wait_deadline`
+  (`src/playback/native_failure_study.rs`).
+- Network progress does not prove useful media. The usable-media deadline covers only a tune's
+  first decoded output, and its timer runs on the main context, so a blocked native call delays
+  it too. Media that decodes and then stops is bounded only by the idle-read deadline and Stop.
+- Balun closes its connection, but the device frees the tuner on its own idle timer.
+
+### Accepted exceptions
+
+| Exception | Accepted | Review trigger |
+| --- | --- | --- |
+| In-process native decoding with the limits above (H3.5) | `jm2`, 2026-09-17 ([native media boundary](native-media-failure-boundary.md#maintainer-approved-boundary)) | Before beta; any reproduced native hang |
 
 ### Findings
 
-- None.
+- Open: continuing media progress, and the packaged first-frame, switch, and release budgets
+  (V2.1, [#63]).
 
-### Not covered
+## History
 
-- macOS live-device acceptance (P0.3) exercises the same path.
+These dates explain a current boundary. Earlier reviews' remaining statements are superseded by
+the sections above.
 
-## Delta check (2026-09-04)
+### 2026-09-03 review (P4.3) and 2026-09-04 delta check
 
-Scope: the 142 commits between the audited `8c0df0e` and `main` at `2e1a8c0`
-plus the v0.1 pull requests #55 to #59. This is a contract re-check of the
-five areas above against the current code, not a second full audit.
+The first review audited `main` at `8c0df0e`, and the Flatpak package as merged in `946a2ee`; the
+delta check re-checked `2e1a8c0`. Their fixes stay: the settings file's explicit 0600 mode,
+commit-pinned `actions/checkout` and `actions/upload-artifact`, redacting `Debug` for
+`DiscoveryObservation` and `LocatorClaim`, and the test that transport errors drop the URL. Their
+statements on route providers, the approval store, the routed runner, an unpinned Inno Setup, a
+release that uploaded only diagnostics, and a missing macOS package no longer describe the code.
 
-Re-verified in place:
+### 2026-09-17 routed-send correction (H0.1)
 
-- Device HTTP still disables redirects, Referer, and proxies
-  (`src/hdhr/http.rs` `build_client`), and the stream transport does the same
-  (`src/playback/transport.rs`); transport errors are rendered through
-  `reqwest::Error::without_url`, which closes the URL-stripping follow-up.
-- `DeviceAuth` appears only in fixtures and the settings forbidden-string test;
-  no production path reads it. Loopback targets are refused by the desktop
-  parser (`src/discovery/manual.rs`) and skipped in interface enumeration
-  (`local.rs`); `DiscoveryClient::invalid_target` still accepts them, so the
-  diagnostic's `--target` follow-up stays open.
-- `settings.json` is created with mode `0o600` (`src/settings/store.rs`).
-- The routed runner re-checks authority, the deadline, and the interface pin
-  before every datagram (`src/discovery/approval/controller/runner.rs`).
-- The Windows console feature exists only for the developer `-Run` build;
-  `src/main.rs` keeps the GUI subsystem for every other release build, and #56
-  refuses to stage a console-subsystem `balun.exe` into a package.
-- The packaged macOS launcher accepts the install-key helper's output only
-  when it matches `^[0-9a-f]{16}/$` before using it in a cache path, creates
-  the cache with `umask 077`, and no longer executes Perl (#58).
-- The Linux package validator applies the forbidden-component policy to the
-  reopened deb, RPM, and Arch payloads; those validators only ever receive
-  artifacts the workflow itself just built.
-- #55 to #58 keep the hidden helper flags (`--balun-platform-runtime-probe`,
-  `--balun-macos-install-key`) argument-free and fail-closed.
-- #59 (`.github/workflows/release.yml` and `ci.yml`): every `uses:` in both
-  workflows names a full commit, the Flatpak builder in CI included; the only
-  job with a write token still checks out no source, lists the tag's releases
-  and refuses to proceed unless none exists or exactly one unpublished draft
-  does, treating a failed lookup as a refusal; the draft body comes from the
-  tagged `CHANGELOG.md` section, not workflow input; and every package job
-  keeps `contents: read`. `actionlint` 1.7.12 and `yamllint` 1.37.1 pass.
+[#85] showed that the interface-pinned routed sender checked authority before it awaited write
+readiness, but not after. The fix checked authority, the deadline, and both kernel pin views
+after readiness and before every nonblocking attempt and retry. V2.9 removed the sender and its
+regressions on 2026-09-24. The rule it set now governs subnet search: check authority at the send
+boundary, after readiness, on every attempt and retry (`ScanContext::send`,
+`revocation_after_readiness_prevents_every_send_including_a_retry`).
 
-Still open:
+### 2026-09-17 overclaims corrected (H3.1, #111, #125)
 
-- Routed pacing has no jitter (plan §5, ADR-0001).
-- `DiscoveryClient::invalid_target` does not refuse loopback (§1).
-- At that revision, `DeviceHttpError::Json` and `LineupError::Json` still
-  rendered serde's message (§3). H3.1 resolved this on 2026-09-17 by discarding
-  the raw error at both parsing boundaries.
-- The approval store has no unsupported-version quarantine reason.
-- The hostname resolver, network-change reconciliation, and Windows ARM64
-  profile were reviewed for bounds and fail-closed defaults only.
+Three earlier claims were wrong, which is why §3 states what Balun discards rather than what
+devices send:
 
-## Android packages (2026-12-11, V2.10)
+- **Serde errors.** The review said serde errors could never include a URL. [#93] showed a
+  mistyped field echoing one, and H3.1 replaced them with categories and positions.
+- **Native error text.** The review said a constant pipeline URI made native error text safe, but
+  a plugin can put stream values into error text, caps, and stream IDs. The [#111] correction
+  reduced native reports to closed labels.
+- **Playback descriptions.** These interpreted markup, so a name containing `&` could break a
+  status description. The [#125] correction escaped them at the widget boundary, and [#166] later
+  covered every status page.
 
-- **Unsafe code:** only `src/android.rs`, compiled for Android alone: the entry point, which gives
-  GLib, fontconfig, and GStreamer the app's directories directly rather than through the process
-  environment (Android's threads are already running), and JNI calls, each with a SAFETY note.
-- **Signing:** one release key, in the `android-release` environment that only `release.yml` on
-  the `main` branch or a `v*` tag can use. Its job checks out no code, takes the APK by its exact
-  artifact name, and checks the signing certificate's SHA-256. Pull requests and CI use a
-  throwaway key.
-- **Permissions:** network, a media foreground service, a wake lock, and task reordering for
-  GTK. `android/build.sh` reopens the APK and requires exactly that list, exactly the staged
-  files, and no import beyond the built libraries and Android's own.
-- **Background playback:** the service runs only while a channel plays and holds a partial wake
-  lock, a Wi-Fi lock, and audio focus. Its notification names no channel or device. It stops
-  playback on its pause or stop control, a call or another player taking or refusing audio focus,
-  unplugged headphones, or when Android refuses to run it.
-- **Data:** settings sit in the app's private directory; Android backup is off.
-- **Licences:** the APK carries the licence files of each library built from `android/subprojects`
-  and of each Rust crate linked into Balun, under `assets/licenses`.
-- **Not covered:** Android 12 to 15, a packaged runtime probe, and an inventory or SBOM (H1.3).
-  The daily bundled-library check follows upstream releases of the Android libraries a stream
-  reaches; the others are checked by hand.
+### 2026-09-17 H3.3 dispositions and H3.5
 
-## Release provenance (2026-12-12, H2.1 and H2.3)
+H3.3 added routed pacing jitter, CLI admission and the shared exact-target budget, and a
+newer-schema quarantine; the [dispositions](archive/discovery-low-findings-2026-09.md) record the
+library-loopback and fingerprint-key acceptances. The same day the maintainer accepted the
+[native media boundary](native-media-failure-boundary.md) (H3.5), which superseded the first
+review's unconditional teardown bound.
 
-- **Source:** a release runs on its annotated tag (`--ref`), and the tagged commit must be on
-  `main`. `scripts/release-source.sh` refuses a branch run, a lightweight or misnamed tag, a tag
-  moved since the run began, another checkout, and a commit off `main`;
-  `scripts/test-release-source.sh` covers each, in CI and before every release.
-- **Provenance:** `attest`, the only job that can request an OIDC token, attests every file in
-  `SHA256SUMS.txt`. `verify-provenance` checks each file as users would: `release.yml`, the tag,
-  its commit, and a GitHub-hosted runner. `publish` uploads exactly the release files, after
-  checking them against the attested sums, and refuses a draft holding any other file.
-- **Workflows:** `scripts/check_workflow_pins.py` fails CI for an action not pinned to a commit or
-  a checkout that keeps its token.
-- **Signing key:** `android-release` admits the `main` branch and `v*` tags. Whoever can push a
-  `v` tag can run that tag's `release.yml` with the key; only the maintainer can push.
-- **Not covered:** tag signing (no designated signers) and build inputs beyond the workflow and
-  commit (H2.2).
+### 2026-09-24 route-derived discovery retired (V2.9)
+
+V2.9 ([#181], [ADR-0003](architecture/adr-0003-retire-route-derived-discovery.md)) removed the
+route providers, the approval policy and store, the fresh-route gate, the monitored runner, the
+interface-pinned sender, and the routed approval interface. Findings about them, including
+[#156], need no further action. The approved-range scanner kept at the time was replaced a day
+later by subnet search.
+
+### 2026-09-25 typed-subnet search (V2.4)
+
+V2.4 ([#206]) added the desktop's **Search a subnet** and moved `balun-discover
+--approved-range` onto the [typed-subnet contract](typed-subnet-discovery.md) (§1).
+
+### 2026-12-11 and 2026-12-12 Android packages and release provenance
+
+The maintainer designated one Android release key (V2.10), and resumed H2.1 and H2.3 for
+tag-run releases and build provenance; tag signing stays paused (§4).
+
+### 2026-12-27 changes covered here
+
+The usable-media deadline, the fake device's busy refusal, channel-step coalescing, Android's
+polled network-change source, the package canary ([#177]), the decoder probes ([#174]), required
+GStreamer factories in CI ([#163]), the provenance verifier test, and the translated
+`balun-discover` output.
 
 ## Follow-ups
 
-- Routed pacing jitter was added by H3.3 on 2026-09-17; the routed sender was
-  removed by V2.9 on 2026-09-24.
-- Loopback: `balun-discover --target` refuses it since H3.3 on 2026-09-17; the
-  library `DiscoveryClient` keeps loopback as a maintainer-accepted boundary.
-- JSON diagnostic follow-up completed by H3.1 on 2026-09-17: fixed categories
-  and positions replace value-bearing serde errors across diagnostic paths.
-- Approval store: H3.3 documented the key threat model and added the
-  unsupported-version reason; V2.9 removed the store on 2026-09-24.
-- The CI Flatpak image now has an enforced digest pin; complete the remaining
-  [H2.2 input inventory](build-input-pins.md#remaining-h22-scope).
-- Re-audit new log sites against the `Debug` list at the next review.
+Open items only:
 
-Closed by the 2026-09-04 delta check: the URL-stripped
-`DeviceHttpError::Transport`, the pinned flatpak-builder action (#59), and the
-repeat review owed once the routed sender (P2) and the macOS package (P3.4)
-landed.
+- **H2.1 ([#183]):** designate trusted signers; tags stay unsigned until then.
+- **H2.2 ([#184]):** pin or review the remaining build inputs, among them the runner images, the
+  packages that builds and decoder probes install, the Rust bootstrap, and the Flatpak runtime
+  ([remaining scope](build-input-pins.md#remaining-h22-scope)).
+- **H2.3 ([#185]):** add native build-input identity to the provenance, after H2.2.
+- **H2.4 ([#186]):** contain native archive inspection; the validators assume trusted local
+  output until then.
+- **H1.3 and H1.4 ([#91]):** inventory each shipped native runtime with an SBOM, then define
+  advisory-driven rebuilds (H1.4 deferred on 2026-09-24).
+- **[#275]:** rebuild the macOS, Windows, and Android packages with the bundled-library updates
+  reported since v0.3.0.
+- **V2.1 ([#63]):** supervise continuing media progress, and re-take the packaged first-frame,
+  switch, and release budgets.
+- **V2.11 ([#64]):** give Android a route signal or accept the gap, run the poller on a device,
+  and test that Android offers no subnet-search readiness.
+- **V2.10 ([#64]):** confirm a released APK on a phone and a laptop. Android 12 to 15 and a
+  packaged runtime probe are not covered yet.
+- **H4.3 ([#188]):** validate packaged accessibility, which the [#125] and [#166] fixes did not
+  cover.
+- **Android device-to-device transfer (no issue):** add `android:dataExtractionRules`, or accept
+  that the profile can move to a new device (§2).
+- **Controller exit (no issue):** show a notice when the controller thread ends; [#194] left
+  this undone (§1).
+- **Before beta (owner `jm2`):** review the H3.5 boundary, the delivery boundary, the library
+  loopback acceptance, and the settings boundary, as their triggers require.
+- **Next review:** re-audit every log site added after this commit (§3).
+
+[#63]: https://github.com/jm2/balun/issues/63
+[#64]: https://github.com/jm2/balun/issues/64
+[#85]: https://github.com/jm2/balun/issues/85
+[#91]: https://github.com/jm2/balun/issues/91
+[#93]: https://github.com/jm2/balun/issues/93
+[#111]: https://github.com/jm2/balun/issues/111
+[#125]: https://github.com/jm2/balun/issues/125
+[#148]: https://github.com/jm2/balun/issues/148
+[#152]: https://github.com/jm2/balun/issues/152
+[#156]: https://github.com/jm2/balun/issues/156
+[#163]: https://github.com/jm2/balun/issues/163
+[#166]: https://github.com/jm2/balun/issues/166
+[#172]: https://github.com/jm2/balun/issues/172
+[#174]: https://github.com/jm2/balun/issues/174
+[#177]: https://github.com/jm2/balun/issues/177
+[#181]: https://github.com/jm2/balun/issues/181
+[#183]: https://github.com/jm2/balun/issues/183
+[#184]: https://github.com/jm2/balun/issues/184
+[#185]: https://github.com/jm2/balun/issues/185
+[#186]: https://github.com/jm2/balun/issues/186
+[#187]: https://github.com/jm2/balun/issues/187
+[#188]: https://github.com/jm2/balun/issues/188
+[#189]: https://github.com/jm2/balun/pull/189
+[#194]: https://github.com/jm2/balun/pull/194
+[#206]: https://github.com/jm2/balun/pull/206
+[#236]: https://github.com/jm2/balun/pull/236
+[#275]: https://github.com/jm2/balun/issues/275

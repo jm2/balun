@@ -162,6 +162,8 @@ H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays pause
 - [ ] **H3.4 — Refresh the security evidence.** After relevant H0/H1/H3 fixes,
   consolidate current guarantees, threat boundaries, exceptions, and test links
   at one commit; reconcile stale security, playback, release, and support prose.
+  Landed 2026-12-27: the [review](security-review-v0.1.md) is pinned to `297baed`, with each
+  area's guarantees, boundary, accepted exceptions, and tests, and only open follow-ups.
 
 - [x] **H3.5 — Decide the native media failure boundary.** The maintainer accepted
   [in-process native-call and media-progress limits](native-media-failure-boundary.md);
