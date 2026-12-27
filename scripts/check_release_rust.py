@@ -17,7 +17,8 @@ import yaml
 from check_builder_images import UniqueLoader
 
 MANIFEST = Path("build-aux/release-toolchain/rust-toolchain.toml")
-WORKFLOW = Path(".github/workflows/release.yml")
+# The release jobs live in package.yml, which release.yml calls.
+WORKFLOW = Path(".github/workflows/package.yml")
 JOBS = frozenset({"build", "macos", "windows", "linux-deb", "linux-rpm"})
 RELEASE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 READ_ID = "release-rust"

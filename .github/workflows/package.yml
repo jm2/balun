@@ -1,0 +1,519 @@
+# Every package Balun ships, built and checked from one commit. release.yml calls this on a
+# release tag's commit, then signs the APK, attests, and publishes what it built; canary.yml
+# calls it weekly on main and stops here. These jobs only read the repository: none has a
+# secret, an OIDC token, a write token, or the android-release environment.
+#
+# Every action this workflow runs is pinned to a full commit SHA (Dependabot keeps the pins
+# and their version comments current).
+name: Packages
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Full commit SHA to build every package from
+        required: true
+        type: string
+      version:
+        description: Suffix of the internal artifact names, such as the release version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  build:
+    name: ${{ matrix.name }} candidate
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            runner: ubuntu-24.04
+            binary: target/x86_64-unknown-linux-gnu/release/balun-discover
+            artifact: balun-discover-linux-x86_64
+          - name: macOS arm64
+            runner: macos-15
+            binary: target/aarch64-apple-darwin/release/balun-discover
+            artifact: balun-discover-macos-arm64
+          - name: Windows x86_64
+            runner: windows-2025
+            binary: target/x86_64-pc-windows-msvc/release/balun-discover.exe
+            artifact: balun-discover-windows-x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Test macOS package policy with system Bash
+        if: runner.os == 'macOS'
+        run: /bin/bash scripts/test-macos-package-policy.sh
+
+      - name: Test macOS build helper with system Bash
+        if: runner.os == 'macOS'
+        run: /bin/bash scripts/test-build-macos-policy.sh
+
+      - name: Test Windows build helper routing
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-build-windows-routing.ps1
+
+      - name: Read the reviewed release compiler
+        id: release-rust
+        shell: bash
+        run: |
+          toolchain="$(sed -n 's/^channel = "\([0-9.]*\)"$/\1/p' build-aux/release-toolchain/rust-toolchain.toml)"
+          test -n "$toolchain"
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.release-rust.outputs.toolchain }}
+
+      - name: Test tagged source
+        run: cargo test --all-targets --locked
+
+      - name: Build Linux discovery diagnostic
+        if: runner.os == 'Linux'
+        run: scripts/build-linux.sh --diagnostic
+
+      - name: Build and inspect macOS discovery diagnostic
+        if: runner.os == 'macOS'
+        run: /bin/bash scripts/build-macos.sh --diagnostic
+
+      - name: Build Windows discovery diagnostic
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/build-windows.ps1 -Diagnostic
+
+      - name: Upload internal candidate artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}-${{ inputs.version }}
+          path: ${{ matrix.binary }}
+          if-no-files-found: error
+          retention-days: 7
+
+  flatpak:
+    name: Flatpak ${{ matrix.arch }} candidate
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Install Flatpak natively on the runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils flatpak flatpak-builder ostree python3-pip
+          sudo mkdir -p /etc/polkit-1/rules.d
+          sudo tee /etc/polkit-1/rules.d/99-flatpak.rules << 'EOF'
+          polkit.addRule(function(action, subject) {
+              if (action.id.startsWith("org.freedesktop.Flatpak.") && subject.user === "runner") {
+                  return polkit.Result.YES;
+              }
+          });
+          EOF
+          sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Validate the manifest's permission policy
+        run: build-aux/flatpak/validate-permissions.sh build-aux/flatpak/io.github.jm2.Balun.yml
+
+      - name: Generate cargo-sources.json with the pinned generator
+        uses: ./.github/actions/flatpak-build-setup
+
+      - name: Build the Flatpak bundle
+        uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
+        with:
+          bundle: balun-linux-${{ matrix.arch }}.flatpak
+          manifest-path: build-aux/flatpak/io.github.jm2.Balun.yml
+          cache-key: flatpak-${{ matrix.arch }}-${{ hashFiles('**/Cargo.lock') }}
+          arch: ${{ matrix.arch }}
+          upload-artifact: false
+
+      - name: Reopen and validate the completed bundle
+        run: build-aux/flatpak/validate-bundle-compliance.sh balun-linux-${{ matrix.arch }}.flatpak
+
+      - name: Probe the packaged runtime for the playback factories
+        run: build-aux/flatpak/validate-bundle-runtime.sh balun-linux-${{ matrix.arch }}.flatpak
+
+      - name: Upload internal candidate bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: balun-linux-${{ matrix.arch }}-flatpak-${{ inputs.version }}
+          path: balun-linux-${{ matrix.arch }}.flatpak
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS aarch64 package candidate
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Test macOS package policy with system Bash
+        run: /bin/bash scripts/test-macos-package-policy.sh
+
+      - name: Test macOS build helper with system Bash
+        run: /bin/bash scripts/test-build-macos-policy.sh
+
+      # The runner image's Homebrew is a snapshot from when the image was built: without
+      # an update, v0.2.3's DMG bundled FFmpeg 9.0.2, GTK 4.24.1, and HarfBuzz 15.1.0
+      # although 9.1, 4.24.2, and 15.2.0 were out. Update once, install and upgrade the
+      # whole runtime closure, and refuse to package if any of it is still outdated.
+      - name: Install current macOS desktop and packaging dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          packages=(create-dmg gstreamer gtk4 libadwaita adwaita-icon-theme pkgconf)
+          brew update
+          brew install "${packages[@]}"
+          # brew install leaves dependencies the image already has at its versions, and
+          # their receipts then name an API snapshot that no longer describes them:
+          # upgrade every outdated formula in the runtime closure too.
+          # read -a, not mapfile: macOS's /bin/bash is 3.2.
+          deps="$(brew deps --formula --union "${packages[@]}")"
+          read -r -a closure <<< "${deps//$'\n'/ }"
+          # brew outdated exits 1 when a named formula is outdated.
+          names="$(brew outdated --formula --quiet "${packages[@]}" "${closure[@]}")" || true
+          read -r -a outdated <<< "${names//$'\n'/ }"
+          if (( ${#outdated[@]} )); then
+            brew upgrade --formula "${outdated[@]}"
+          fi
+          if ! stale="$(brew outdated --formula "${packages[@]}" "${closure[@]}")" || [[ -n "$stale" ]]; then
+            echo "Homebrew formulae still outdated:" >&2
+            echo "$stale" >&2
+            exit 1
+          fi
+          # The libraries the daily Bundled libraries check tracks; brew list fails if
+          # one is no longer installed, so the tracked list cannot drift from the bundle.
+          rows="$(awk -F'\t' '$1 == "homebrew" { printf "%s ", $2 }' build-aux/packaging/bundled-versions.txt)"
+          read -r -a tracked <<< "$rows"
+          (( ${#tracked[@]} )) || { echo "no homebrew rows in bundled-versions.txt" >&2; exit 1; }
+          versions="$(brew list --versions "${tracked[@]}")"
+          { echo '### Bundled Homebrew libraries'; echo '```'; echo "$versions"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "$versions"
+
+      - name: Read the reviewed release compiler
+        id: release-rust
+        shell: bash
+        run: |
+          toolchain="$(sed -n 's/^channel = "\([0-9.]*\)"$/\1/p' build-aux/release-toolchain/rust-toolchain.toml)"
+          test -n "$toolchain"
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.release-rust.outputs.toolchain }}
+          targets: aarch64-apple-darwin
+
+      - name: Build, sign, probe, and reopen the macOS disk image
+        run: /bin/bash scripts/build-macos.sh --dmg
+
+      - name: Rename the disk image for release
+        run: mv dist/Balun.dmg dist/balun-macos-aarch64.dmg
+
+      - name: Upload internal candidate disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: balun-macos-aarch64-dmg-${{ inputs.version }}
+          path: dist/balun-macos-aarch64.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows ${{ matrix.arch }} package candidate
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    env:
+      RUST_TARGET: ${{ matrix.rust_target }}
+      MSYS_ENV: ${{ matrix.msys_env }}
+      MSYSTEM: ${{ matrix.msystem }}
+      MINGW_PACKAGE_PREFIX: ${{ matrix.mingw_package_prefix }}
+      INNO_ARCH: ${{ matrix.inno_arch }}
+    # Cap the job so a hung MSYS2 mirror fails fast and re-runs instead of
+    # stalling to the 6-hour ceiling.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-2025
+            rust_target: x86_64-pc-windows-gnullvm
+            msys_env: clang64
+            msystem: CLANG64
+            mingw_package_prefix: mingw-w64-clang-x86_64
+            inno_arch: x64
+            msys_cache: true
+          - arch: aarch64
+            runner: windows-11-arm
+            rust_target: aarch64-pc-windows-gnullvm
+            msys_env: clangarm64
+            msystem: CLANGARM64
+            mingw_package_prefix: mingw-w64-clang-aarch64
+            inno_arch: arm64
+            msys_cache: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Test Windows build helper routing
+        shell: pwsh
+        run: ./scripts/test-build-windows-routing.ps1
+
+      - name: Set up the Windows desktop build environment
+        id: msys2
+        uses: ./.github/actions/setup-msys2
+        with:
+          msystem: ${{ matrix.msystem }}
+          package-prefix: ${{ matrix.mingw_package_prefix }}
+          cache: ${{ matrix.msys_cache }}
+
+      - name: Read the reviewed release compiler
+        id: release-rust
+        shell: bash
+        run: |
+          toolchain="$(sed -n 's/^channel = "\([0-9.]*\)"$/\1/p' build-aux/release-toolchain/rust-toolchain.toml)"
+          test -n "$toolchain"
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.release-rust.outputs.toolchain }}
+          targets: ${{ matrix.rust_target }}
+
+      - name: Build the Windows desktop through the helper
+        shell: pwsh
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: ./scripts/build-windows.ps1
+
+      - name: Probe the installed playback runtime through the helper
+        shell: pwsh
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: ./scripts/build-windows.ps1 -ProbePlayback
+
+      - name: Stage, probe, and archive the Windows package through the helper
+        shell: pwsh
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: ./scripts/build-windows.ps1 -Zip -NoCargoBuild
+
+      - name: Install the bounded installer inspection tools
+        shell: pwsh
+        run: |
+          $compiler = Join-Path $env:RUNNER_TEMP 'balun-inno-compiler'
+          ./build-aux/inno/install-compiler.ps1 -Destination $compiler
+          "BALUN_ISCC=$(Join-Path $compiler 'ISCC.exe')" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          $inspector = Join-Path $env:RUNNER_TEMP 'balun-inno-inspector'
+          ./build-aux/inno/install-inspector.ps1 -Destination $inspector
+          "BALUN_INNOEXTRACT_DIR=$inspector" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build the installer from the probed package through the helper
+        shell: pwsh
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: ./scripts/build-windows.ps1 -InnoSetup -SkipBundle -NoCargoBuild
+
+      - name: Rename the artifacts for release
+        shell: pwsh
+        run: |
+          Move-Item dist/balun-windows.zip dist/balun-windows-${{ matrix.arch }}.zip
+          Move-Item dist/balun-setup.exe dist/balun-windows-${{ matrix.arch }}-setup.exe
+
+      - name: Upload internal candidate artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: balun-windows-${{ matrix.arch }}-${{ inputs.version }}
+          path: |
+            dist/balun-windows-${{ matrix.arch }}.zip
+            dist/balun-windows-${{ matrix.arch }}-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-deb:
+    name: Debian ${{ matrix.deb_arch }} package candidate
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    container:
+      image: debian:sid@sha256:c1acdb109bacb5adf0f2078892ac177ee2e2ce6f88e96c5b743998b5489d36a9
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            deb_arch: amd64
+          - runner: ubuntu-24.04-arm
+            deb_arch: arm64
+    steps:
+      - name: Install Debian build and playback dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            binutils build-essential ca-certificates curl git libadwaita-1-dev \
+            libdbus-1-dev libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev \
+            libgtk-4-dev perl pkg-config python3 tar gstreamer1.0-gtk4 gstreamer1.0-libav \
+            gstreamer1.0-plugins-bad gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Read the reviewed release compiler
+        id: release-rust
+        shell: bash
+        run: |
+          toolchain="$(sed -n 's/^channel = "\([0-9.]*\)"$/\1/p' build-aux/release-toolchain/rust-toolchain.toml)"
+          test -n "$toolchain"
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.release-rust.outputs.toolchain }}
+
+      - name: Install the reviewed Debian package builder
+        run: cargo install cargo-deb --version 3.7.0 --locked
+
+      - name: Build and reopen the Debian package through the helper
+        run: scripts/build-linux.sh --deb
+
+      - name: Upload internal candidate Debian package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: balun-${{ matrix.deb_arch }}-deb-${{ inputs.version }}
+          path: dist/balun-${{ matrix.deb_arch }}.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-rpm:
+    name: RPM ${{ matrix.rpm_arch }} package candidate
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    container:
+      image: fedora:44@sha256:43b29f65a41eb9c35e1cd5323e3bdf3b655c2357a9f4f1ff2f9c2798e5045d80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rpm_arch: x86_64
+          - runner: ubuntu-24.04-arm
+            rpm_arch: aarch64
+    steps:
+      - name: Install RPM build and playback dependencies
+        run: >-
+          dnf install -y binutils ca-certificates cpio curl dbus-devel gcc git
+          gstreamer1-devel gstreamer1-plugin-gtk4 gstreamer1-plugin-libav
+          gstreamer1-plugins-bad-free gstreamer1-plugins-base
+          gstreamer1-plugins-base-devel gstreamer1-plugins-good gtk4-devel
+          libadwaita-devel perl-core pkgconf-pkg-config rpm-build
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Read the reviewed release compiler
+        id: release-rust
+        shell: bash
+        run: |
+          toolchain="$(sed -n 's/^channel = "\([0-9.]*\)"$/\1/p' build-aux/release-toolchain/rust-toolchain.toml)"
+          test -n "$toolchain"
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.release-rust.outputs.toolchain }}
+
+      - name: Install the reviewed RPM package builder
+        run: cargo install cargo-generate-rpm --version 0.21.0 --locked
+
+      - name: Build and reopen the RPM through the helper
+        run: scripts/build-linux.sh --rpm
+
+      - name: Upload internal candidate RPM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: balun-${{ matrix.rpm_arch }}-rpm-${{ inputs.version }}
+          path: dist/balun-${{ matrix.rpm_arch }}.rpm
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-arch:
+    name: Arch Linux x86_64 package candidate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    container:
+      image: archlinux:base-devel@sha256:4894f5a268c696fad671966f383175a13faf433c9d9c88cdd4e32eaa2d18838b
+    steps:
+      - name: Install Arch build and playback dependencies
+        run: >-
+          pacman -Syu --noconfirm binutils git gst-libav gst-plugin-gtk4
+          gst-plugins-bad-libs gst-plugins-base-libs gst-plugins-good gstreamer
+          gtk4 libadwaita libarchive perl pkgconf python rust tar zstd
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Build and reopen the Arch package through the helper
+        run: |
+          useradd --create-home builder
+          cp -R . /home/builder/balun
+          chown -R builder:builder /home/builder/balun
+          su builder -c '/home/builder/balun/scripts/build-linux.sh --arch-pkg'
+          mkdir -p dist
+          cp /home/builder/balun/dist/balun-x86_64.pkg.tar.zst dist/
+
+      - name: Upload internal candidate Arch package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: balun-x86_64-arch-${{ inputs.version }}
+          path: dist/balun-x86_64.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android package candidate
+    uses: ./.github/workflows/android.yml
+    with:
+      ref: ${{ inputs.ref }}

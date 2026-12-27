@@ -134,7 +134,7 @@ class ReleaseRustTests(unittest.TestCase):
             policy.check(self.root)
 
     def test_the_release_workflow_passes(self):
-        """The repository's own release workflow reads the manifest in every job."""
+        """The repository's own package workflow reads the manifest in every release job."""
         root = Path(__file__).resolve().parent.parent
         self.assertEqual(policy.check(root), policy.selection(root))
 
