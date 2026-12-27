@@ -137,6 +137,46 @@ subnet_search:
   banner_unavailable: "Subnet search is unavailable right now."
   banner_failed: "Subnet search failed."
 
+# The search placeholder names ⌘F on macOS and search_shortcut elsewhere. A row's
+# accessible name lists its shown details, joined by detail_separator.
+channel_sidebar:
+  lineup: "Channel lineup"
+  loading: "Loading channel lineup"
+  search_placeholder: "Search channels (%{shortcut})"
+  search_shortcut: "Ctrl+F"
+  search_tooltip: "Search channels by number or name"
+  search: "Search channels"
+  favorites_only: "Show favorite channels only"
+  reload: "Reload channels"
+  favorite: "Favorite channel"
+  protected: "Protected channel"
+  hd_badge: "HD"
+  high_definition: "High definition"
+  row: "%{number}, %{name}"
+  row_with_details: "%{number}, %{name}, %{details}"
+  detail_separator: ", "
+  favorite_detail: "favorite"
+  protected_detail: "protected"
+  high_definition_detail: "high definition"
+  unselected_title: "Select a device"
+  unselected: "Channels for the selected HDHomeRun device will appear here."
+  loading_title: "Loading channels"
+  loading_status: "Reading the selected device's channel lineup."
+  empty_title: "No channels available"
+  empty: "The selected device returned an empty channel lineup."
+  failed_title: "Channels could not be loaded"
+  no_locator: "The selected device has no supported reachable address."
+  unreachable: "The selected device could not be reached."
+  identity_mismatch: "The responder did not match the selected HDHomeRun device."
+  invalid_metadata: "The selected device returned invalid metadata."
+  invalid_lineup: "The selected device returned an invalid channel lineup."
+  internal: "Channel loading stopped because of an internal error."
+  no_match_title: "No matching channels"
+  no_favorite_match: "No favorite channel matches the search."
+  no_favorites: "The selected device has no favorite channels."
+  no_match: "No channel number or name matches the search."
+
+# A counted message has one form per CLDR plural category its language uses.
 device_sidebar:
   tuner_count:
     one: "%{count} tuner"

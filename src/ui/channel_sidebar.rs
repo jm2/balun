@@ -10,18 +10,15 @@ use balun::controller::{
     SelectedLineupStatus, StreamSelection,
 };
 use balun::domain::{ChannelKey, DeviceId};
+use balun::localization::channel_sidebar::{
+    self, ChannelRowDetails, ChannelSidebarLabels, NoMatch,
+};
 
 use super::objects::ChannelRowObject;
 use super::plain_text::{description_markup, set_status_description};
 
 const STATUS_PAGE_NAME: &str = "status";
 const CHANNEL_LIST_PAGE_NAME: &str = "channels";
-// Matches the window's `<primary>` search shortcut: Command on macOS.
-const SEARCH_PLACEHOLDER: &str = if cfg!(target_os = "macos") {
-    "Search channels (⌘F)"
-} else {
-    "Search channels (Ctrl+F)"
-};
 
 /// GTK parts for the selected-device channel pane.
 #[derive(Clone)]
@@ -378,6 +375,9 @@ fn carried_highlight(
 /// Build the channel pane without inventing lineup or guide data.
 #[must_use]
 pub(crate) fn build() -> ChannelSidebar {
+    // The search placeholder matches the window's `<primary>` search
+    // shortcut: Command on macOS.
+    let labels = ChannelSidebarLabels::current();
     let store = gtk::gio::ListStore::new::<ChannelRowObject>();
     let criteria = Rc::new(RefCell::new(ChannelFilter::default()));
     let filter = {
@@ -404,7 +404,7 @@ pub(crate) fn build() -> ChannelSidebar {
         .accessible_role(gtk::AccessibleRole::List)
         .vexpand(true)
         .build();
-    list.update_property(&[gtk::accessible::Property::Label("Channel lineup")]);
+    list.update_property(&[gtk::accessible::Property::Label(&labels.lineup)]);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&list)
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -416,13 +416,13 @@ pub(crate) fn build() -> ChannelSidebar {
         .visible(false)
         .accessible_role(gtk::AccessibleRole::ProgressBar)
         .build();
-    spinner.update_property(&[gtk::accessible::Property::Label("Loading channel lineup")]);
+    spinner.update_property(&[gtk::accessible::Property::Label(&labels.loading)]);
+    let (unselected_title, unselected_description) =
+        channel_sidebar::lineup_status(SelectedLineupStatus::Unselected);
     let status = adw::StatusPage::builder()
         .icon_name("view-list-symbolic")
-        .title("Select a device")
-        .description(description_markup(
-            "Channels for the selected HDHomeRun device will appear here.",
-        ))
+        .title(&*unselected_title)
+        .description(description_markup(&unselected_description))
         .child(&spinner)
         .vexpand(true)
         .build();
@@ -439,8 +439,8 @@ pub(crate) fn build() -> ChannelSidebar {
 
     let presentation = Rc::new(Cell::new(LineupPresentation::Unselected));
     let search = gtk::SearchEntry::builder()
-        .placeholder_text(SEARCH_PLACEHOLDER)
-        .tooltip_text("Search channels by number or name")
+        .placeholder_text(&*labels.search_placeholder)
+        .tooltip_text(&*labels.search_tooltip)
         .sensitive(false)
         .margin_start(6)
         .margin_end(6)
@@ -448,25 +448,23 @@ pub(crate) fn build() -> ChannelSidebar {
         .margin_bottom(6)
         .build();
     search.update_property(&[
-        gtk::accessible::Property::Label("Search channels"),
+        gtk::accessible::Property::Label(&labels.search),
         gtk::accessible::Property::KeyShortcuts("Control+f"),
     ]);
     let favorites_toggle = gtk::ToggleButton::builder()
         .icon_name("starred-symbolic")
-        .tooltip_text("Show favorite channels only")
+        .tooltip_text(&*labels.favorites_only)
         .sensitive(false)
         .build();
-    favorites_toggle.update_property(&[gtk::accessible::Property::Label(
-        "Show favorite channels only",
-    )]);
+    favorites_toggle.update_property(&[gtk::accessible::Property::Label(&labels.favorites_only)]);
 
     let header = adw::HeaderBar::new();
     let reload_button = gtk::Button::builder()
         .icon_name("view-refresh-symbolic")
-        .tooltip_text("Reload channels")
+        .tooltip_text(&*labels.reload)
         .sensitive(false)
         .build();
-    reload_button.update_property(&[gtk::accessible::Property::Label("Reload channels")]);
+    reload_button.update_property(&[gtk::accessible::Property::Label(&labels.reload)]);
     header.pack_start(&reload_button);
     header.pack_end(&favorites_toggle);
     let root = adw::ToolbarView::new();
@@ -594,6 +592,8 @@ fn single_click_activation(list_item: &gtk::ListItem) -> gtk::GestureClick {
 
 fn channel_factory() -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
+    // Resolved once: rows rebind on every scroll.
+    let labels = ChannelSidebarLabels::current();
     factory.connect_setup(|_, object| {
         let Some(list_item) = object.downcast_ref::<gtk::ListItem>() else {
             return;
@@ -633,7 +633,7 @@ fn channel_factory() -> gtk::SignalListItemFactory {
         reset_channel_list_item(list_item);
         row.add_controller(single_click_activation(list_item));
     });
-    factory.connect_bind(|_, object| {
+    factory.connect_bind(move |_, object| {
         let Some(list_item) = object.downcast_ref::<gtk::ListItem>() else {
             return;
         };
@@ -654,32 +654,27 @@ fn channel_factory() -> gtk::SignalListItemFactory {
         name.set_visible(true);
 
         favorite.set_icon_name(Some("starred-symbolic"));
-        favorite.set_tooltip_text(Some("Favorite channel"));
+        favorite.set_tooltip_text(Some(&labels.favorite));
         favorite.set_visible(model_row.is_favorite());
         drm.set_icon_name(Some("changes-prevent-symbolic"));
-        drm.set_tooltip_text(Some("Protected channel"));
+        drm.set_tooltip_text(Some(&labels.protected));
         drm.set_visible(model_row.is_drm());
-        hd.set_text("HD");
-        hd.set_tooltip_text(Some("High definition"));
+        hd.set_text(&labels.hd_badge);
+        hd.set_tooltip_text(Some(&labels.high_definition));
         hd.set_visible(model_row.is_hd());
         if model_row.is_drm() {
             name.add_css_class("dim-label");
         }
 
-        let flags = [
-            model_row.is_favorite().then_some("favorite"),
-            model_row.is_drm().then_some("protected"),
-            model_row.is_hd().then_some("high definition"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(", ");
-        let accessible = if flags.is_empty() {
-            format!("{number_text}, {name_text}")
-        } else {
-            format!("{number_text}, {name_text}, {flags}")
-        };
+        let accessible = channel_sidebar::row_label(
+            &number_text,
+            &name_text,
+            ChannelRowDetails {
+                favorite: model_row.is_favorite(),
+                protected: model_row.is_drm(),
+                high_definition: model_row.is_hd(),
+            },
+        );
         row.set_tooltip_text(Some(&accessible));
         list_item.set_accessible_label(&accessible);
         let can_activate = !model_row.is_drm() && model_row.key().is_some();
@@ -745,64 +740,36 @@ fn reset_channel_list_item(list_item: &gtk::ListItem) {
 }
 
 fn apply_empty_presentation(status: &adw::StatusPage, presentation: LineupPresentation) {
-    match presentation {
-        LineupPresentation::Unselected => {
-            status.set_icon_name(Some("view-list-symbolic"));
-            status.set_title("Select a device");
-            set_status_description(
-                status,
-                "Channels for the selected HDHomeRun device will appear here.",
-            );
-        }
-        LineupPresentation::Loading => {
-            status.set_icon_name(Some("view-refresh-symbolic"));
-            status.set_title("Loading channels");
-            set_status_description(status, "Reading the selected device's channel lineup.");
-        }
-        LineupPresentation::Ready { .. } => {
-            status.set_icon_name(Some("view-list-symbolic"));
-            status.set_title("No channels available");
-            set_status_description(
-                status,
-                "The selected device returned an empty channel lineup.",
-            );
-        }
-        LineupPresentation::Failed(failure) => {
-            status.set_icon_name(Some("dialog-error-symbolic"));
-            status.set_title("Channels could not be loaded");
-            set_status_description(status, lineup_failure_description(failure));
-        }
-    }
+    let (icon_name, lineup) = match presentation {
+        LineupPresentation::Unselected => ("view-list-symbolic", SelectedLineupStatus::Unselected),
+        LineupPresentation::Loading => ("view-refresh-symbolic", SelectedLineupStatus::Loading),
+        // Shown only while the ready lineup has no rows.
+        LineupPresentation::Ready { .. } => ("view-list-symbolic", SelectedLineupStatus::Ready),
+        LineupPresentation::Failed(failure) => (
+            "dialog-error-symbolic",
+            SelectedLineupStatus::Failed(failure),
+        ),
+    };
+    let (title, description) = channel_sidebar::lineup_status(lineup);
+    status.set_icon_name(Some(icon_name));
+    status.set_title(&title);
+    set_status_description(status, &description);
 }
 
 fn apply_filtered_out_presentation(status: &adw::StatusPage, criteria: &ChannelFilter) {
+    let (title, description) = channel_sidebar::no_match_status(filtered_out_reason(criteria));
     status.set_icon_name(Some("edit-find-symbolic"));
-    status.set_title("No matching channels");
-    set_status_description(status, filtered_out_description(criteria));
+    status.set_title(&title);
+    set_status_description(status, &description);
 }
 
-const fn filtered_out_description(criteria: &ChannelFilter) -> &'static str {
+const fn filtered_out_reason(criteria: &ChannelFilter) -> NoMatch {
     if criteria.favorites_only && !criteria.query.is_empty() {
-        "No favorite channel matches the search."
+        NoMatch::FavoriteSearch
     } else if criteria.favorites_only {
-        "The selected device has no favorite channels."
+        NoMatch::NoFavorites
     } else {
-        "No channel number or name matches the search."
-    }
-}
-
-fn lineup_failure_description(failure: LineupFailure) -> &'static str {
-    match failure {
-        LineupFailure::NoSupportedLocator => {
-            "The selected device has no supported reachable address."
-        }
-        LineupFailure::Unreachable => "The selected device could not be reached.",
-        LineupFailure::IdentityMismatch => {
-            "The responder did not match the selected HDHomeRun device."
-        }
-        LineupFailure::InvalidMetadata => "The selected device returned invalid metadata.",
-        LineupFailure::InvalidLineup => "The selected device returned an invalid channel lineup.",
-        LineupFailure::Internal => "Channel loading stopped because of an internal error.",
+        NoMatch::Search
     }
 }
 
@@ -1068,22 +1035,6 @@ mod tests {
     }
 
     #[test]
-    fn lineup_failures_have_stable_non_endpoint_descriptions() {
-        assert_eq!(
-            lineup_failure_description(LineupFailure::NoSupportedLocator),
-            "The selected device has no supported reachable address."
-        );
-        assert_eq!(
-            lineup_failure_description(LineupFailure::IdentityMismatch),
-            "The responder did not match the selected HDHomeRun device."
-        );
-        assert_eq!(
-            lineup_failure_description(LineupFailure::InvalidLineup),
-            "The selected device returned an invalid channel lineup."
-        );
-    }
-
-    #[test]
     fn filter_matches_number_prefix_and_name_substring_case_insensitively() {
         let mut filter = ChannelFilter::default();
         assert!(filter.matches("7.1", "Synthetic News", false));
@@ -1117,21 +1068,12 @@ mod tests {
         assert!(filter.set_query("news"));
         assert!(filter.matches("7.1", "Synthetic News", true));
         assert!(!filter.matches("7.1", "Weather", true));
-        assert_eq!(
-            filtered_out_description(&filter),
-            "No favorite channel matches the search."
-        );
+        assert_eq!(filtered_out_reason(&filter), NoMatch::FavoriteSearch);
         assert!(filter.set_query(""));
-        assert_eq!(
-            filtered_out_description(&filter),
-            "The selected device has no favorite channels."
-        );
+        assert_eq!(filtered_out_reason(&filter), NoMatch::NoFavorites);
         assert!(filter.set_favorites_only(false));
         assert!(filter.set_query("x"));
-        assert_eq!(
-            filtered_out_description(&filter),
-            "No channel number or name matches the search."
-        );
+        assert_eq!(filtered_out_reason(&filter), NoMatch::Search);
     }
 
     #[test]

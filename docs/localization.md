@@ -231,3 +231,21 @@ Portable tests check the exact scope and budget in every confirmation, rejected
 input privacy, incomplete-versus-failed wording, and translated copy for every
 status across all thirteen catalogs. Layout, screen-reader announcements, and
 translation quality remain part of the outstanding V2.6/H4.3 evidence.
+
+## Channel sidebar
+
+The channel pane's list, spinner, search entry, favorites filter, and Reload
+channels action have translated tooltips and accessible names. The status pages for
+no selected device, loading, an empty lineup, each lineup failure, and filters that
+hide every row are translated too, as are the row icons' tooltips and the HD badge.
+The Reload label matches the unavailable-channel failure copy that names it.
+
+The search placeholder names the window's search shortcut: `⌘F` on macOS, and
+elsewhere the catalog's own key label, such as `Strg+F` in German. Each row's
+accessible name and tooltip come from a catalog template holding the channel number,
+its name, and its shown details (favorite, protected, high definition), joined by the
+catalog's separator, such as `、` in Japanese and Chinese. Lineup numbers and names are
+interpolated once and never translated or expanded as placeholders.
+
+Portable tests check the template's order, literal names, platform shortcuts, distinct
+failure copy, and that every state has translated text in all thirteen catalogs.
