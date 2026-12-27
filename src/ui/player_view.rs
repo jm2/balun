@@ -1010,6 +1010,7 @@ mod tests {
             PlaybackPipelineFailure::Offline,
             PlaybackPipelineFailure::MissingCodecOrPlugin(MissingMedia::Unknown),
             PlaybackPipelineFailure::Protected,
+            PlaybackPipelineFailure::NoUsableMedia,
             PlaybackPipelineFailure::Internal,
         ] {
             let copy = pipeline_failure_copy(failure, &context);
@@ -1876,6 +1877,10 @@ mod tests {
             (
                 PlaybackPipelineFailure::Protected,
                 "Protected channel unsupported",
+            ),
+            (
+                PlaybackPipelineFailure::NoUsableMedia,
+                "No picture or sound received",
             ),
             (PlaybackPipelineFailure::Internal, "Playback failed"),
         ];

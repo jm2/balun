@@ -375,6 +375,11 @@ failure:
   protected_description: >-
     %{channel} em %{device} é protegido e não pode ser reproduzido. A descoberta de dispositivos e a
     consulta da lista de canais continuam disponíveis.
+  no_media_title: "Nenhuma imagem ou som recebido"
+  no_media_description: >-
+    %{device} enviou dados de %{channel}, mas não foi possível decodificar imagem nem som. O sinal pode
+    estar fraco demais ou o canal pode estar fora do ar. A descoberta de dispositivos e a consulta da lista
+    de canais continuam disponíveis.
   internal_title: "Falha na reprodução"
   internal_description: >-
     A reprodução de %{channel} em %{device} parou devido a um erro interno. A descoberta de dispositivos e a

@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its scroll position and highlighted channel.
 - Switching channels keeps the previous channel's last picture on screen until the next channel
   shows its first frame, instead of going blank, for up to three seconds.
+- A channel that sends data but no picture or sound within eight seconds now stops with a
+  message and frees the tuner, instead of staying on "Connecting". The new message's
+  translations still need review by native speakers.
 
 ### Fixed
 

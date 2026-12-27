@@ -333,6 +333,10 @@ failure:
     この Balun には、%{device} の %{channel} に必要なコーデックまたは GStreamer プラグインがありません。デバイスの検索とチャンネル一覧の確認は引き続き利用できます。
   protected_title: "保護されたチャンネルには対応していません"
   protected_description: "%{device} の %{channel} は保護されているため再生できません。デバイスの検索とチャンネル一覧の確認は引き続き利用できます。"
+  no_media_title: "映像も音声も受信できません"
+  no_media_description: >-
+    %{device} から %{channel} のデータを受信しましたが、映像も音声もデコードできませんでした。信号が弱すぎるか、チャンネルが放送されていない可能性があります。
+    デバイスの検索とチャンネル一覧の確認は引き続き利用できます。
   internal_title: "再生に失敗しました"
   internal_description: "内部エラーにより、%{device} の %{channel} の再生が停止しました。デバイスの検索とチャンネル一覧の確認は引き続き利用できます。"
   generic_title: "チャンネルを再生できません"

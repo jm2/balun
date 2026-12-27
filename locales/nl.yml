@@ -372,6 +372,11 @@ failure:
   protected_description: >-
     %{channel} op %{device} is beveiligd en kan niet worden afgespeeld. Apparaten zoeken en de zenderlijst
     bekijken blijven beschikbaar.
+  no_media_title: "Geen beeld of geluid ontvangen"
+  no_media_description: >-
+    %{device} heeft gegevens voor %{channel} verzonden, maar er kon geen beeld of geluid uit worden
+    gedecodeerd. Het signaal is mogelijk te zwak, of de zender is niet in de lucht. Apparaten zoeken en de
+    zenderlijst bekijken blijven beschikbaar.
   internal_title: "Afspelen mislukt"
   internal_description: >-
     Het afspelen van %{channel} op %{device} is gestopt door een interne fout. Apparaten zoeken en de

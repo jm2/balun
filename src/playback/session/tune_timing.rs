@@ -134,6 +134,19 @@ impl TuneTiming {
         self.seen & (1 << phase as u8) != 0
     }
 
+    /// When the reader received the first body bytes, if it has.
+    pub(super) fn body_received_at(&self) -> Option<Instant> {
+        self.transport
+            .snapshot()
+            .into_iter()
+            .find_map(|(phase, offset)| {
+                matches!(phase, TransportPhase::BodyReceived)
+                    .then_some(offset)
+                    .flatten()
+            })
+            .map(|micros| self.started + std::time::Duration::from_micros(micros))
+    }
+
     pub(super) fn transport(&self) -> Arc<TransportTiming> {
         Arc::clone(&self.transport)
     }

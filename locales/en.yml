@@ -368,6 +368,10 @@ failure:
   protected_description: >-
     %{channel} on %{device} is protected and cannot be played. Device discovery and lineup inspection remain
     available.
+  no_media_title: "No picture or sound received"
+  no_media_description: >-
+    %{device} sent data for %{channel}, but no picture or sound could be decoded from it. The signal may be
+    too weak, or the channel may be off the air. Device discovery and lineup inspection remain available.
   internal_title: "Playback failed"
   internal_description: >-
     Playback of %{channel} on %{device} stopped because of an internal error. Device discovery and lineup

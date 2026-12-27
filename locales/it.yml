@@ -380,6 +380,11 @@ failure:
   protected_description: >-
     %{channel} su %{device} è protetto e non può essere riprodotto. La ricerca dei dispositivi e la
     consultazione dei canali restano disponibili.
+  no_media_title: "Nessuna immagine né audio ricevuti"
+  no_media_description: >-
+    %{device} ha inviato dati per %{channel}, ma non è stato possibile decodificare né immagine né audio. Il
+    segnale potrebbe essere troppo debole o il canale potrebbe non essere in onda. La ricerca dei
+    dispositivi e la consultazione dei canali restano disponibili.
   internal_title: "Riproduzione non riuscita"
   internal_description: >-
     La riproduzione di %{channel} su %{device} si è interrotta a causa di un errore interno. La ricerca dei

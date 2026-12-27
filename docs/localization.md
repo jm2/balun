@@ -187,7 +187,8 @@ round trips. Native layout and translation-quality review remain outstanding.
 ## Playback failures
 
 All thirteen catalogs translate busy, unavailable-channel, rejected-request,
-offline, missing-codec/plugin, protected-channel, and internal-error messages.
+offline, missing-codec/plugin, protected-channel, no-usable-media, and
+internal-error messages.
 Each description is a complete localized message including its recovery hint;
 there is no English suffix assembled at runtime. Known codec identifiers such as
 `AC-4` and `H.264` stay literal while audio/video wording is translated. Generic
@@ -204,6 +205,12 @@ literal placeholder-like display names, English fallback, and selected translate
 results. The native English/German player smoke verifies the actual failure,
 teardown, and generic status widgets and their literal descriptions. These checks
 do not complete translation-quality, long-string, or screen-reader acceptance.
+
+The no-usable-media title and description (`failure.no_media_title` and
+`failure.no_media_description`, added December 27, 2026 with the usable-media
+deadline) were machine-written for every non-English catalog, reusing each
+catalog's existing recovery sentence. They need review by native speakers
+(wave 4) before V2.6 closes.
 
 ## Device dialogs
 

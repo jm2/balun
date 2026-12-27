@@ -246,7 +246,8 @@ every other crate root; on Windows only the IP Helper network-change module
 allows it, for three registrations and their callbacks, each with a SAFETY note.
 On Android only `src/android.rs` allows it: the entry point and its Java calls (V2.10).
 Network progress and first body bytes do not establish useful-media progress.
-No independent useful-media deadline is currently enforced.
+Since 2026-12-27 (V2.1) a tune with no first decoded media eight seconds after its
+first bytes fails and releases its tuner; continuing media progress is not enforced.
 
 Owner: `jm2`; review before beta and after any reproduced native hang. The
 isolated startup/teardown stall fixture records why later timed waits cannot

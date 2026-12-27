@@ -394,6 +394,11 @@ failure:
   protected_description: >-
     Kanał %{channel} na urządzeniu %{device} jest chroniony i nie można go odtworzyć. Wyszukiwanie urządzeń
     i przeglądanie listy kanałów pozostają dostępne.
+  no_media_title: "Nie odebrano obrazu ani dźwięku"
+  no_media_description: >-
+    Urządzenie %{device} wysłało dane kanału %{channel}, ale nie udało się z nich zdekodować obrazu ani
+    dźwięku. Sygnał może być zbyt słaby albo kanał może nie nadawać. Wyszukiwanie urządzeń i przeglądanie
+    listy kanałów pozostają dostępne.
   internal_title: "Odtwarzanie nie powiodło się"
   internal_description: >-
     Odtwarzanie kanału %{channel} na urządzeniu %{device} zatrzymało się z powodu błędu wewnętrznego.

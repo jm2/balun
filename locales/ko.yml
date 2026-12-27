@@ -333,6 +333,10 @@ failure:
     이 Balun 빌드에는 %{device}의 %{channel}에 필요한 코덱 또는 GStreamer 플러그인이 없습니다. 기기 검색과 채널 목록 확인은 계속 사용할 수 있습니다.
   protected_title: "보호된 채널은 지원되지 않음"
   protected_description: "%{device}의 %{channel}은(는) 보호되어 재생할 수 없습니다. 기기 검색과 채널 목록 확인은 계속 사용할 수 있습니다."
+  no_media_title: "영상과 소리를 받지 못함"
+  no_media_description: >-
+    %{device}에서 %{channel}의 데이터를 보냈지만 영상이나 소리를 디코딩할 수 없었습니다. 신호가 너무 약하거나 채널이 방송 중이 아닐 수 있습니다.
+    기기 검색과 채널 목록 확인은 계속 사용할 수 있습니다.
   internal_title: "재생 실패"
   internal_description: "내부 오류로 인해 %{device}의 %{channel} 재생이 중단되었습니다. 기기 검색과 채널 목록 확인은 계속 사용할 수 있습니다."
   generic_title: "채널을 재생할 수 없음"

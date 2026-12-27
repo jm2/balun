@@ -152,6 +152,11 @@ pub enum PlaybackPipelineFailure {
     /// GStreamer reported that the stream could not be decrypted.
     #[error("the selected channel is protected")]
     Protected,
+    /// The stream was accepted and delivered bytes, but no decoded picture,
+    /// or no decoded sound for a stream without video, followed within the
+    /// usable-media deadline.
+    #[error("the stream delivered no playable picture or sound")]
+    NoUsableMedia,
     /// No narrower endpoint-free category was proven.
     #[error("an internal playback failure occurred")]
     Internal,
@@ -159,13 +164,14 @@ pub enum PlaybackPipelineFailure {
 
 impl PlaybackPipelineFailure {
     /// Every category in stable order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::TunerBusy,
         Self::ChannelMissing,
         Self::HttpRejected,
         Self::Offline,
         Self::MissingCodecOrPlugin(MissingMedia::Unknown),
         Self::Protected,
+        Self::NoUsableMedia,
         Self::Internal,
     ];
 
@@ -179,6 +185,7 @@ impl PlaybackPipelineFailure {
             Self::MissingCodecOrPlugin(_) => 5,
             Self::Protected => 6,
             Self::Internal => 7,
+            Self::NoUsableMedia => 8,
         }
     }
 
@@ -192,6 +199,7 @@ impl PlaybackPipelineFailure {
             5 => Some(Self::MissingCodecOrPlugin(MissingMedia::Unknown)),
             6 => Some(Self::Protected),
             7 => Some(Self::Internal),
+            8 => Some(Self::NoUsableMedia),
             _ => None,
         }
     }
@@ -1064,7 +1072,7 @@ mod tests {
                 .len(),
             codes.len()
         );
-        for code in [0, 8, 255, u32::MAX] {
+        for code in [0, 9, 255, u32::MAX] {
             assert_eq!(PlaybackPipelineFailure::from_code(code), None);
         }
     }

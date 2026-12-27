@@ -377,6 +377,11 @@ failure:
   protected_description: >-
     %{channel} auf %{device} ist geschützt und kann nicht wiedergegeben werden. Gerätesuche und
     Kanallistenansicht bleiben verfügbar.
+  no_media_title: "Kein Bild und kein Ton empfangen"
+  no_media_description: >-
+    %{device} hat Daten für %{channel} gesendet, aber daraus ließ sich weder Bild noch Ton dekodieren. Das
+    Signal ist vielleicht zu schwach, oder der Kanal sendet gerade nicht. Gerätesuche und Kanallistenansicht
+    bleiben verfügbar.
   internal_title: "Wiedergabe fehlgeschlagen"
   internal_description: >-
     Die Wiedergabe von %{channel} auf %{device} wurde wegen eines internen Fehlers beendet. Gerätesuche und

@@ -38,9 +38,11 @@ this correction does not claim process isolation or new hardware timings.
 Per-generation [startup timings](tune-timing.md) now separate predecessor
 retirement, handoff validation, graph setup, private-worker HTTP/appsrc observations,
 main-context stream/PLAYING notifications, the first output of the video and audio
-decoders, and the first paint of the tune's video by the player's picture. These
-bounded debug records do not establish a usable-media deadline; V2.1 and packaged
-timing acceptance remain open.
+decoders, and the first paint of the tune's video by the player's picture. A tune
+whose bytes never decode to a picture, or to sound for a stream without video,
+fails eight seconds after its first bytes under the
+[usable-media deadline](#usable-media-deadline). Continuing media progress and
+packaged timing acceptance remain open in V2.1.
 
 Balun has an optional, GTK-free GStreamer initialization and capability layer.
 The desktop owns that layer on the default GLib main context and can report
@@ -198,10 +200,61 @@ return. It cannot interrupt an indefinitely blocked native call; the application
 may require external termination in that case.
 
 Network connection/header/read deadlines and the first received bytes do not
-prove a decoded frame, audible samples, or useful continued media. Independent
-useful-media deadlines are still V2.1 work. Owner: `jm2`; revisit before beta and
-after any reproduced native hang. Existing one-stream ownership and refusal to
-start a successor after observed teardown failure remain required.
+prove a decoded frame, audible samples, or useful continued media. The
+[usable-media deadline](#usable-media-deadline) fails a tune whose bytes never
+produce a first decoded picture, or first decoded sound for a stream without
+video. It watches only that first output: a stream that decodes and then stalls
+or degrades is still bounded only by the idle-read deadline and the user's Stop,
+and continuing media-progress supervision is still V2.1 work. Its timer runs on
+the main context, so it cannot fire while a synchronous native call blocks that
+context. Owner: `jm2`; revisit before beta and after any reproduced native hang.
+Existing one-stream ownership and refusal to start a successor after observed
+teardown failure remain required.
+
+## Usable-media deadline
+
+A 200 response whose bytes keep arriving can still carry nothing playable: a
+tuner that never locks sends null packets, and a dead multiplex or badly damaged
+signal may never yield a program or a keyframe. Bytes keep the idle-read
+deadline from firing, so without another bound the session would stay
+Connecting and hold the tuner until the user acts.
+
+When the session reduces a tune's first-bytes notice and requests PLAYING, it
+arms one main-context timer for that generation, set to expire eight seconds
+after the reader received the first body bytes. When it fires, the tune passes if
+the [media observer](tune-timing.md) saw decoded video leave a decoder or reach
+the video sink, or decoded audio leave a decoder or reach an audio sink while
+`playbin3`'s selected streams include no video or none are selected yet. It also
+passes when the observer recorded `media_observer_incomplete`, because a missing
+hook cannot prove absence. Otherwise the tune fails with the no-usable-media
+category through the same path as other failures: the session cancels the
+request, mutes, moves the pipeline to `NULL`, and joins both workers, so the
+device connection closes and the tuner is released, and a teardown failure still
+quarantines the owner. Stop, a successor, an earlier failure, and shutdown abort
+the timer, and the session's generation check ignores a stale firing. The timer
+holds no endpoint and reads only the observer's fixed first-observation slots.
+
+The bound comes from the evidence in issue #63. Tuner allocation, CableCARD
+tuning and lock take 0.5 to 1.5 s; the program tables follow within about
+0.4 s; cable MPEG-2 GOPs are about 0.5 s and H.264 GOPs 1 to 2 s; decoder and
+sink setup adds 100 to 300 ms; and measured first decoded frames arrived 0.6 to
+1.3 s after PLAYING. A slow lock, the tables, a 2 s H.264 GOP and slow decoder
+setup add up to about 4.2 s, or about 5.8 s if the first keyframe is missed.
+Eight seconds leaves about twice the expected worst case, stays under the
+ten-second idle-read deadline, and counts from the first body bytes, so a slow
+HTTP response is not charged to it. The bound has not been measured against
+real weak-signal tuners; packaged hardware budgets are re-taken in wave 4. Tests
+inject a shorter bound.
+
+Mock-backend session tests prove the failure and its release, each media case
+above, and that a superseded, stopped, already failed, or shut-down tune never
+reports the deadline. Two headless tests drive the real controller, transport,
+and `playbin3` against a one-tuner fake device whose trickle channel answers 200
+and then sends one null packet every 100 ms. The trickle tune fails with the new
+category no sooner than the injected bound after its request and within three
+seconds after it, and the device sees its connection close. A normal channel on
+the same tuner then plays past the bound. Trickle tunes that are superseded or
+stopped after their deadline is armed never report it.
 
 ## Generation-owned tune session
 
@@ -309,7 +362,7 @@ The reducer never formats, logs, or stores native error text, debug text,
 source names, structure fields, extraction errors, headers, bodies, or
 endpoint values. Adversarial tests place URI and credential-like secrets in
 those ignored fields and prove the public category, session failure, and
-failed session-state debug output remain fixed. `PlayerView` maps all seven
+failed session-state debug output remain fixed. `PlayerView` maps all eight
 categories and controller handoff failures to fixed titles whose descriptions
 name the device and channel from the accepted snapshot (ADR-0002) and never a
 URL or credential, while a teardown failure retains its stronger
@@ -363,7 +416,7 @@ Failures are posted to the pipeline bus as one application message from the
 exact pipeline carrying a single bounded numeric category code. The
 generation-scoped bus watch reduces that marker, native missing-plugin,
 codec-not-found, and decryption errors, and the source-policy rejection marker
-into the seven fixed `PlaybackPipelineFailure` categories; malformed markers,
+into the fixed `PlaybackPipelineFailure` categories; malformed markers,
 foreign pipelines, and every other native condition close to internal. A
 missing-plugin notice whose caps name only streams Balun never presents, such
 as teletext or subtitles, is logged with a closed label and does not end the
@@ -631,6 +684,9 @@ A second session-level smoke configures one lineup row whose stream path
 answers `404 Not Found`: the tune must fail as the exact channel-missing
 category, and the 404 connection itself must be observed closed before the
 session and controller settle, so a failing tune never strands a tuner.
+Two headless tests, described under the
+[usable-media deadline](#usable-media-deadline), add a channel that answers
+200 and then trickles null packets.
 
 One bin-side Wayland window smoke drives the production window wiring
 against the real controller and a real targeted discovery probe: a loopback

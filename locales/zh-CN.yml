@@ -322,6 +322,8 @@ failure:
   missing_component_description: "此 Balun 构建缺少播放 %{device} 上 %{channel} 所需的编解码器或 GStreamer 插件。设备发现和频道列表查看功能仍然可用。"
   protected_title: "不支持受保护的频道"
   protected_description: "%{device} 上的 %{channel} 受保护，无法播放。设备发现和频道列表查看功能仍然可用。"
+  no_media_title: "未收到画面或声音"
+  no_media_description: "%{device} 发送了 %{channel} 的数据，但无法从中解码出画面或声音。信号可能太弱，或者该频道当前未在播出。设备发现和频道列表查看功能仍然可用。"
   internal_title: "播放失败"
   internal_description: "由于内部错误，%{device} 上 %{channel} 的播放已停止。设备发现和频道列表查看功能仍然可用。"
   generic_title: "无法播放频道"

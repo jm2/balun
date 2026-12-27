@@ -45,7 +45,8 @@ most eight decoder probes, which the factory class alone selects
 paintable callback. After a pad's first observation, its probe only checks atomic
 flags. Hooks detach before native teardown. The fixed `media_observer_incomplete`
 phase records a missing sink or decoder pad, an exhausted probe budget, or a failed
-probe installation; playback behavior is unchanged.
+probe installation; playback continues, and the usable-media deadline then cannot
+fail the tune.
 
 The presented-frame observation comes from the user interface. Once a tune's
 paintable is in the player's picture, the session connects one handler to that
@@ -147,10 +148,15 @@ existing display-backed session probes cover construction and playback on their
 supported hosts; local mock results are not measurements of a native decoder,
 sink, device, or packaged artifact.
 
-Still required for V2.1: continuing (not just first) media progress,
-unusable/trickle-stream media fixtures, missing-progress behavior, and fresh
-packaged first-frame/switch/release measurements on the supported matrix.
+The session's [usable-media deadline](playback.md#usable-media-deadline) reads the
+same first-observation slots to decide whether a tune produced decoded media. The
+recorder itself still has no timer; the deadline's one timer belongs to the
+session's pipeline owner.
+
+Still required for V2.1: continuing (not just first) media progress and its
+missing-progress behavior, and fresh packaged first-frame/switch/release
+measurements on the supported matrix.
 `balun-stream-started` only reports an accepted appsrc byte buffer; it does not
-prove a program map table, a keyframe, or useful media. No new deadline or
-pipeline optimization is established by these records. The accepted
+prove a program map table, a keyframe, or useful media. No pipeline optimization
+is established by these records. The accepted
 [in-process native-call limits](native-media-failure-boundary.md) still apply.

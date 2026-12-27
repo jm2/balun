@@ -186,6 +186,12 @@ H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays pause
 - [ ] **V2.1 — Instrument tune and media progress ([#63]).** After H0.2/H0.3,
   measure each tune phase and usable-media deadlines, then retake package
   first-frame, switching, and release budgets before optimization.
+  Landed 2026-12-27: tune timing records the first output of the video and audio decoders and
+  the first paint of the tune's picture; a tune whose bytes give no decoded picture, or no
+  decoded sound without video, eight seconds after its first bytes fails with its own message
+  and releases the tuner, proven against a trickling fake-device channel. Open: continuing media
+  progress, and the packaged first-frame, switch, and release budgets, re-taken in wave 4 on
+  one CONNECT or FLEX and one PRIME.
 
 - [ ] **V2.2 — Improve rapid switching and large lineups ([#63]).** After
   V2.1, coalesce activations, preserve a safe last frame, and diff lineup rows;

@@ -47,6 +47,15 @@ const STREAM_READ_TIMEOUT: Duration = Duration::from_millis(100);
 const CLIENT_CLOSE_CAP: Duration = Duration::from_secs(10);
 const REPEAT_PACE: Duration = Duration::from_millis(5);
 const MAX_REQUEST_BYTES: usize = 16 * 1_024;
+/// One MPEG-TS null packet: sync byte, PID 0x1FFF, payload only, all stuffing.
+const NULL_TS_PACKET: [u8; 188] = {
+    let mut packet = [0xFF_u8; 188];
+    packet[0] = 0x47;
+    packet[1] = 0x1F;
+    packet[2] = 0xFF;
+    packet[3] = 0x10;
+    packet
+};
 const MAX_CONCURRENT_STREAM_HANDLERS: usize = 8;
 
 /// The checked-in, video-only synthetic MPEG-2 transport stream.
@@ -92,6 +101,11 @@ pub(crate) enum FakeStreamBody {
     /// branch serves, reached through a configured lineup row so a present
     /// channel can deliberately present a missing stream.
     NotFound,
+    /// Accept the stream with `200 OK`, then send one MPEG-TS null packet
+    /// about every 100 ms until the client disconnects: bytes keep arriving,
+    /// but they carry no program and decode to nothing, like a tuner that
+    /// never locks.
+    NullTrickle,
 }
 
 /// One channel row served through `/lineup.json` and `/auto/v<guide_number>`.
@@ -447,6 +461,7 @@ fn serve_stream_connection(
         match spec.body {
             FakeStreamBody::FixtureOnce => serve_fixture_once(&mut stream, stop),
             FakeStreamBody::FixtureRepeat => serve_fixture_repeat(&mut stream, stop),
+            FakeStreamBody::NullTrickle => serve_null_trickle(&mut stream, stop),
             FakeStreamBody::NotFound => {
                 let bytes = response("404 Not Found", &[("Content-Length", "0".to_owned())], b"");
                 let _ = stream.write_all(&bytes);
@@ -517,6 +532,27 @@ fn serve_fixture_repeat(stream: &mut TcpStream, stop: &AtomicBool) {
             }
         }
         thread::sleep(REPEAT_PACE);
+    }
+}
+
+fn serve_null_trickle(stream: &mut TcpStream, stop: &AtomicBool) {
+    let head = response("200 OK", &[("Content-Type", "video/mpeg".to_owned())], b"");
+    if stream.write_all(&head).is_err() || stream.flush().is_err() {
+        return;
+    }
+
+    // Each read waits out the 100 ms read timeout unless the client closed.
+    let mut scratch = [0_u8; 256];
+    while !stop.load(Ordering::Acquire) {
+        if stream.write_all(&NULL_TS_PACKET).is_err() || stream.flush().is_err() {
+            return;
+        }
+        match stream.read(&mut scratch) {
+            Ok(0) => return,
+            Ok(_) => {}
+            Err(error) if is_timeout(&error) => {}
+            Err(_) => return,
+        }
     }
 }
 
@@ -874,6 +910,51 @@ mod tests {
             events
                 .iter()
                 .any(|event| event.path == "/auto/v7.1" && event.kind == StreamEventKind::Closed)
+        });
+        assert!(observed);
+    }
+
+    #[test]
+    fn null_trickle_stream_sends_only_null_packets_slowly_until_the_client_disconnects() {
+        let device = FakeHdhrDevice::start(
+            1,
+            &[FakeChannelSpec {
+                guide_number: "4.1",
+                guide_name: "FAKE TRICKLE",
+                drm: false,
+                body: FakeStreamBody::NullTrickle,
+            }],
+        );
+
+        let mut stream =
+            TcpStream::connect(STREAM_TARGET).expect("connect to the fake stream server");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("bound the test client read");
+        stream
+            .write_all(b"GET /auto/v4.1 HTTP/1.1\r\nHost: 127.0.0.1:5004\r\n\r\n")
+            .expect("send the stream request");
+
+        let head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: video/mpeg\r\n\r\n";
+        let started = Instant::now();
+        let wanted = head.len() + 3 * NULL_TS_PACKET.len();
+        let received = read_until(&mut stream, wanted, Duration::from_secs(10));
+        assert_eq!(received.len(), wanted);
+        assert!(
+            started.elapsed() >= Duration::from_millis(150),
+            "three packets take at least two read timeouts"
+        );
+        assert!(received.starts_with(head.as_bytes()));
+        for packet in received[head.len()..].chunks(NULL_TS_PACKET.len()) {
+            assert_eq!(packet, NULL_TS_PACKET);
+        }
+        assert_eq!(&NULL_TS_PACKET[..4], &[0x47, 0x1F, 0xFF, 0x10]);
+
+        drop(stream);
+        let observed = device.wait_for_stream_events(Duration::from_secs(5), |events| {
+            events
+                .iter()
+                .any(|event| event.path == "/auto/v4.1" && event.kind == StreamEventKind::Closed)
         });
         assert!(observed);
     }

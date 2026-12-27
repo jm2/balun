@@ -385,6 +385,11 @@ failure:
   protected_description: >-
     %{channel} sur %{device} est protégée et ne peut pas être lue. La découverte des périphériques et la
     consultation des chaînes restent disponibles.
+  no_media_title: "Aucune image ni aucun son reçu"
+  no_media_description: >-
+    %{device} a envoyé des données pour %{channel}, mais aucune image ni aucun son n’a pu en être décodé. Le
+    signal est peut-être trop faible, ou la chaîne n’émet pas. La découverte des périphériques et la
+    consultation des chaînes restent disponibles.
   internal_title: "Échec de la lecture"
   internal_description: >-
     La lecture de %{channel} sur %{device} s’est arrêtée à cause d’une erreur interne. La découverte des

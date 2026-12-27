@@ -34,7 +34,7 @@ address so you know which tuner failed.
 | Adaptive three-pane GTK 4 / libadwaita window | ✅ |
 | Window size and maximized state remembered across launches | ✅ |
 | Live playback of unprotected channels (`playbin3` + `gtk4paintablesink`) | ✅ Verified on Linux, macOS, and Windows against real tuners |
-| Native media failure boundary | ⚠️ In-process native hangs can block the UI/close path; network bytes do not guarantee useful media. [Accepted limits and review triggers](docs/native-media-failure-boundary.md) |
+| Native media failure boundary | ⚠️ In-process native hangs can block the UI/close path. A channel that sends data but no picture or sound fails after eight seconds; media that stops after it starts is not yet detected. [Accepted limits and review triggers](docs/native-media-failure-boundary.md) |
 | Stop, volume, mute, and fullscreen controls | ✅ Stop and switching account for overlapping startup and partial worker creation before completing teardown; a switch keeps the last picture on screen until the next channel's first frame |
 | Software deinterlacing | ✅ Adaptive YADIF, automatic field order, full field rate; [mixed-stream transition cadence remains under investigation](docs/deinterlace-evidence.md) |
 | Keep the display and computer awake during playback | ✅ While playing or buffering, where the desktop permits inhibition |
@@ -382,8 +382,9 @@ The distributed ZIP and installer remain GUI-subsystem applications and do not a
 For bounded per-generation tune startup records, use
 `RUST_LOG=off,balun::playback::timing=debug`. The [phase definitions](docs/tune-timing.md)
 distinguish retirement, handoff, graph setup, worker-captured HTTP/appsrc observations,
-received pipeline notifications, the first decoder output, and the first painted frame;
-usable-media deadlines remain V2.1 work.
+received pipeline notifications, the first decoder output, and the first painted frame.
+A tune whose bytes never decode fails under the
+[usable-media deadline](docs/playback.md#usable-media-deadline).
 
 ### Discovery diagnostic
 

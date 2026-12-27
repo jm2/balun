@@ -227,6 +227,302 @@ mod tests {
         }
     }
 
+    /// The usable-media deadline the deadline proofs inject in place of the
+    /// production bound.
+    const TEST_MEDIA_DEADLINE: Duration = Duration::from_secs(2);
+
+    /// A trickling channel whose bytes never decode, and a normal channel.
+    const DEADLINE_LINEUP: [FakeChannelSpec; 2] = [
+        FakeChannelSpec {
+            guide_number: "4.1",
+            guide_name: "Trickle Four",
+            drm: false,
+            body: FakeStreamBody::NullTrickle,
+        },
+        FakeChannelSpec {
+            guide_number: "5.1",
+            guide_name: "Sample Five One",
+            drm: false,
+            body: FakeStreamBody::FixtureRepeat,
+        },
+    ];
+
+    /// Start the real controller against `device`, discover it, and select
+    /// its lineup.
+    fn select_fake_lineup(
+        rt: &tokio::runtime::Runtime,
+        device: &FakeHdhrDevice,
+    ) -> (ControllerRuntime, OperationGeneration) {
+        let device_id = device.device_id();
+        rt.block_on(async {
+            let runtime = ControllerRuntime::start(FakeDeviceDiscovery {
+                target: device.discovery_target(),
+            })
+            .expect("start the controller against the loopback fake device");
+            let handle = runtime.handle();
+            let mut snapshots = handle.subscribe();
+            handle
+                .try_send(ControllerCommand::RefreshLocalDiscovery)
+                .expect("admit the local refresh command");
+            wait_for_snapshot(&mut snapshots, |snapshot| {
+                snapshot.devices().len() == 1
+                    && snapshot.discovery().status() == DiscoveryStatus::Ready
+            })
+            .await;
+            handle
+                .try_send(ControllerCommand::SelectDevice(device_id))
+                .expect("admit the select-device command");
+            let selected = wait_for_snapshot(&mut snapshots, |snapshot| {
+                snapshot.selected_lineup().status() == SelectedLineupStatus::Ready
+            })
+            .await;
+            (runtime, selected.selected_lineup().generation())
+        })
+    }
+
+    /// Iterate the main context until the active tune's first-bytes notice
+    /// has armed its usable-media deadline.
+    fn pump_until_deadline_armed(main_context: &gst::glib::MainContext, session: &PlaybackSession) {
+        let deadline = Instant::now() + WAIT;
+        while !session.media_deadline_armed() {
+            assert!(
+                Instant::now() < deadline,
+                "the first bytes arm the usable-media deadline"
+            );
+            pump_context(main_context);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Iterate the main context for `duration` and return every session
+    /// state published meanwhile.
+    fn pump_for(
+        main_context: &gst::glib::MainContext,
+        states: &mut watch::Receiver<PlaybackSessionState>,
+        duration: Duration,
+    ) -> Vec<PlaybackSessionState> {
+        let deadline = Instant::now() + duration;
+        let mut seen = Vec::new();
+        while Instant::now() < deadline {
+            pump_context(main_context);
+            if states.has_changed().unwrap_or(false) {
+                seen.push(states.borrow_and_update().clone());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        seen
+    }
+
+    fn served_and_closed(events: &[crate::hdhr::fake_device::StreamEvent], path: &str) -> bool {
+        let connected = events
+            .iter()
+            .position(|event| event.path == path && event.kind == StreamEventKind::Connected);
+        let closed = events
+            .iter()
+            .rposition(|event| event.path == path && event.kind == StreamEventKind::Closed);
+        connected.is_some_and(|connected| closed.is_some_and(|closed| closed > connected))
+    }
+
+    fn all_released(events: &[crate::hdhr::fake_device::StreamEvent]) -> bool {
+        let count =
+            |kind: StreamEventKind| events.iter().filter(|event| event.kind == kind).count();
+        count(StreamEventKind::Connected) == count(StreamEventKind::Closed)
+    }
+
+    /// A one-tuner fake device accepts a channel and keeps sending bytes
+    /// that never decode. The real headless session must fail it with the
+    /// no-usable-media category once the deadline after the first bytes has
+    /// passed, release the tuner, and then play a normal channel on the same
+    /// tuner past that deadline without failing it.
+    #[test]
+    fn fake_device_trickle_without_media_fails_by_the_deadline_and_releases_the_tuner() {
+        if !headless_pipeline_available() {
+            return;
+        }
+        // Lock order: fake-device ports, decoder selection, default context.
+        let device = FakeHdhrDevice::start(1, &DEADLINE_LINEUP);
+        let device_id = device.device_id();
+        let _software_decoders = prefer_software_mpeg2_decoders();
+        let main_context = gst::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("the decoder-selection lock serializes default-context owners");
+        let session = PlaybackSession::headless(
+            PlaybackRuntime::initialize().expect("initialize the playback runtime"),
+            "fakesink",
+            Some("fakesink"),
+        );
+        session.set_usable_media_deadline(TEST_MEDIA_DEADLINE);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build the controller-await runtime");
+        let (controller, generation) = select_fake_lineup(&rt, &device);
+        let handle = controller.handle();
+        let mut states = session
+            .subscribe_state()
+            .expect("subscribe to the URL-free session state");
+
+        let requested = Instant::now();
+        let trickle = tune_through_controller(&rt, &handle, &session, "4.1", device_id, generation);
+        let failure = pump_until_failed(
+            &main_context,
+            &mut states,
+            trickle,
+            TEST_MEDIA_DEADLINE + WAIT,
+        );
+        let elapsed = requested.elapsed();
+        assert_eq!(
+            failure,
+            PlaybackSessionFailure::Pipeline(PlaybackPipelineFailure::NoUsableMedia)
+        );
+        // GLib rounds the armed delay down to whole milliseconds.
+        assert!(
+            elapsed + Duration::from_millis(2) >= TEST_MEDIA_DEADLINE,
+            "the deadline counts from the first bytes, after the request: {elapsed:?}"
+        );
+        assert!(
+            elapsed < TEST_MEDIA_DEADLINE + Duration::from_secs(3),
+            "the failure follows the deadline promptly: {elapsed:?}"
+        );
+        assert!(
+            session.active_pipeline().is_none(),
+            "the failure retires the pipeline"
+        );
+        assert!(
+            device.wait_for_stream_events(WAIT, |events| served_and_closed(events, "/auto/v4.1")),
+            "the failure closes the trickling stream and so releases the tuner"
+        );
+
+        let normal = tune_through_controller(&rt, &handle, &session, "5.1", device_id, generation);
+        pump_until_playing(&main_context, &mut states, normal, WAIT);
+        let seen = pump_for(
+            &main_context,
+            &mut states,
+            TEST_MEDIA_DEADLINE + Duration::from_millis(500),
+        );
+        assert!(
+            seen.iter()
+                .all(|state| !matches!(state, PlaybackSessionState::Failed { .. })),
+            "a decoding channel outlives the deadline: {seen:?}"
+        );
+        assert!(matches!(
+            session.state(),
+            Ok(PlaybackSessionState::Playing { generation, .. }) if generation == normal
+        ));
+
+        session.stop().expect("stop the normal channel");
+        assert_eq!(session.state(), Ok(PlaybackSessionState::Stopped));
+        assert!(
+            device.wait_for_stream_events(WAIT, |events| served_and_closed(events, "/auto/v5.1")
+                && all_released(events)),
+            "Stop releases the normal channel's tuner"
+        );
+        let paths: Vec<_> = device
+            .stream_events()
+            .into_iter()
+            .filter(|event| event.kind == StreamEventKind::Connected)
+            .map(|event| event.path)
+            .collect();
+        assert_eq!(paths, ["/auto/v4.1", "/auto/v5.1"]);
+
+        session.shut_down().expect("shut the session down");
+        drop(_owner);
+        drop(rt);
+        controller
+            .shutdown()
+            .expect("join the controller cleanly after the deadline proof");
+    }
+
+    /// A trickling tune that is superseded, or stopped, before its deadline
+    /// never reports it: its successor keeps playing, and a stopped session
+    /// stays stopped, well past the moment the deadline would have fired.
+    #[test]
+    fn fake_device_superseded_or_stopped_trickle_tunes_never_report_the_deadline() {
+        if !headless_pipeline_available() {
+            return;
+        }
+        // Lock order: fake-device ports, decoder selection, default context.
+        let device = FakeHdhrDevice::start(1, &DEADLINE_LINEUP);
+        let device_id = device.device_id();
+        let _software_decoders = prefer_software_mpeg2_decoders();
+        let main_context = gst::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("the decoder-selection lock serializes default-context owners");
+        let session = PlaybackSession::headless(
+            PlaybackRuntime::initialize().expect("initialize the playback runtime"),
+            "fakesink",
+            Some("fakesink"),
+        );
+        session.set_usable_media_deadline(TEST_MEDIA_DEADLINE);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build the controller-await runtime");
+        let (controller, generation) = select_fake_lineup(&rt, &device);
+        let handle = controller.handle();
+        let mut states = session
+            .subscribe_state()
+            .expect("subscribe to the URL-free session state");
+
+        // Superseded: the trickling tune's deadline is armed, so it would
+        // fire, before the successor replaces it.
+        let first_requested = Instant::now();
+        tune_through_controller(&rt, &handle, &session, "4.1", device_id, generation);
+        pump_until_deadline_armed(&main_context, &session);
+        let second = tune_through_controller(&rt, &handle, &session, "5.1", device_id, generation);
+        pump_until_playing(&main_context, &mut states, second, WAIT);
+        let past_first_deadline = (first_requested + TEST_MEDIA_DEADLINE + Duration::from_secs(1))
+            .saturating_duration_since(Instant::now());
+        let seen = pump_for(&main_context, &mut states, past_first_deadline);
+        assert!(
+            seen.iter()
+                .all(|state| !matches!(state, PlaybackSessionState::Failed { .. })),
+            "a superseded tune's deadline cannot fail its successor: {seen:?}"
+        );
+        assert!(matches!(
+            session.state(),
+            Ok(PlaybackSessionState::Playing { generation, .. }) if generation == second
+        ));
+
+        // Stopped: Stop cancels the trickling tune's armed deadline.
+        tune_through_controller(&rt, &handle, &session, "4.1", device_id, generation);
+        pump_until_deadline_armed(&main_context, &session);
+        session.stop().expect("stop the trickling channel");
+        assert_eq!(session.state(), Ok(PlaybackSessionState::Stopped));
+        let seen = pump_for(
+            &main_context,
+            &mut states,
+            TEST_MEDIA_DEADLINE + Duration::from_secs(1),
+        );
+        assert!(
+            seen.iter()
+                .all(|state| *state == PlaybackSessionState::Stopped),
+            "a stopped tune reports nothing more: {seen:?}"
+        );
+        assert_eq!(session.state(), Ok(PlaybackSessionState::Stopped));
+
+        assert!(
+            device.wait_for_stream_events(WAIT, all_released),
+            "every stream was released"
+        );
+        let paths: Vec<_> = device
+            .stream_events()
+            .into_iter()
+            .filter(|event| event.kind == StreamEventKind::Connected)
+            .map(|event| event.path)
+            .collect();
+        assert_eq!(paths, ["/auto/v4.1", "/auto/v5.1", "/auto/v4.1"]);
+
+        session.shut_down().expect("shut the session down");
+        drop(_owner);
+        drop(rt);
+        controller
+            .shutdown()
+            .expect("join the controller cleanly after the deadline proof");
+    }
+
     #[tokio::test]
     async fn fake_device_end_to_end_reaches_the_controller_handoff_and_transport_eos() {
         if !headless_pipeline_available() {

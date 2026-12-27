@@ -55,10 +55,13 @@ their memory access, crashes, or unbounded native execution.
 
 Transport connection, header, and idle-read timeouts cover network progress.
 Receiving the first body bytes starts the live source clock. Neither event proves
-a decoded frame, audible samples, or continued useful media. The current session
-has no independent first-frame or useful-media progress deadline. V2.1 must
-measure these phases and define missing-progress behavior before claiming that
-a trickle of unusable bytes is bounded by an end-to-end tune timeout.
+a decoded frame, audible samples, or continued useful media. Since December 27,
+2026, the [usable-media deadline](playback.md#usable-media-deadline) fails a tune
+that has no decoded picture, or no decoded sound for a stream without video,
+eight seconds after its first bytes, so a trickle of unusable bytes from the start
+is bounded. That timer runs on the GTK main context, so a blocked native call
+delays it too. Media that decodes and then stops is not yet supervised; V2.1 still
+owns continuing-progress behavior.
 
 Native property access, diagnostic queries, state transitions, and finalizers
 can all execute synchronous native code. Moving only `set_state` to a detached
@@ -71,11 +74,13 @@ On September 17, 2026, the maintainer accepted retaining the current in-process
 decoder boundary. The five-second value governs asynchronous settlement and
 owned-worker waits after synchronous native work returns. It is not a universal
 close, UI responsiveness, or tuner-release guarantee under a native hang.
-Network progress does not establish useful-media progress; an unusable stream
-that keeps supplying bytes can remain active without producing a frame or audio.
+Network progress does not establish useful-media progress. An unusable stream
+that keeps supplying bytes fails when it produces no first decoded media within
+the usable-media deadline, but one that stops producing media after its first
+output can remain active.
 
 Owner: `jm2`. Review before beta and after any reproduced native hang. V2.1 still
-owns tune-phase and useful-media instrumentation. Record reproduced failures
+owns continuing useful-media progress. Record reproduced failures
 without credentials or raw topology and reassess whether an independently
 supervised decoder process is required. The present acceptance does not authorize
 claims of enforced recovery or native-code confinement.
