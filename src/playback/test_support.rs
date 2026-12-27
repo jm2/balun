@@ -107,6 +107,8 @@ pub(super) enum StreamBehavior {
     Hold,
     /// Keep writing the body until the client disconnects or the server stops.
     Repeat(Vec<u8>),
+    /// Wait, write the rest of the body, then close like a completed body.
+    DelayedTail(Duration, Vec<u8>),
 }
 
 pub(super) struct FixtureStreamServer {
@@ -160,6 +162,14 @@ impl FixtureStreamServer {
                             }
                         }
                     }
+                }
+                StreamBehavior::DelayedTail(delay, tail) => {
+                    thread::sleep(delay);
+                    if write_fully(&mut stream, &tail, &worker_stop).is_err() {
+                        let _ = disconnect_sender.send(Instant::now());
+                        return;
+                    }
+                    let _ = stream.shutdown(Shutdown::Both);
                 }
                 StreamBehavior::Repeat(body) => {
                     while !worker_stop.load(Ordering::Acquire) {

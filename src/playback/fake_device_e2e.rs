@@ -232,26 +232,25 @@ mod tests {
         timeout: Duration,
     ) {
         let deadline = Instant::now() + timeout;
-        let mut observed_playing = false;
+        let mut seen = vec![states.borrow().clone()];
         loop {
             pump_context(main_context);
             if states.has_changed().unwrap_or(false) {
-                match states.borrow_and_update().clone() {
-                    PlaybackSessionState::Playing { generation, .. } if generation == wanted => {
-                        observed_playing = true;
+                let state = states.borrow_and_update().clone();
+                match &state {
+                    PlaybackSessionState::Playing { generation, .. } if *generation == wanted => {
+                        return;
                     }
                     PlaybackSessionState::Failed { failure, .. } => {
-                        panic!("the fake-device tune failed: {failure}");
+                        panic!("the fake-device tune failed: {failure} after {seen:?}");
                     }
                     _ => {}
                 }
-            }
-            if observed_playing {
-                return;
+                seen.push(state);
             }
             assert!(
                 Instant::now() < deadline,
-                "the fake-device tune must reach PLAYING within the bound"
+                "the fake-device tune must reach PLAYING within the bound; states seen: {seen:?}"
             );
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -264,26 +263,31 @@ mod tests {
         timeout: Duration,
     ) -> PlaybackSessionFailure {
         let deadline = Instant::now() + timeout;
+        let mut seen = vec![states.borrow().clone()];
         loop {
             pump_context(main_context);
             if states.has_changed().unwrap_or(false) {
-                match states.borrow_and_update().clone() {
+                let state = states.borrow_and_update().clone();
+                match &state {
                     PlaybackSessionState::Failed {
                         generation,
                         failure,
                         ..
-                    } if generation == wanted => {
-                        return failure;
+                    } if *generation == wanted => {
+                        return *failure;
                     }
                     PlaybackSessionState::Stopped | PlaybackSessionState::ShutDown => {
-                        panic!("the fake-device tune settled without failing");
+                        panic!(
+                            "the fake-device tune settled without failing: {state:?} after {seen:?}"
+                        );
                     }
                     _ => {}
                 }
+                seen.push(state);
             }
             assert!(
                 Instant::now() < deadline,
-                "the fake-device tune must fail within the bound"
+                "the fake-device tune must fail within the bound; states seen: {seen:?}"
             );
             std::thread::sleep(Duration::from_millis(5));
         }

@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Switching channels keeps the previous channel's last picture on screen until the next channel
   shows its first frame, instead of going blank, for up to three seconds.
 
+### Fixed
+
+- Playback no longer sometimes freezes a moment after it starts. The freeze also kept a stream
+  that then ended from being reported as unavailable.
+
 ## [0.3.0] — 2026-12-23
 
 ### Added

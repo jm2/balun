@@ -389,7 +389,13 @@ the bus. The running clock's base time therefore starts with stream bytes
 rather than with the tuner request, so the demuxer's live latency budget
 covers decoding instead of tuner lock; without the hold, a slow lock left
 every later buffer late and the audio sink clipped it into stutter until the
-next tune. The source also supplies a time segment and running-time arrival
+next tune. The feeder holds every later buffer until `appsrc` itself has
+reached `PLAYING`. On the way there the pipeline gives every element its clock
+before it gives out the new base time, sources last, and `appsrc` stamps a
+buffer pushed in between with the clock's absolute time instead of a running
+time. The sinks then waited to present that buffer, and everything behind it,
+for as long as the machine had been up, so a finished stream never reported
+its end. The source also supplies a time segment and running-time arrival
 timestamps so `tsdemux` can map broadcast PCR/PTS onto the receiver's clock
 and correct clock skew. A byte segment disables that correction: media
 arriving well after the initial transport bytes stays late even with the
@@ -410,8 +416,10 @@ Network-free loopback tests cover accepted configuration, repeated, foreign,
 and retired source rejection, handoff zeroization, worker-thread
 `source-setup` delivery, every status category, redirect refusal with an
 uncontacted target, refused, stalled, truncated, and empty streams, bounded chunk
-splitting, bounded queue growth under a paused sink, cancellation while reads
-and pushes are blocked, rapid replacement, joined teardown, and `playbin3`
+splitting, bounded queue growth behind a blocked sink, cancellation while reads
+and pushes are blocked, rapid replacement, joined teardown, pushes that arrive
+while the pipeline hands out its clock (a bus sync handler holds that window
+open, so the regression is deterministic), and `playbin3`
 resolving the constant URI to exact `appsrc` and decoding the checked-in
 fixture to EOS. A session-level regression reduces that `playbin3` bus through
 the production event mapping and session core across the `PAUSED` hold, and
