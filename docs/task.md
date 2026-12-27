@@ -1,6 +1,7 @@
 # Balun implementation backlog
 
-Last audited: 2026-09-17; see the [reassessment](archive/backlog-review-2026-09-17.md).
+Last audited: 2026-12-27; see the [burndown](backlog-review-2026-12-27.md) and the earlier
+[reassessment](archive/backlog-review-2026-09-17.md).
 
 This is the executable work ledger for v0.1.x hardening and the v0.2 roadmap,
 including the historical v0.1.0 records. Existing architecture and safety
@@ -49,13 +50,16 @@ dependency ledger, not an effort estimate.
 
 ## Current focus
 
-The 2026-09-23 holistic review filed issues #145–#188
-([list](https://github.com/jm2/balun/issues?q=is%3Aissue+created%3A2026-09-23)); its
-user-facing fixes shipped in v0.2.0 on 2026-09-25. The maintainer
-accepted the published v0.1.1 packages on Linux, macOS, and Windows (P4.1); the
-IPv6 discovery defect fixed in v0.2.0 surfaced later in review. H0 is complete. By
-maintainer direction on 2026-09-24, H1.4, the rest of H2.2, and H2.4 are deferred;
-landed slices stay. H4.3 accessibility evidence and the V2.1 timing re-take remain open.
+The [2026-12-27 burndown](backlog-review-2026-12-27.md) checks every open issue against
+`main` after v0.3.0 (2026-12-23) and orders the remaining work: release confidence
+(#177, #174), playback tests that fail visibly (#163), the rest of V2.6, V2.1 and V2.2
+for tuning and switching, V2.11 for Android, and V2.5 for deinterlacing. One packaged
+evidence session then covers H4.3, V2.1, V2.2, V2.5, V2.6, and V2.10.
+
+H0 is complete. By maintainer direction on 2026-09-24, H1.4, the rest of H2.2, and H2.4
+were deferred until after P4.1; landed slices stay. P4.1 closed on 2026-10-24, so
+resuming them is the maintainer's decision. H2.1 and H2.3 resumed on 2026-12-12 for
+tag-run releases and build provenance; tag signing stays paused.
 
 P4.5 records publication of "Balun v0.1.0 Alpha" on 2026-09-05 with the
 12-artifact inventory and `SHA256SUMS.txt`. The initial tag was unsigned by
