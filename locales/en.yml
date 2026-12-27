@@ -96,9 +96,12 @@ subnet_search:
   forget: "Forget subnet"
   confirm_heading: "Search %{subnet}?"
   confirm_body: >-
-    You entered %{subnet}. Addresses: %{candidates}. Outbound request budget: at most %{requests} requests, 64
-    per second, for up to 30 seconds. Your system's current network routing selects the path. The budget limits
-    what Balun sends, not what routers deliver.
+    You entered %{subnet}. Addresses: %{candidates}. Outbound request budget: %{budget}, 64 per second, for up to 30
+    seconds. Your system's current network routing selects the path. The budget limits what Balun sends, not what
+    routers deliver.
+  at_most_requests:
+    one: "at most %{count} request"
+    other: "at most %{count} requests"
   search: "Search"
   searching: "Searching the confirmed subnet for HDHomeRun devices."
   busy: "Balun is busy; try the subnet search again in a moment."
@@ -133,6 +136,14 @@ subnet_search:
   banner_stale: "Network changed; confirm the subnet search again."
   banner_unavailable: "Subnet search is unavailable right now."
   banner_failed: "Subnet search failed."
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} tuner"
+    other: "%{count} tuners"
+  address_count:
+    one: "%{count} address"
+    other: "%{count} addresses"
 
 failure:
   busy_title: "No tuner available"

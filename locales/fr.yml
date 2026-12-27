@@ -103,9 +103,12 @@ subnet_search:
   forget: "Oublier le sous-réseau"
   confirm_heading: "Rechercher dans %{subnet} ?"
   confirm_body: >-
-    Vous avez saisi %{subnet}. Adresses : %{candidates}. Budget de requêtes sortantes : %{requests} requêtes au maximum,
-    64 par seconde, pendant 30 secondes au plus. Le routage réseau actuel de votre système choisit le chemin. Ce budget
-    limite ce que Balun envoie, pas ce que les routeurs acheminent.
+    Vous avez saisi %{subnet}. Adresses : %{candidates}. Budget de requêtes sortantes : %{budget}, 64 par seconde,
+    pendant 30 secondes au plus. Le routage réseau actuel de votre système choisit le chemin. Ce budget limite ce
+    que Balun envoie, pas ce que les routeurs acheminent.
+  at_most_requests:
+    one: "%{count} requête au maximum"
+    other: "%{count} requêtes au maximum"
   search: "Rechercher"
   searching: "Recherche d’appareils HDHomeRun dans le sous-réseau confirmé."
   busy: "Balun est occupé ; réessayez la recherche de sous-réseau dans un instant."
@@ -141,6 +144,14 @@ subnet_search:
   banner_stale: "Réseau modifié ; confirmez de nouveau la recherche de sous-réseau."
   banner_unavailable: "La recherche de sous-réseau est indisponible pour le moment."
   banner_failed: "Échec de la recherche de sous-réseau."
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} tuner"
+    other: "%{count} tuners"
+  address_count:
+    one: "%{count} adresse"
+    other: "%{count} adresses"
 
 failure:
   busy_title: "Aucun tuner disponible"

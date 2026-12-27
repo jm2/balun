@@ -97,9 +97,12 @@ subnet_search:
   forget: "Esquecer sub-rede"
   confirm_heading: "Buscar em %{subnet}?"
   confirm_body: >-
-    Você digitou %{subnet}. Endereços: %{candidates}. Orçamento de solicitações de saída: no máximo %{requests}
-    solicitações, 64 por segundo, por até 30 segundos. O roteamento de rede atual do seu sistema escolhe o caminho. O
-    orçamento limita o que o Balun envia, não o que os roteadores entregam.
+    Você digitou %{subnet}. Endereços: %{candidates}. Orçamento de solicitações de saída: %{budget}, 64 por segundo,
+    por até 30 segundos. O roteamento de rede atual do seu sistema escolhe o caminho. O orçamento limita o que o
+    Balun envia, não o que os roteadores entregam.
+  at_most_requests:
+    one: "no máximo %{count} solicitação"
+    other: "no máximo %{count} solicitações"
   search: "Buscar"
   searching: "Buscando dispositivos HDHomeRun na sub-rede confirmada."
   busy: "O Balun está ocupado; tente buscar na sub-rede novamente em instantes."
@@ -134,6 +137,14 @@ subnet_search:
   banner_stale: "A rede mudou; confirme a busca em sub-rede novamente."
   banner_unavailable: "A busca em sub-rede está indisponível no momento."
   banner_failed: "Falha na busca em sub-rede."
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} sintonizador"
+    other: "%{count} sintonizadores"
+  address_count:
+    one: "%{count} endereço"
+    other: "%{count} endereços"
 
 failure:
   busy_title: "Nenhum sintonizador disponível"

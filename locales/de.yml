@@ -97,9 +97,12 @@ subnet_search:
   forget: "Subnetz vergessen"
   confirm_heading: "%{subnet} durchsuchen?"
   confirm_body: >-
-    Sie haben %{subnet} eingegeben. Adressen: %{candidates}. Budget für ausgehende Anfragen: höchstens %{requests}
-    Anfragen, 64 pro Sekunde, bis zu 30 Sekunden lang. Das aktuelle Netzwerk-Routing Ihres Systems wählt den Weg. Das
-    Budget begrenzt, was Balun sendet, nicht was Router zustellen.
+    Sie haben %{subnet} eingegeben. Adressen: %{candidates}. Budget für ausgehende Anfragen: %{budget}, 64 pro
+    Sekunde, bis zu 30 Sekunden lang. Das aktuelle Netzwerk-Routing Ihres Systems wählt den Weg. Das Budget
+    begrenzt, was Balun sendet, nicht was Router zustellen.
+  at_most_requests:
+    one: "höchstens %{count} Anfrage"
+    other: "höchstens %{count} Anfragen"
   search: "Suchen"
   searching: "Das bestätigte Subnetz wird nach HDHomeRun-Geräten durchsucht."
   busy: "Balun ist beschäftigt; versuchen Sie die Subnetzsuche gleich noch einmal."
@@ -134,6 +137,14 @@ subnet_search:
   banner_stale: "Netzwerk geändert; bestätigen Sie die Subnetzsuche erneut."
   banner_unavailable: "Die Subnetzsuche ist gerade nicht verfügbar."
   banner_failed: "Subnetzsuche fehlgeschlagen."
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} Tuner"
+    other: "%{count} Tuner"
+  address_count:
+    one: "%{count} Adresse"
+    other: "%{count} Adressen"
 
 failure:
   busy_title: "Kein Tuner verfügbar"

@@ -98,9 +98,12 @@ subnet_search:
   forget: "Dimentica sottorete"
   confirm_heading: "Cercare in %{subnet}?"
   confirm_body: >-
-    Hai inserito %{subnet}. Indirizzi: %{candidates}. Budget di richieste in uscita: al massimo %{requests} richieste,
-    64 al secondo, per un massimo di 30 secondi. Il routing di rete attuale del sistema sceglie il percorso. Il budget
-    limita ciò che Balun invia, non ciò che i router recapitano.
+    Hai inserito %{subnet}. Indirizzi: %{candidates}. Budget di richieste in uscita: %{budget}, 64 al secondo, per
+    un massimo di 30 secondi. Il routing di rete attuale del sistema sceglie il percorso. Il budget limita ciò che
+    Balun invia, non ciò che i router recapitano.
+  at_most_requests:
+    one: "al massimo %{count} richiesta"
+    other: "al massimo %{count} richieste"
   search: "Cerca"
   searching: "Ricerca di dispositivi HDHomeRun nella sottorete confermata."
   busy: "Balun è occupato; riprova la ricerca nella sottorete tra un momento."
@@ -135,6 +138,14 @@ subnet_search:
   banner_stale: "Rete cambiata; conferma di nuovo la ricerca nella sottorete."
   banner_unavailable: "La ricerca nella sottorete non è disponibile al momento."
   banner_failed: "Ricerca nella sottorete non riuscita."
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} sintonizzatore"
+    other: "%{count} sintonizzatori"
+  address_count:
+    one: "%{count} indirizzo"
+    other: "%{count} indirizzi"
 
 failure:
   busy_title: "Nessun sintonizzatore disponibile"

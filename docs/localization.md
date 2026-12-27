@@ -91,8 +91,39 @@ cargo test --locked --lib localization::
 Translation quality, mnemonic usability, long-string layout, screen-reader
 announcements, and native menus still need review across the platform matrix.
 Catalog parity alone does not establish those outcomes. Complete V2.6 alongside
-the H4.3 accessibility evidence, including plural/count rules and the remaining
-discovery, playback, settings, and failure copy.
+the H4.3 accessibility evidence and the remaining CLI and desktop-metadata copy.
+
+## Plural forms
+
+rust-i18n 4 interpolates `%{count}` but does not choose a plural form. A counted
+message is therefore a catalog map with one form per
+[CLDR cardinal category](https://cldr.unicode.org/index/cldr-spec/plural-rules) its
+language uses, and `localization::plural` picks the form for an integer count:
+
+| Catalogs | Forms |
+| --- | --- |
+| `en`, `de`, `es`, `it`, `nl` | `one` (1), `other` |
+| `fr`, `pt-BR` | `one` (0 and 1), `other` |
+| `pl` | `one` (1), `few` (2–4, 22–24, …), `many` (0, 5–21, …), `other` |
+| `ru` | `one` (1, 21, …), `few` (2–4, 22–24, …), `many` (0, 5–20, …), `other` |
+| `ja`, `ko`, `zh-CN`, `zh-TW` | `other` |
+
+Polish and Russian keep `other`, CLDR's fractional form, although integer counts
+never select it. CLDR's `many` for exact millions in French, Spanish, Italian, and
+Portuguese is left out; Balun's counts stay far below it. A missing form falls back
+to the locale's `other` form, then to English. Counts are plain digits, without
+digit grouping.
+
+The names `zero`, `one`, `two`, `few`, `many`, and `other` are reserved as the last
+segment of a catalog key. The catalog test requires every locale to carry exactly
+the forms its language uses for each counted message, and each form to use the
+placeholders of English `other`. A counted phrase includes the words that govern
+its noun, such as "at most %{count} requests", so each language can choose the case
+that context needs; Russian uses the genitive after "не более". Portable tests check
+the selection rules and selected forms in every catalog.
+
+Device rows count tuners and addresses this way, and the subnet-search
+confirmation states its request budget this way.
 
 ## Navigation and player controls
 

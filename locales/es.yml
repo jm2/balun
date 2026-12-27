@@ -97,9 +97,12 @@ subnet_search:
   forget: "Olvidar subred"
   confirm_heading: "¿Buscar en %{subnet}?"
   confirm_body: >-
-    Has introducido %{subnet}. Direcciones: %{candidates}. Presupuesto de solicitudes salientes: como máximo %{requests}
-    solicitudes, 64 por segundo, durante un máximo de 30 segundos. El enrutamiento de red actual de tu sistema elige la
-    ruta. El presupuesto limita lo que envía Balun, no lo que entregan los routers.
+    Has introducido %{subnet}. Direcciones: %{candidates}. Presupuesto de solicitudes salientes: %{budget}, 64 por
+    segundo, durante un máximo de 30 segundos. El enrutamiento de red actual de tu sistema elige la ruta. El
+    presupuesto limita lo que envía Balun, no lo que entregan los routers.
+  at_most_requests:
+    one: "como máximo %{count} solicitud"
+    other: "como máximo %{count} solicitudes"
   search: "Buscar"
   searching: "Buscando dispositivos HDHomeRun en la subred confirmada."
   busy: "Balun está ocupado; vuelve a intentar la búsqueda en subred en un momento."
@@ -134,6 +137,14 @@ subnet_search:
   banner_stale: "La red cambió; confirma de nuevo la búsqueda en subred."
   banner_unavailable: "La búsqueda en subred no está disponible ahora mismo."
   banner_failed: "La búsqueda en subred falló."
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} sintonizador"
+    other: "%{count} sintonizadores"
+  address_count:
+    one: "%{count} dirección"
+    other: "%{count} direcciones"
 
 failure:
   busy_title: "No hay sintonizadores disponibles"

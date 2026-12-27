@@ -96,9 +96,12 @@ subnet_search:
   forget: "Subnet vergeten"
   confirm_heading: "%{subnet} doorzoeken?"
   confirm_body: >-
-    U hebt %{subnet} ingevoerd. Adressen: %{candidates}. Budget voor uitgaande verzoeken: hoogstens %{requests}
-    verzoeken, 64 per seconde, gedurende maximaal 30 seconden. De huidige netwerkroutering van uw systeem kiest het pad.
-    Het budget beperkt wat Balun verstuurt, niet wat routers afleveren.
+    U hebt %{subnet} ingevoerd. Adressen: %{candidates}. Budget voor uitgaande verzoeken: %{budget}, 64 per seconde,
+    gedurende maximaal 30 seconden. De huidige netwerkroutering van uw systeem kiest het pad. Het budget beperkt wat
+    Balun verstuurt, niet wat routers afleveren.
+  at_most_requests:
+    one: "hoogstens %{count} verzoek"
+    other: "hoogstens %{count} verzoeken"
   search: "Zoeken"
   searching: "Het bevestigde subnet wordt doorzocht op HDHomeRun-apparaten."
   busy: "Balun is bezig; probeer het subnet zo meteen opnieuw te doorzoeken."
@@ -133,6 +136,14 @@ subnet_search:
   banner_stale: "Netwerk gewijzigd; bevestig de subnetzoekopdracht opnieuw."
   banner_unavailable: "Subnet zoeken is nu niet beschikbaar."
   banner_failed: "Subnetzoekopdracht mislukt."
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} tuner"
+    other: "%{count} tuners"
+  address_count:
+    one: "%{count} adres"
+    other: "%{count} adressen"
 
 failure:
   busy_title: "Geen tuner beschikbaar"

@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 
 use balun::controller::{ChannelSummary, DeviceSummary};
 use balun::domain::{ChannelKey, DeviceId};
+use balun::localization::device_sidebar;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 
@@ -35,14 +36,11 @@ impl DeviceRowProjection {
             details.push(model.to_owned());
         }
         if let Some(count) = summary.tuner_count() {
-            details.push(format!(
-                "{count} tuner{}",
-                if count == 1 { "" } else { "s" }
-            ));
+            details.push(device_sidebar::tuner_count(count).into_owned());
         }
         details.push(summary.preferred_locator().to_string());
         if summary.locator_count() > 1 {
-            details.push(format!("{} addresses", summary.locator_count()));
+            details.push(device_sidebar::address_count(summary.locator_count()).into_owned());
         }
 
         Self {

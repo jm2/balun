@@ -98,9 +98,14 @@ subnet_search:
   forget: "Zapomnij podsieć"
   confirm_heading: "Przeszukać %{subnet}?"
   confirm_body: >-
-    Wpisano %{subnet}. Adresy: %{candidates}. Budżet żądań wychodzących: najwyżej %{requests}, 64 na sekundę, przez
-    maksymalnie 30 sekund. Ścieżkę wybiera bieżący routing sieciowy systemu. Budżet ogranicza to, co wysyła Balun, a nie
-    to, co dostarczają routery.
+    Wpisano %{subnet}. Adresy: %{candidates}. Budżet żądań wychodzących: %{budget}, 64 na sekundę, przez maksymalnie
+    30 sekund. Ścieżkę wybiera bieżący routing sieciowy systemu. Budżet ogranicza to, co wysyła Balun, a nie to, co
+    dostarczają routery.
+  at_most_requests:
+    one: "najwyżej %{count} żądanie"
+    few: "najwyżej %{count} żądania"
+    many: "najwyżej %{count} żądań"
+    other: "najwyżej %{count} żądania"
   search: "Szukaj"
   searching: "Przeszukiwanie potwierdzonej podsieci w poszukiwaniu urządzeń HDHomeRun."
   busy: "Balun jest zajęty; spróbuj przeszukać podsieć ponownie za chwilę."
@@ -135,6 +140,18 @@ subnet_search:
   banner_stale: "Sieć się zmieniła; ponownie potwierdź wyszukiwanie w podsieci."
   banner_unavailable: "Wyszukiwanie w podsieci jest teraz niedostępne."
   banner_failed: "Wyszukiwanie w podsieci nie powiodło się."
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} tuner"
+    few: "%{count} tunery"
+    many: "%{count} tunerów"
+    other: "%{count} tunera"
+  address_count:
+    one: "%{count} adres"
+    few: "%{count} adresy"
+    many: "%{count} adresów"
+    other: "%{count} adresu"
 
 failure:
   busy_title: "Brak dostępnego tunera"

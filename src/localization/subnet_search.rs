@@ -9,6 +9,8 @@ use std::borrow::Cow;
 use crate::controller::{DiscoveryFailure, DiscoveryIncomplete, DiscoveryStatus};
 use crate::discovery::{InvalidTypedSubnetScope, TypedSubnetScope};
 
+use super::plural;
+
 /// Labels of the entry dialog and the sidebar action.
 pub struct SubnetEntryLabels {
     pub button: Cow<'static, str>,
@@ -42,6 +44,7 @@ impl SubnetEntryLabels {
 }
 
 /// Copy of the confirmation that authorizes exactly one search of `scope`.
+/// Its request budget uses the plural form of the selected language.
 pub struct SubnetConfirmation {
     pub heading: Cow<'static, str>,
     pub body: Cow<'static, str>,
@@ -59,7 +62,11 @@ impl SubnetConfirmation {
     fn for_locale(locale: &str, scope: TypedSubnetScope) -> Self {
         let subnet = scope.to_string();
         let candidates = scope.candidate_count().to_string();
-        let requests = scope.maximum_request_attempts().to_string();
+        let budget = plural::counted(
+            locale,
+            "subnet_search.at_most_requests",
+            u64::try_from(scope.maximum_request_attempts()).unwrap_or(u64::MAX),
+        );
         Self {
             heading: rust_i18n::t!(
                 "subnet_search.confirm_heading",
@@ -71,7 +78,7 @@ impl SubnetConfirmation {
                 locale = locale,
                 subnet = subnet,
                 candidates = candidates,
-                requests = requests
+                budget = budget
             ),
             cancel: rust_i18n::t!("subnet_search.cancel", locale = locale),
             search: rust_i18n::t!("subnet_search.search", locale = locale),
@@ -281,6 +288,16 @@ mod tests {
         }
         let english = SubnetConfirmation::for_locale("en", "192.168.2.0/23".parse().unwrap());
         assert_eq!(english.heading, "Search 192.168.2.0/23?");
+        assert!(
+            english
+                .body
+                .contains("at most 1020 requests, 64 per second")
+        );
+        // The budget's noun follows each language's plural rule.
+        let russian = SubnetConfirmation::for_locale("ru", "192.168.2.0/23".parse().unwrap());
+        assert!(russian.body.contains("не более 1020 запросов"));
+        let polish = SubnetConfirmation::for_locale("pl", "10.0.0.0/24".parse().unwrap());
+        assert!(polish.body.contains("najwyżej 508 żądań"));
         assert!(
             english
                 .body

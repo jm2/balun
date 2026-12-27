@@ -88,8 +88,10 @@ subnet_search:
   forget: "サブネットの登録を解除"
   confirm_heading: "%{subnet}を検索しますか？"
   confirm_body: >-
-    入力したサブネット：%{subnet}。アドレス数：%{candidates}。送信リクエストの上限：最大%{requests}件、毎秒64件、最長30秒。経路はシステムの現在のネットワークルーティングが選択します。
+    入力したサブネット：%{subnet}。アドレス数：%{candidates}。送信リクエストの上限：%{budget}、毎秒64件、最長30秒。経路はシステムの現在のネットワークルーティングが選択します。
     この上限はBalunが送信する量を制限するもので、ルーターが配送する量ではありません。
+  at_most_requests:
+    other: "最大%{count}件"
   search: "検索"
   searching: "確認したサブネットでHDHomeRunデバイスを検索しています。"
   busy: "Balunは処理中です。しばらくしてからもう一度サブネットを検索してください。"
@@ -122,6 +124,12 @@ subnet_search:
   banner_stale: "ネットワークが変化しました。サブネット検索をもう一度確認してください。"
   banner_unavailable: "サブネット検索は現在利用できません。"
   banner_failed: "サブネット検索に失敗しました。"
+
+device_sidebar:
+  tuner_count:
+    other: "チューナー%{count}基"
+  address_count:
+    other: "アドレス%{count}件"
 
 failure:
   busy_title: "利用可能なチューナーがありません"

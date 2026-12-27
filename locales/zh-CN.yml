@@ -85,8 +85,10 @@ subnet_search:
   forget: "忘记子网"
   confirm_heading: "搜索 %{subnet}？"
   confirm_body: >-
-    已输入 %{subnet}。地址：%{candidates} 个。出站请求预算：最多 %{requests} 个请求，每秒 64 个，最长 30 秒。路径由系统当前的网络路由选择。该预算限制的是 Balun
+    已输入 %{subnet}。地址：%{candidates} 个。出站请求预算：%{budget}，每秒 64 个，最长 30 秒。路径由系统当前的网络路由选择。该预算限制的是 Balun
     发送的请求，而不是路由器投递的内容。
+  at_most_requests:
+    other: "最多 %{count} 个请求"
   search: "搜索"
   searching: "正在已确认的子网中搜索 HDHomeRun 设备。"
   busy: "Balun 正忙；请稍后再次尝试子网搜索。"
@@ -119,6 +121,12 @@ subnet_search:
   banner_stale: "网络已变化；请再次确认子网搜索。"
   banner_unavailable: "子网搜索现在不可用。"
   banner_failed: "子网搜索失败。"
+
+device_sidebar:
+  tuner_count:
+    other: "%{count} 个调谐器"
+  address_count:
+    other: "%{count} 个地址"
 
 failure:
   busy_title: "没有可用的调谐器"
