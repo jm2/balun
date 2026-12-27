@@ -51,7 +51,9 @@ case "$format" in
         apt-get update
         apt-get install -y -o APT::Install-Recommends=true "$package"
         apt-get install -y --no-install-recommends gstreamer1.0-tools
-        dpkg-query -W -f '${Package} ${Version}\n' 'gstreamer1.0-*' 'libgstreamer*' || true
+        # Installed packages only: dpkg also knows packages that are merely available.
+        dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${Version}\n' 'gstreamer1.0-*' 'libgstreamer*' \
+            | awk '$1 == "ii" { print $2, $3 }' || true
         ;;
     rpm)
         repos=${BALUN_PROBE_YUM_REPOS_DIR:-/etc/yum.repos.d}
