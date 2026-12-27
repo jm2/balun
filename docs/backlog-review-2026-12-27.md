@@ -169,6 +169,8 @@ then turn subnet search on.
 
 ### Wave 4 — one packaged evidence session (maintainer hardware)
 
+The step-by-step checklist is [packaged-evidence-session.md](packaged-evidence-session.md).
+
 Prepare one checklist and one candidate build, so a single pass on Linux (Wayland and X11), macOS,
 Windows and Android covers:
 
