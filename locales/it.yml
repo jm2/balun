@@ -95,6 +95,23 @@ cli:
     one: "%{count} localizzatore provato"
     other: "%{count} localizzatori provati"
 
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Lettore TV in diretta"
+  summary: "Un lettore leggero e multipiattaforma per la TV in diretta con HDHomeRun"
+  keywords: "HDHomeRun;TV;Televisione;Sintonizzatore;Antenna;ATSC;Diretta;"
+  description: >-
+    Balun trova i sintonizzatori HDHomeRun nella tua rete, mantiene separato l’elenco dei canali di ogni dispositivo e
+    riproduce i canali non protetti con GStreamer. È un lettore, non un videoregistratore: non ci sono registrazione,
+    timeshift né amministrazione dei sintonizzatori.
+  feature_discovery: "Rileva i sintonizzatori nella rete locale e ricorda quelli che aggiungi per indirizzo"
+  feature_lineups: "Mostra un elenco di canali per dispositivo, con indicatori per preferiti, HD e canali protetti"
+  feature_playback: "Riproduce la TV in diretta con controlli di arresto, volume, silenzio e schermo intero"
+  feature_privacy: >-
+    Comunica solo con i tuoi sintonizzatori: nessun rilevamento nel cloud, nessun account, nessuna telemetria
+
 navigation:
   devices: "Dispositivi"
   channels: "Canali"

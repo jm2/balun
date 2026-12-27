@@ -94,6 +94,22 @@ cli:
     one: "%{count} localizador probado"
     other: "%{count} localizadores probados"
 
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Reproductor de televisión en directo"
+  summary: "Un reproductor ligero y multiplataforma de televisión en directo para HDHomeRun"
+  keywords: "HDHomeRun;TV;Televisión;Sintonizador;Antena;ATSC;Directo;"
+  description: >-
+    Balun encuentra los sintonizadores HDHomeRun de tu red, mantiene separada la lista de canales de cada dispositivo y
+    reproduce los canales no protegidos con GStreamer. Es un reproductor, no un grabador: no hay grabación, timeshift ni
+    administración del sintonizador.
+  feature_discovery: "Detecta sintonizadores en la red local y recuerda los que añades por dirección"
+  feature_lineups: "Muestra una lista de canales por dispositivo, con distintivos de favorito, HD y protegido"
+  feature_playback: "Reproduce televisión en directo con controles de detener, volumen, silencio y pantalla completa"
+  feature_privacy: "Solo se comunica con tus sintonizadores: sin detección en la nube, cuentas ni telemetría"
+
 navigation:
   devices: "Dispositivos"
   channels: "Canales"

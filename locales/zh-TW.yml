@@ -76,6 +76,19 @@ cli:
   locators_tried:
     other: "已嘗試 %{count} 個定位器"
 
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "電視直播播放器"
+  summary: "輕量級跨平台 HDHomeRun 電視直播播放器"
+  keywords: "HDHomeRun;TV;電視;調諧器;天線;ATSC;直播;"
+  description: "Balun 會尋找網路中的 HDHomeRun 調諧器，分別保存每台裝置的頻道列表，並使用 GStreamer 播放未受保護的頻道。它是播放器而非 DVR：沒有錄影、時移或調諧器管理功能。"
+  feature_discovery: "探索本機網路中的調諧器，並記住你依位址新增的調諧器"
+  feature_lineups: "為每台裝置顯示一份頻道列表，並附有我的最愛、HD 和受保護標記"
+  feature_playback: "播放電視直播，提供停止、音量、靜音和全螢幕控制"
+  feature_privacy: "只與你的調諧器通訊：沒有雲端探索、帳號或遙測"
+
 navigation:
   devices: "裝置"
   channels: "頻道"

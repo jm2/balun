@@ -79,6 +79,21 @@ cli:
   locators_tried:
     other: "試行したロケーター：%{count}個"
 
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "ライブテレビビューアー"
+  summary: "HDHomeRun のライブテレビを視聴できる軽量なクロスプラットフォームプレーヤー"
+  keywords: "HDHomeRun;TV;テレビ;チューナー;アンテナ;ATSC;ライブ;"
+  description: >-
+    Balun はネットワーク上の HDHomeRun チューナーを見つけ、デバイスごとのチャンネル一覧を分けて管理し、保護されていないチャンネルを GStreamer で再生します。DVR
+    ではなくビューアーなので、録画、タイムシフト、チューナー管理の機能はありません。
+  feature_discovery: "ローカルネットワーク上のチューナーを検出し、アドレスで追加したチューナーを記憶します"
+  feature_lineups: "デバイスごとに 1 つのチャンネル一覧を、お気に入り、HD、保護のバッジ付きで表示します"
+  feature_playback: "停止、音量、ミュート、全画面のコントロールでライブテレビを再生します"
+  feature_privacy: "通信するのは手元のチューナーだけです。クラウド検出、アカウント、テレメトリーはありません"
+
 navigation:
   devices: "デバイス"
   channels: "チャンネル"

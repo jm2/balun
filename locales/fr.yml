@@ -95,6 +95,22 @@ cli:
     one: "%{count} localisateur essayé"
     other: "%{count} localisateurs essayés"
 
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Lecteur de télévision en direct"
+  summary: "Un lecteur léger et multiplateforme de télévision en direct pour HDHomeRun"
+  keywords: "HDHomeRun;TV;Télévision;Tuner;Antenne;ATSC;Direct;"
+  description: >-
+    Balun trouve les tuners HDHomeRun de votre réseau, garde séparée la liste des chaînes de chaque appareil et lit les
+    chaînes non protégées avec GStreamer. C’est un lecteur, pas un magnétoscope numérique : il n’y a ni enregistrement,
+    ni lecture différée, ni administration des tuners.
+  feature_discovery: "Découvre les tuners du réseau local et mémorise ceux que vous ajoutez par adresse"
+  feature_lineups: "Affiche une liste de chaînes par appareil, avec des badges favori, HD et protégée"
+  feature_playback: "Lit la télévision en direct avec les commandes arrêt, volume, sourdine et plein écran"
+  feature_privacy: "Ne communique qu’avec vos tuners : ni découverte dans le cloud, ni compte, ni télémétrie"
+
 navigation:
   devices: "Appareils"
   channels: "Chaînes"

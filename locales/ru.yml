@@ -104,6 +104,25 @@ cli:
     many: "испробовано %{count} локаторов"
     other: "испробовано %{count} локатора"
 
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Проигрыватель прямого телеэфира"
+  summary: "Лёгкий кроссплатформенный проигрыватель прямого телеэфира для HDHomeRun"
+  keywords: "HDHomeRun;TV;ТВ;Телевидение;Тюнер;Антенна;ATSC;Прямой эфир;"
+  description: >-
+    Balun находит тюнеры HDHomeRun в вашей сети, хранит список каналов каждого устройства отдельно и воспроизводит
+    незащищённые каналы с помощью GStreamer. Это проигрыватель, а не DVR: здесь нет записи, отложенного просмотра и
+    администрирования тюнеров.
+  feature_discovery: "Находит тюнеры в локальной сети и запоминает тюнеры, добавленные по адресу"
+  feature_lineups: >-
+    Показывает отдельный список каналов для каждого устройства с отметками избранных, HD и защищённых каналов
+  feature_playback: >-
+    Воспроизводит прямой эфир с кнопками остановки, громкости, отключения звука и полноэкранного режима
+  feature_privacy: >-
+    Обменивается данными только с вашими тюнерами: без облачного обнаружения, учётных записей и телеметрии
+
 navigation:
   devices: "Устройства"
   channels: "Каналы"

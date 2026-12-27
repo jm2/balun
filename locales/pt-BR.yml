@@ -92,6 +92,22 @@ cli:
     one: "%{count} localizador tentado"
     other: "%{count} localizadores tentados"
 
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Reprodutor de TV ao vivo"
+  summary: "Um reprodutor leve e multiplataforma de TV ao vivo para HDHomeRun"
+  keywords: "HDHomeRun;TV;Televisão;Sintonizador;Antena;ATSC;Ao vivo;"
+  description: >-
+    O Balun encontra os sintonizadores HDHomeRun na sua rede, mantém separada a lista de canais de cada dispositivo e
+    reproduz canais não protegidos com o GStreamer. É um reprodutor, não um gravador: não há gravação, timeshift nem
+    administração de sintonizadores.
+  feature_discovery: "Descobre sintonizadores na rede local e lembra os que você adiciona por endereço"
+  feature_lineups: "Mostra uma lista de canais por dispositivo, com indicadores de favorito, HD e protegido"
+  feature_playback: "Reproduz TV ao vivo com controles de parar, volume, mudo e tela cheia"
+  feature_privacy: "Fala apenas com os seus sintonizadores: sem descoberta na nuvem, contas ou telemetria"
+
 navigation:
   devices: "Dispositivos"
   channels: "Canais"

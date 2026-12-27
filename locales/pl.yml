@@ -104,6 +104,22 @@ cli:
     many: "%{count} wypróbowanych lokalizatorów"
     other: "%{count} wypróbowanego lokalizatora"
 
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Odtwarzacz telewizji na żywo"
+  summary: "Lekki, wieloplatformowy odtwarzacz telewizji na żywo z HDHomeRun"
+  keywords: "HDHomeRun;TV;Telewizja;Tuner;Antena;ATSC;Na żywo;"
+  description: >-
+    Balun znajduje tunery HDHomeRun w Twojej sieci, utrzymuje osobną listę kanałów dla każdego urządzenia i odtwarza
+    niechronione kanały za pomocą GStreamera. To odtwarzacz, a nie nagrywarka: nie ma nagrywania, przesunięcia czasowego
+    ani administrowania tunerami.
+  feature_discovery: "Wykrywa tunery w sieci lokalnej i zapamiętuje tunery dodane przez adres"
+  feature_lineups: "Pokazuje jedną listę kanałów na urządzenie, z oznaczeniami ulubionych, HD i chronionych"
+  feature_playback: "Odtwarza telewizję na żywo z przyciskami zatrzymania, głośności, wyciszenia i pełnego ekranu"
+  feature_privacy: "Komunikuje się tylko z Twoimi tunerami: bez wykrywania w chmurze, kont i telemetrii"
+
 navigation:
   devices: "Urządzenia"
   channels: "Kanały"

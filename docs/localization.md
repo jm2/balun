@@ -5,9 +5,10 @@ slice provides the shared catalog, startup selection, application menu, its
 tooltip/accessibility label, and the About description. A follow-on slice adds
 navigation titles, player-control copy, playback progress and failures, and device dialogs.
 Subnet search copy is translated too. Later slices add plural forms, the channel and
-device sidebars, the window's device-search notices, and the
-[`balun-discover` help and messages](#command-line-diagnostic). Desktop metadata, layout
-evidence, and native-speaker review of the translations remain pending.
+device sidebars, the window's device-search notices, the
+[`balun-discover` help and messages](#command-line-diagnostic), and the
+[desktop entry and AppStream metadata](#desktop-and-appstream-metadata). Layout evidence and
+native-speaker review of the translations remain pending.
 
 ## Catalog and startup contract
 
@@ -312,3 +313,30 @@ env -u LANGUAGE -u LC_ALL -u LC_MESSAGES LANG=de_DE.UTF-8 \
 ```
 
 The `cli` translations were machine-written and still need native-speaker review.
+
+## Desktop and AppStream metadata
+
+The `desktop_entry` catalog group is the single source of the desktop entry's `GenericName`,
+`Comment`, and `Keywords` and of the AppStream `summary` and component `description` (its
+paragraph and feature list). Its `summary` is both the desktop `Comment` and the AppStream
+summary, and today matches the About description. `Name` is the brand and stays `Balun` in
+every language; release notes and the screenshot caption stay English.
+
+`data/io.github.jm2.Balun.desktop` carries `Key[xx]=` lines and
+`data/io.github.jm2.Balun.metainfo.xml` carries `xml:lang` elements for every non-English
+catalog, using gettext tags (`pt_BR`, `zh_CN`, `zh_TW`). Library tests regenerate those parts
+of both files from the catalogs and fail if the committed files differ, so edit the catalogs
+and then rewrite the files:
+
+```sh
+BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --locked --lib localization::desktop_entry
+```
+
+The same tests check that keywords end with `;` and include `HDHomeRun`, and that values are
+single plain-text lines without placeholders. `desktop-file-validate`,
+`appstreamcli validate --no-net` (the CI `desktop-metadata` job), and
+`appstream-util validate-relax` (the RPM build) accept the translated files, and
+`appstreamcli compose` carries each language's summary, description, and keywords into the
+software catalog.
+
+The `desktop_entry` translations were machine-written and still need native-speaker review.

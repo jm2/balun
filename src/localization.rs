@@ -10,6 +10,8 @@ use std::sync::OnceLock;
 pub mod channel_sidebar;
 pub mod cli;
 pub mod controls;
+#[cfg(test)]
+mod desktop_entry;
 pub mod device_dialogs;
 pub mod device_sidebar;
 #[cfg(feature = "playback")]

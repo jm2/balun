@@ -91,6 +91,22 @@ cli:
     one: "%{count} locator geprobeerd"
     other: "%{count} locators geprobeerd"
 
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Live-tv-speler"
+  summary: "Een lichte, platformonafhankelijke speler voor live-tv via HDHomeRun"
+  keywords: "HDHomeRun;TV;Televisie;Tuner;Antenne;ATSC;Live-tv;"
+  description: >-
+    Balun vindt de HDHomeRun-tuners in uw netwerk, houdt de zenderlijst van elk apparaat gescheiden en speelt
+    onbeveiligde zenders af met GStreamer. Het is een speler, geen videorecorder: er is geen opname, timeshift of
+    tunerbeheer.
+  feature_discovery: "Vindt tuners in het lokale netwerk en onthoudt tuners die u via hun adres toevoegt"
+  feature_lineups: "Toont één zenderlijst per apparaat, met labels voor favoriet, HD en beveiligd"
+  feature_playback: "Speelt live-tv af met bediening voor stoppen, volume, dempen en volledig scherm"
+  feature_privacy: "Communiceert alleen met uw tuners: geen zoeken via de cloud, geen accounts, geen telemetrie"
+
 navigation:
   devices: "Apparaten"
   channels: "Kanalen"
