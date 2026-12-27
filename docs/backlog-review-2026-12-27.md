@@ -19,8 +19,8 @@ nothing below checks a record.
   ([52109766525](https://github.com/jm2/balun/actions/runs/52109766525)) failed in Linux
   desktop. In `fake_device_production_session_tunes_switches_and_releases_the_tuner`, the finite
   channel did not fail within its 10-second bound (`src/playback/fake_device_e2e.rs:284`, called
-  from line 640). The pull request's own run passed that job, so this is a flake. No issue tracks
-  it.
+  from line 640). The pull request's own run passed that job, so this is a flake, now tracked
+  as [#306].
 - **Several issues describe work that has since moved on:**
   - #183 and #185 are titled "paused". The maintainer resumed both on 2026-12-12, and #292
     landed tag-run releases and provenance.
@@ -218,6 +218,9 @@ Windows and Android covers:
 
 ## Proposed issue edits
 
+Applied on 2026-12-27, except #91, #184 and #186, which wait for decision 2. The flake is
+[#306].
+
 - **#183:** retitle to "Ledger H2.1: Enforce release source identity (tag signing paused)".
   Comment that #292 landed tag-run releases with rejection tests; trusted signers remain.
 - **#185:** retitle to "Ledger H2.3: Attach build provenance". Comment that #292 attests and
@@ -230,7 +233,7 @@ Windows and Android covers:
 - **#187:** comment that the Follow-ups list is current, and that #148, #156, #166 and #172 still
   need entries.
 - **#91, #184, #186:** comment with the answer to decision 2.
-- **New issue:** the fake-device end-to-end flake on `main`.
+- **New issue:** the fake-device end-to-end flake on `main` ([#306]).
 
 ## Ledger outlook
 
@@ -262,3 +265,4 @@ On the issue side:
 [#188]: https://github.com/jm2/balun/issues/188
 [#264]: https://github.com/jm2/balun/issues/264
 [#275]: https://github.com/jm2/balun/issues/275
+[#306]: https://github.com/jm2/balun/issues/306
