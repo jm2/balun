@@ -104,7 +104,16 @@ expect_refused "a short source commit" \
     --repo "$repo" --tag "$tag" --source-sha "${source_sha:0:12}" "$payload"
 expect_refused "a branch name as the tag" \
     --repo "$repo" --tag main --source-sha "$source_sha" "$payload"
+expect_refused "a tag with a leading zero" \
+    --repo "$repo" --tag v0.03.0 --source-sha "$source_sha" "$payload"
 expect_refused "no file" --repo "$repo" --tag "$tag" --source-sha "$source_sha"
+
+# A pre-release tag is a valid input: it reaches gh, which refuses it because v0.3.0's
+# attestation names another tag.
+expect_refused "a pre-release tag v0.3.0 does not carry" \
+    --repo "$repo" --tag v0.3.0-rc.1+build.7 --source-sha "$source_sha" "$payload"
+grep -q "provenance does not verify for refs/tags/v0.3.0-rc.1+build.7" "$scratch/err" \
+    || fail "the pre-release tag was refused as an input: $(cat "$scratch/err")"
 expect_refused "a missing file" \
     --repo "$repo" --tag "$tag" --source-sha "$source_sha" "$scratch/genuine/absent.deb"
 

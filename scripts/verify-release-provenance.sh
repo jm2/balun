@@ -13,12 +13,13 @@ usage()
 {
     cat <<'EOF'
 Usage:
-  scripts/verify-release-provenance.sh --repo OWNER/NAME --tag vX.Y.Z --source-sha SHA
+  scripts/verify-release-provenance.sh --repo OWNER/NAME --tag TAG --source-sha SHA
       [--attempts N] [--bundle-dir DIR --trusted-root FILE] FILE...
 
 Every FILE must verify against an attestation signed by OWNER/NAME's
-.github/workflows/release.yml, run on a GitHub-hosted runner from refs/tags/vX.Y.Z
-at the 40-character commit SHA. The first file that does not verify stops the run.
+.github/workflows/release.yml, run on a GitHub-hosted runner from refs/tags/TAG at
+the 40-character commit SHA. TAG is a SemVer release tag such as v1.2.3 or v1.2.3-rc.1.
+The first file that does not verify stops the run.
 
   --attempts N         Tries per file, 10*n seconds apart: a new attestation can take a
                        moment to be served (default 6)
@@ -74,7 +75,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "$repo" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || fail "--repo must be OWNER/NAME"
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "--tag must be vX.Y.Z"
+# The tag pattern release.yml accepts: SemVer with a v, pre-release and build parts included.
+semver_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?(\+[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$'
+[[ "$tag" =~ $semver_tag ]] || fail "--tag must be a SemVer release tag such as v1.2.3"
 [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]] || fail "--source-sha must be a full lowercase commit SHA"
 [[ "$attempts" =~ ^[1-9][0-9]?$ ]] || fail "--attempts must be 1 to 99"
 [[ -z "$bundle_dir" && -z "$trusted_root" ]] || [[ -n "$bundle_dir" && -n "$trusted_root" ]] \
