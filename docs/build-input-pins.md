@@ -18,11 +18,13 @@ starting image. The multi-platform index retains the required architecture choic
 | Image tag | Jobs | Required Linux architectures |
 | --- | --- | --- |
 | `ghcr.io/flathub-infra/flatpak-github-actions:gnome-50` | CI Flatpak; package Flatpak | amd64, arm64 |
-| `fedora:44` | CI MSRV/desktop; package RPM | amd64, arm64 |
-| `debian:sid` | Package Debian | amd64, arm64 |
-| `archlinux:base-devel` | Package Arch | amd64 |
+| `fedora:44` | CI MSRV/desktop; package RPM and its decoder probe | amd64, arm64 |
+| `debian:sid` | Package Debian and its decoder probe | amd64, arm64 |
+| `archlinux:base-devel` | Package Arch and its decoder probe | amd64 |
 
-The package jobs are in `package.yml`, which the release and the weekly canary both run.
+The package jobs are in `package.yml`, which the release and the weekly canary both run. Each
+decoder probe starts a fresh container from its build job's image, so it installs the package onto
+the same reviewed starting point.
 
 The initial pins were resolved from those existing tags on 2026-09-18 UTC.
 The raw index bytes were hashed, retrieved again by digest, and the required

@@ -40,7 +40,8 @@ FreeType; check the others for security releases before each Balun release.
 
 ## Releases
 
-CI builds the APK with a throwaway key. `release.yml` rebuilds it without the cache, and its
+CI builds the APK with a throwaway key. The release and the weekly package canary rebuild it
+without the cache (`package.yml`); the canary keeps the throwaway key. `release.yml`'s
 `android-sign` job signs it with the key in the `android-release` environment, which only the
 `main` branch and `v*` tags can use: `ANDROID_KEYSTORE` (a base64 PKCS #12 keystore holding one
 key) and `ANDROID_KEYSTORE_PASSWORD`. The job checks the certificate's SHA-256, since Android

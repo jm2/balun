@@ -588,16 +588,23 @@ python3 -B scripts/bundled_versions.py --write
 python3 scripts/release_check.py --tag v0.3.0
 ```
 
+For a dry run first, run the **Package canary** workflow on `main`:
+`gh workflow run canary.yml --ref main`. It also runs every Monday. It builds and checks every
+package with the release's own jobs (`package.yml`), but it can only read the repository: it signs,
+attests, and publishes nothing, and its APK keeps the throwaway signature. Those checks install
+each Linux package in a clean container of its distribution, and the Flatpak with its codec
+extension, and require an MPEG-2, H.264, AC-3, and AAC decoder.
+
 Push an annotated `v` tag on a commit of `main` and run the **Release candidate** workflow on it:
 `gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`. Tag signing is deferred (H2.1); releases
-use unsigned annotated tags by maintainer approval. The workflow repeats the check, builds every
-artifact from that one commit, verifies the exact inventory, attests each artifact's build
-provenance and verifies it as users would, and creates a draft GitHub release with
-`SHA256SUMS.txt` and the changelog section as its notes. It refuses to touch a release that is
-already published, or a draft holding other files; publishing the draft is a manual step. The APK
-is signed with the key in the `android-release` environment (`ANDROID_KEYSTORE`, base64, and
-`ANDROID_KEYSTORE_PASSWORD`), which only the `main` branch and `v*` tags can use; without it, no
-release is made.
+use unsigned annotated tags by maintainer approval. The workflow repeats the check, builds and
+checks every artifact from that one commit with the canary's jobs, verifies the exact inventory,
+attests each artifact's build provenance and verifies it as users would, and creates a draft
+GitHub release with `SHA256SUMS.txt` and the changelog section as its notes. It refuses to touch a
+release that is already published, or a draft holding other files; publishing the draft is a manual
+step. The APK is signed with the key in the `android-release` environment (`ANDROID_KEYSTORE`,
+base64, and `ANDROID_KEYSTORE_PASSWORD`), which only the `main` branch and `v*` tags can use;
+without it, no release is made.
 
 ### Release component policy
 

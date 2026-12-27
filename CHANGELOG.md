@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A channel that sends data but no picture or sound within eight seconds now stops with a
   message and frees the tuner, instead of staying on "Connecting". The new message's
   translations still need review by native speakers.
+- Each release checks that the Debian, RPM, and Arch packages, installed on a clean system, and the
+  Flatpak bring MPEG-2, H.264, AC-3, and AAC decoders, and that the MPEG-2 decoders play a test
+  stream.
 
 ### Fixed
 

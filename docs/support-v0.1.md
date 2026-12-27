@@ -68,6 +68,16 @@ Native Linux packages use the distribution's GStreamer runtime, and Flatpak uses
 runtime. The macOS and Windows packages carry their reviewed decoder closures. Balun transcodes
 nothing.
 
+Each release, and the weekly package canary, checks the Linux packages as users install them.
+The Debian, RPM, and Arch packages are each installed in a clean container of their distribution
+(Debian with Recommends; Fedora with weak dependencies and the Cisco openh264 repository). The
+Flatpak is installed on an empty system with the related refs Flatpak adds, the runtime's
+`codecs-extra` among them. Each must bring a software MPEG-2, H.264, AC-3, and AAC decoder, and
+every MPEG-2 decoder must decode the checked-in MPEG-2 fixture
+(`build-aux/linux/probe-playback-decoders.sh`). The H.264, AC-3, and AAC checks find a decoder but
+decode nothing, because the repository has no fixture in those formats yet. The macOS and Windows
+packaged probes require the decoders of the frozen contract, and decode the same fixture.
+
 | Stream type | Linux | Windows | macOS |
 | --- | --- | --- | --- |
 | MPEG-2 video | ✅ `avdec_mpeg2video` | ✅ `avdec_mpeg2video` | ✅ `avdec_mpeg2video` (libav) |
