@@ -393,24 +393,11 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "V2.5/#78 transition acceptance reproducer; fails on GStreamer 1.28.7"]
-    fn mixed_stream_switches_between_progressive_and_interlaced_buffers() {
-        let layouts = [
-            None,
-            None,
-            Some(true),
-            Some(true),
-            None,
-            None,
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-        ];
-        let inputs: Vec<_> = layouts
+    /// Frames for a cadence fixture: `None` is progressive, `Some(top_first)`
+    /// interlaced. Input `i` has level `32 + 8i`; an interlaced input's later
+    /// field is 4 brighter, so every field has its own level at row 20.
+    fn cadence_inputs(layouts: &[Option<bool>]) -> Vec<(Vec<u8>, gst::BufferFlags)> {
+        layouts
             .iter()
             .enumerate()
             .map(|(index, layout)| {
@@ -426,7 +413,16 @@ mod tests {
                     layout.map_or_else(gst::BufferFlags::empty, interlaced_flags),
                 )
             })
-            .collect();
+            .collect()
+    }
+
+    /// Require one output per display interval: each progressive input once,
+    /// with its own pixels and timing, and each interlaced input as its two
+    /// fields in order at half-frame timing.
+    fn assert_cadence(layouts: &[Option<bool>]) {
+        let frame = 1_001_000_000 / 30;
+        let field = 1_001_000_000 / 60;
+        let inputs = cadence_inputs(layouts);
         let output = render_inputs(528, 480, "mixed", "yadif", inputs.clone());
         let levels: Vec<_> = output
             .frames
@@ -438,30 +434,72 @@ mod tests {
             gst::version_string(),
             output.timings
         );
+        let mut expected = Vec::new();
         for (index, layout) in layouts.iter().enumerate() {
-            if layout.is_none() {
-                let matching: Vec<_> = output
-                    .frames
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, frame)| **frame == inputs[index].0)
-                    .collect();
-                assert_eq!(
-                    matching.len(),
-                    1,
-                    "progressive frame {index} must pass once"
-                );
-                assert_eq!(
-                    output.timings[matching[0].0],
-                    (
-                        Some(gst::ClockTime::from_nseconds(
-                            u64::try_from(index).unwrap() * 1_001_000_000 / 30
-                        )),
-                        Some(gst::ClockTime::from_nseconds(1_001_000_000 / 30)),
-                    )
-                );
+            let start = u64::try_from(index).unwrap() * 1_001_000_000 / 30;
+            let level = 32 + u8::try_from(index).unwrap() * 8;
+            if layout.is_some() {
+                expected.push((level, start, field));
+                expected.push((level + 4, start + field, field));
+            } else {
+                expected.push((level, start, frame));
             }
         }
+        let timings: Vec<_> = expected
+            .iter()
+            .map(|&(_, start, duration)| {
+                (
+                    Some(gst::ClockTime::from_nseconds(start)),
+                    Some(gst::ClockTime::from_nseconds(duration)),
+                )
+            })
+            .collect();
+        assert_eq!(output.timings, timings, "one output per display interval");
+        // Interpolated rows may differ slightly from the woven value; fields
+        // are 4 levels apart, so 2 still identifies the field shown.
+        for (index, (level, (expected, _, _))) in levels.iter().zip(&expected).enumerate() {
+            assert!(
+                level.abs_diff(*expected) <= 2,
+                "output {index} shows level {level}, expected {expected}"
+            );
+        }
+        for (index, layout) in layouts.iter().enumerate() {
+            if layout.is_none() {
+                let matching = output
+                    .frames
+                    .iter()
+                    .filter(|frame| **frame == inputs[index].0)
+                    .count();
+                assert_eq!(matching, 1, "progressive frame {index} must pass once");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "V2.5/#78: upstream deinterlace bug at progressive/interlaced \
+                transitions (GStreamer 1.28.2 to 1.28.7); see docs/deinterlace-evidence.md"]
+    fn mixed_stream_switches_between_progressive_and_interlaced_buffers() {
+        assert_cadence(&[
+            None,
+            None,
+            Some(true),
+            Some(true),
+            None,
+            None,
+            Some(false),
+            Some(false),
+            None,
+            None,
+            None,
+            None,
+        ]);
+    }
+
+    #[test]
+    #[ignore = "V2.5/#78: upstream deinterlace bug in the first and last fields of \
+                an interlaced run (GStreamer 1.28.2 to 1.28.7); see docs/deinterlace-evidence.md"]
+    fn interlaced_run_keeps_field_timing_at_start_and_end() {
+        assert_cadence(&[Some(true); 12]);
     }
 
     #[test]
