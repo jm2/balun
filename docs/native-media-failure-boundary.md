@@ -87,6 +87,6 @@ claims of enforced recovery or native-code confinement.
 
 The playback contract, security review, support limits, release component
 policy, README, and implementation plan now state this boundary. The isolated
-stall fixture remains an ordinary regression on all native CI platforms. H3.4
-still owns the consolidated post-fix review; this focused disposition does not
-complete that separate outcome.
+stall fixture remains an ordinary regression on all native CI platforms. The
+H3.4 [security review](security-review-v0.1.md#5-tuner-allocation-playback-and-native-code)
+lists this boundary with the other accepted exceptions and their tests.

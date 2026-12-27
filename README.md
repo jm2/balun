@@ -72,7 +72,8 @@ The product plan is [`docs/plan-v0.1.md`](docs/plan-v0.1.md), the countable ledg
 [`docs/task.md`](docs/task.md), sanitized hardware observations are in
 [`docs/compatibility-v0.1.md`](docs/compatibility-v0.1.md), the evidence-backed support matrix is
 [`docs/support-v0.1.md`](docs/support-v0.1.md), the playback contract is in
-[`docs/playback.md`](docs/playback.md), and the v0.1 security and privacy review is in
+[`docs/playback.md`](docs/playback.md), and the security and privacy review (current guarantees,
+accepted exceptions, and their tests) is in
 [`docs/security-review-v0.1.md`](docs/security-review-v0.1.md).
 
 ---
@@ -579,7 +580,7 @@ the expected value), and `upstream_version` plus `Version` in `build-aux/rpm/bal
 link, add the
 `<release>` to the AppStream metainfo, and record the bundled native libraries' versions that the
 daily check compares against. Raise the Android sources it reports and check the others for
-security releases by hand ([how](android/README.md#build)). Commit all of them,
+security releases by hand ([how](android/README.md#layout)). Commit all of them,
 `build-aux/packaging/bundled-versions.txt` included (the check reads it from `main`), then confirm
 they agree before tagging:
 

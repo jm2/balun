@@ -4,8 +4,9 @@ H2.2 is deferred by maintainer direction (2026-09-24); these landed slices stay.
 Current pins cover the **starting job-container images**,
 YAML lint dependencies, and Rust selection in rustup-based candidate jobs.
 They do not freeze the full build environment or claim reproducible artifacts.
-New signing and provenance work remains paused
-by maintainer direction.
+Tag signing remains paused by maintainer direction; release provenance (H2.1 and
+H2.3) resumed on 2026-12-12 and is described in the
+[security review](security-review-v0.1.md#release-source-and-provenance-h21-h23).
 
 ## Container inventory and enforcement
 
@@ -76,7 +77,7 @@ a pinned object, the job fails; it must not fall back to the mutable tag.
 ## Release compiler selection
 
 [`release-toolchain/rust-toolchain.toml`](../build-aux/release-toolchain/rust-toolchain.toml)
-records Rust `1.98.1` for the five rustup-based release jobs: discovery diagnostics,
+records one exact Rust release for the five rustup-based release jobs: discovery diagnostics,
 macOS, Windows, Debian, and RPM. The Android workflow reads the same manifest, but the checker
 does not cover it yet. Their pinned action receives that literal release,
 so a new `stable` release does not silently change those compilers. The initial

@@ -1,7 +1,7 @@
 # Balun v0.1 support matrix
 
 - Status: v0.3.0 Alpha released 2026-12-23
-- Last updated: 2026-12-23
+- Last updated: 2026-12-27
 
 This matrix is derived from the sanitized evidence in
 [`compatibility-v0.1.md`](compatibility-v0.1.md) and the ledger in [`task.md`](task.md). A cell
@@ -60,7 +60,9 @@ Local discovery runs once at launch and then only on request; remembered targets
 it settles. Local broadcast and
 multicast, exact IP and hostname targets, and remembered targets work on every supported platform.
 Subnet search is available only while Balun observes network changes, sends at most 1,020
-requests for a `/23`, and stops when the network changes.
+requests for a `/23`, and stops when the network changes. Android checks its network addresses
+once a second but cannot see a change that moves only a route, so subnet search stays unavailable
+there.
 
 ## Codecs
 
