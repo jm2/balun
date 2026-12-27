@@ -464,8 +464,9 @@ mod tests {
     use crate::domain::{ChannelKey, DeviceId, GuideNumber};
     use crate::playback::pipeline_failure::{PlaybackPipelineFailure, classify_pipeline_message};
     use crate::playback::test_support::{
-        FIXTURE_BYTES, FixtureStreamServer, StreamBehavior, fixture_response, http_response,
-        mpeg2_decoder_available, open_ended_response_head, prefer_software_mpeg2_decoders,
+        FIXTURE_BYTES, FixtureStreamServer, SOFTWARE_MPEG2_DECODERS, StreamBehavior,
+        fixture_response, http_response, mpeg2_decoder_available, open_ended_response_head,
+        prefer_software_mpeg2_decoders, require_any_gst_factory, require_gst_factories,
     };
     use crate::playback::transport::{PIPELINE_URI, STREAM_STARTED_MESSAGE};
 
@@ -524,12 +525,10 @@ mod tests {
 
     #[test]
     fn appsrc_configuration_is_exact_bounded_and_network_free() {
-        if gst::init().is_err() {
+        if !require_gst_factories(&["appsrc", "fakesrc"]) {
             return;
         }
-        let Ok(source) = gst::ElementFactory::make("appsrc").build() else {
-            return;
-        };
+        let source = gst::ElementFactory::make("appsrc").build().unwrap();
         assert!(configure_and_verify(&source));
         assert!(source.property::<bool>("is-live"));
         assert!(source.property::<bool>("block"));
@@ -548,12 +547,12 @@ mod tests {
 
     #[test]
     fn accepted_appsrc_consumes_the_handoff_and_rejects_a_repeat() {
-        let Some(playbin) = pipeline() else {
+        if !require_gst_factories(&["playbin3", "appsrc"]) {
             return;
-        };
-        let Ok(policy) = SourcePolicy::install(&playbin, unreachable_handoff(), QUICK, None) else {
-            return;
-        };
+        }
+        let playbin = pipeline().expect("playbin3 is registered");
+        let policy = SourcePolicy::install(&playbin, unreachable_handoff(), QUICK, None)
+            .expect("install the appsrc policy");
         assert!(validated_source_setup_signal(&playbin).is_ok());
         let source = gst::ElementFactory::make("appsrc").build().unwrap();
 
@@ -582,12 +581,12 @@ mod tests {
 
     #[test]
     fn rejection_marker_is_field_free_and_deduplicated() {
-        let Some(playbin) = pipeline() else {
+        if !require_gst_factories(&["playbin3", "appsrc", "fakesrc"]) {
             return;
-        };
-        let Ok(policy) = SourcePolicy::install(&playbin, unreachable_handoff(), QUICK, None) else {
-            return;
-        };
+        }
+        let playbin = pipeline().expect("playbin3 is registered");
+        let policy = SourcePolicy::install(&playbin, unreachable_handoff(), QUICK, None)
+            .expect("install the appsrc policy");
         let bus = playbin.bus().unwrap();
         bus.set_flushing(false);
         let first = gst::ElementFactory::make("fakesrc").build().unwrap();
@@ -624,12 +623,12 @@ mod tests {
 
     #[test]
     fn source_setup_callback_is_safe_from_a_worker_thread() {
-        let Some(playbin) = pipeline() else {
+        if !require_gst_factories(&["playbin3", "appsrc"]) {
             return;
-        };
-        let Ok(policy) = SourcePolicy::install(&playbin, unreachable_handoff(), QUICK, None) else {
-            return;
-        };
+        }
+        let playbin = pipeline().expect("playbin3 is registered");
+        let policy = SourcePolicy::install(&playbin, unreachable_handoff(), QUICK, None)
+            .expect("install the appsrc policy");
         let worker_playbin = playbin.clone();
         std::thread::spawn(move || {
             let source = gst::ElementFactory::make("appsrc").build().unwrap();
@@ -649,12 +648,12 @@ mod tests {
 
     #[test]
     fn retired_policy_rejects_late_sources_and_zeroizes_the_handoff() {
-        let Some(playbin) = pipeline() else {
+        if !require_gst_factories(&["playbin3", "appsrc"]) {
             return;
-        };
-        let Ok(policy) = SourcePolicy::install(&playbin, unreachable_handoff(), QUICK, None) else {
-            return;
-        };
+        }
+        let playbin = pipeline().expect("playbin3 is registered");
+        let policy = SourcePolicy::install(&playbin, unreachable_handoff(), QUICK, None)
+            .expect("install the appsrc policy");
         assert!(policy.retire().is_none());
         assert!(policy.state.lifecycle.lock().unwrap().pending.is_none());
 
@@ -724,12 +723,12 @@ mod tests {
     /// loopback transport, decode the checked-in fixture, and reach EOS.
     #[test]
     fn playbin3_resolves_the_constant_uri_to_exact_appsrc_and_plays_a_loopback_fixture() {
-        let Some(playbin) = pipeline() else {
-            return;
-        };
-        if !mpeg2_decoder_available() || gst::ElementFactory::find("tsdemux").is_none() {
+        if !require_gst_factories(&["playbin3", "appsrc", "tsdemux", "fakesink"])
+            || !require_any_gst_factory(SOFTWARE_MPEG2_DECODERS)
+        {
             return;
         }
+        let playbin = pipeline().expect("playbin3 is registered");
         let _software_decoders = prefer_software_mpeg2_decoders();
         let server = FixtureStreamServer::start(fixture_response(), StreamBehavior::Close);
         let video_sink = gst::ElementFactory::make("fakesink").build().unwrap();

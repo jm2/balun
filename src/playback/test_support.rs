@@ -1,4 +1,5 @@
-//! Loopback HTTP fixtures and decoder-selection guards for playback tests.
+//! Loopback HTTP fixtures, factory requirements, and decoder-selection guards
+//! for playback tests.
 //!
 //! Every server binds `127.0.0.1:0`, serves exactly one client connection, and
 //! records the raw request plus the instant the client disconnected. Nothing
@@ -14,6 +15,67 @@ use std::time::{Duration, Instant};
 
 use gst::prelude::*;
 use gstreamer as gst;
+
+/// Set to `1` where the complete plugin set is installed, as CI does, so a
+/// test whose GStreamer factories are missing fails instead of skipping.
+pub(super) const REQUIRE_GST_FACTORIES_ENV: &str = "BALUN_REQUIRE_GST_FACTORIES";
+
+/// Software MPEG-2 decoders that decode the checked-in fixture; one suffices.
+pub(super) const SOFTWARE_MPEG2_DECODERS: &[&str] = &["avdec_mpeg2video", "mpeg2dec"];
+
+/// Initialize GStreamer and check that every factory in `factories` is
+/// registered. Returns whether the calling test can go on; see
+/// [`skip_or_fail`] for what happens when it cannot.
+#[must_use]
+pub(super) fn require_gst_factories(factories: &[&str]) -> bool {
+    if gst::init().is_err() {
+        return skip_or_fail("GStreamer did not initialize");
+    }
+    let missing = factories
+        .iter()
+        .copied()
+        .filter(|name| gst::ElementFactory::find(name).is_none())
+        .collect::<Vec<_>>();
+    missing.is_empty()
+        || skip_or_fail(&format!(
+            "GStreamer factory {} is not registered",
+            missing.join(", ")
+        ))
+}
+
+/// Initialize GStreamer and check that at least one factory in
+/// `alternatives` is registered, as for [`require_gst_factories`].
+#[must_use]
+pub(super) fn require_any_gst_factory(alternatives: &[&str]) -> bool {
+    if gst::init().is_err() {
+        return skip_or_fail("GStreamer did not initialize");
+    }
+    alternatives
+        .iter()
+        .any(|name| gst::ElementFactory::find(name).is_some())
+        || skip_or_fail(&format!(
+            "none of the GStreamer factories {} is registered",
+            alternatives.join(", ")
+        ))
+}
+
+/// Fail the calling test when [`REQUIRE_GST_FACTORIES_ENV`] is `1`.
+/// Otherwise write a skip line naming the test and `reason` straight to the
+/// process's standard error, which the test harness does not capture, so a
+/// skipped test is visible in an ordinary run, and return `false`.
+fn skip_or_fail(reason: &str) -> bool {
+    let current = thread::current();
+    let test = current.name().unwrap_or("<unnamed test>");
+    assert!(
+        std::env::var_os(REQUIRE_GST_FACTORIES_ENV).is_none_or(|value| value != "1"),
+        "{test}: {reason}, and {REQUIRE_GST_FACTORIES_ENV}=1 requires it"
+    );
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "SKIPPED {test}: {reason}; set {REQUIRE_GST_FACTORIES_ENV}=1 to fail instead"
+    );
+    false
+}
 
 /// Serializes every test that decodes through `playbin3` autoplugging with
 /// every test that overrides registry decoder ranks, so a temporary rank
@@ -31,8 +93,8 @@ pub(super) fn hold_decoder_selection() -> MutexGuard<'static, ()> {
 
 /// Whether a software MPEG-2 decoder can decode the checked-in fixture.
 pub(super) fn mpeg2_decoder_available() -> bool {
-    ["avdec_mpeg2video", "mpeg2dec"]
-        .into_iter()
+    SOFTWARE_MPEG2_DECODERS
+        .iter()
         .any(|factory| gst::ElementFactory::find(factory).is_some())
 }
 
@@ -370,4 +432,79 @@ fn write_fully(stream: &mut TcpStream, bytes: &[u8], stop: &AtomicBool) -> std::
 
 fn is_timeout(error: &std::io::Error) -> bool {
     matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+
+    const CHILD_ENV: &str = "BALUN_FACTORY_REQUIREMENT_CHILD";
+    const CHILD_TEST: &str = "playback::test_support::tests::factory_requirement_child";
+    const MISSING: &str = "balunmissingfactory";
+
+    /// Runs only as the child of the test below, which sets [`CHILD_ENV`].
+    #[test]
+    fn factory_requirement_child() {
+        if std::env::var_os(CHILD_ENV).is_none() {
+            return;
+        }
+        assert!(!require_gst_factories(&["fakesink", MISSING]));
+        assert!(!require_any_gst_factory(&[MISSING]));
+        assert!(require_gst_factories(&["fakesink"]));
+    }
+
+    #[test]
+    fn missing_factories_skip_visibly_unless_required() {
+        if !require_gst_factories(&["fakesink"]) {
+            return;
+        }
+        let run = |required: Option<&str>| {
+            let mut child = Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", CHILD_TEST, "--test-threads=1"])
+                .env(CHILD_ENV, "1")
+                .env_remove(REQUIRE_GST_FACTORIES_ENV);
+            if let Some(value) = required {
+                child.env(REQUIRE_GST_FACTORIES_ENV, value);
+            }
+            child.output().expect("run the factory requirement child")
+        };
+
+        for required in [None, Some("0")] {
+            let skipped = run(required);
+            let stderr = String::from_utf8_lossy(&skipped.stderr);
+            assert!(skipped.status.success(), "{required:?}: {stderr}");
+            // Written past the harness's capture, so visible without --nocapture.
+            assert!(
+                stderr.contains(&format!(
+                    "SKIPPED {CHILD_TEST}: GStreamer factory {MISSING} is not registered"
+                )),
+                "{required:?}: {stderr}"
+            );
+            assert!(
+                stderr.contains(&format!(
+                    "SKIPPED {CHILD_TEST}: none of the GStreamer factories {MISSING} is registered"
+                )),
+                "{required:?}: {stderr}"
+            );
+        }
+
+        let failed = run(Some("1"));
+        let output = format!(
+            "{}{}",
+            String::from_utf8_lossy(&failed.stdout),
+            String::from_utf8_lossy(&failed.stderr)
+        );
+        assert!(!failed.status.success(), "{output}");
+        assert!(
+            output.contains(&format!(
+                "{CHILD_TEST}: GStreamer factory {MISSING} is not registered, \
+                 and {REQUIRE_GST_FACTORIES_ENV}=1 requires it"
+            )),
+            "{output}"
+        );
+        assert!(!output.contains("SKIPPED"), "{output}");
+    }
 }

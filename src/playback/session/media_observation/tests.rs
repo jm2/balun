@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use super::*;
+use crate::playback::test_support::require_gst_factories;
 
 #[test]
 fn first_offsets_are_once_only_generation_local_and_close_rejects_late_work() {
@@ -205,7 +206,8 @@ fn probe_count_is_bounded_duplicates_are_ignored_and_generic_sinks_are_excluded(
     assert!(pipeline.bus().unwrap().pop().is_some());
     assert!(pipeline.bus().unwrap().pop().is_none());
     assert!(!concrete_audio_sink(fixtures[0].element.upcast_ref()));
-    if let Ok(fake) = gst::ElementFactory::make("fakesink").build() {
+    if require_gst_factories(&["fakesink"]) {
+        let fake = gst::ElementFactory::make("fakesink").build().unwrap();
         assert!(!concrete_audio_sink(&fake));
     }
     watches.retire();

@@ -430,7 +430,10 @@ The macOS CI lane runs that same loopback suite, and the Linux, macOS, and
 Windows lanes run the helpers' `--probe-playback`/`-ProbePlayback` mode, which
 proves the exact factory snapshot and the constant-URI `appsrc` contract on
 each development runtime. That evidence completed the transport record;
-P3 added the packaged-runtime probes.
+P3 added the packaged-runtime probes. A test whose GStreamer elements the host
+lacks prints a `SKIPPED` line naming the test and the missing elements. With
+`BALUN_REQUIRE_GST_FACTORIES=1`, which the Linux desktop, macOS, and Windows
+test lanes set, it fails instead.
 
 The pipeline-side visual contract is explicit: Balun validates the
 `playbin3` flags, aspect-ratio, URI, and video-sink properties while the

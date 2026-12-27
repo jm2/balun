@@ -22,7 +22,10 @@ mod tests {
         FakeChannelSpec, FakeHdhrDevice, FakeStreamBody, StreamEventKind,
     };
     use crate::playback::source_policy::SourcePolicy;
-    use crate::playback::test_support::hold_decoder_selection;
+    use crate::playback::test_support::{
+        SOFTWARE_MPEG2_DECODERS, hold_decoder_selection, require_any_gst_factory,
+        require_gst_factories,
+    };
     use crate::playback::transport::{PIPELINE_URI, TransportConfig};
     use crate::playback::{
         PlaybackPipelineFailure, PlaybackRuntime, PlaybackSession, PlaybackSessionFailure,
@@ -114,16 +117,9 @@ mod tests {
         .expect("controller snapshot wait should remain bounded")
     }
 
-    fn mpeg2_decoder_available() -> bool {
-        ["avdec_mpeg2video", "mpeg2dec"]
-            .into_iter()
-            .any(|factory| gst::ElementFactory::find(factory).is_some())
-    }
-
     fn headless_pipeline_available() -> bool {
-        gst::init().is_ok()
-            && mpeg2_decoder_available()
-            && gst::ElementFactory::find("tsdemux").is_some()
+        require_gst_factories(&["playbin3", "appsrc", "tsdemux", "fakesink"])
+            && require_any_gst_factory(SOFTWARE_MPEG2_DECODERS)
     }
 
     struct DecoderRankGuard {

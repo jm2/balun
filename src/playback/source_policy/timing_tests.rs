@@ -10,7 +10,7 @@ use gst::subclass::prelude::*;
 use gstreamer as gst;
 
 use super::configure_and_verify;
-use crate::playback::test_support::FIXTURE_BYTES;
+use crate::playback::test_support::{FIXTURE_BYTES, require_gst_factories};
 
 mod clock_imp {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -60,16 +60,12 @@ impl Drop for PipelineGuard {
 
 #[test]
 fn delayed_mpegts_media_keeps_its_arrival_running_time_after_demuxing() {
-    if gst::init().is_err() {
+    if !require_gst_factories(&["appsrc", "tsdemux", "fakesink"]) {
         return;
     }
-    let (Ok(source), Ok(demux), Ok(sink)) = (
-        gst::ElementFactory::make("appsrc").build(),
-        gst::ElementFactory::make("tsdemux").build(),
-        gst::ElementFactory::make("fakesink").build(),
-    ) else {
-        return;
-    };
+    let source = gst::ElementFactory::make("appsrc").build().unwrap();
+    let demux = gst::ElementFactory::make("tsdemux").build().unwrap();
+    let sink = gst::ElementFactory::make("fakesink").build().unwrap();
     assert!(configure_and_verify(&source));
     // Observe timestamps, never wait against the manually advanced clock.
     sink.set_property("sync", false);

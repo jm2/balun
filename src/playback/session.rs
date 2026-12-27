@@ -1322,7 +1322,7 @@ mod tests {
     use crate::domain::{DeviceId, GuideNumber};
     use crate::playback::test_support::{
         FixtureStreamServer, StreamBehavior, fixture_response, hold_decoder_selection,
-        mpeg2_decoder_available, prefer_software_mpeg2_decoders,
+        mpeg2_decoder_available, prefer_software_mpeg2_decoders, require_gst_factories,
     };
     use gtk::prelude::*;
 
@@ -1705,14 +1705,10 @@ mod tests {
 
     #[test]
     fn available_playbin_contract_enables_video_and_applies_audio_before_uri() {
-        if gst::init().is_err() {
+        if !require_gst_factories(&["playbin3"]) {
             return;
         }
-        let Some(factory) = gst::ElementFactory::find("playbin3") else {
-            return;
-        };
-        let pipeline = factory
-            .create()
+        let pipeline = gst::ElementFactory::make("playbin3")
             .build()
             .unwrap()
             .downcast::<gst::Pipeline>()

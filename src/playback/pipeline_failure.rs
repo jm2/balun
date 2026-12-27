@@ -1011,6 +1011,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::playback::test_support::require_gst_factories;
 
     const SECRET_TOKEN: &str = "secret-user-password-192-0-2-77";
     const SECRET_CODE: i32 = 1_234_567_891;
@@ -1070,9 +1071,10 @@ mod tests {
 
     #[test]
     fn transport_markers_from_the_exact_pipeline_map_to_their_category() {
-        let Some(pipeline) = pipeline() else {
+        if !require_gst_factories(&[]) {
             return;
-        };
+        }
+        let pipeline = pipeline().expect("initialize GStreamer");
         for failure in PlaybackPipelineFailure::ALL {
             let marker = gst::Structure::builder(TRANSPORT_FAILURE_MESSAGE)
                 .field(TRANSPORT_FAILURE_FIELD, failure.code())
@@ -1109,9 +1111,10 @@ mod tests {
 
     #[test]
     fn malformed_transport_markers_close_to_internal() {
-        let Some(pipeline) = pipeline() else {
+        if !require_gst_factories(&[]) {
             return;
-        };
+        }
+        let pipeline = pipeline().expect("initialize GStreamer");
         let malformed = [
             gst::Structure::builder(TRANSPORT_FAILURE_MESSAGE).build(),
             gst::Structure::builder(TRANSPORT_FAILURE_MESSAGE)
@@ -1141,9 +1144,10 @@ mod tests {
 
     #[test]
     fn exact_plugin_codec_and_protection_signals_are_closed_categories() {
-        let Some(pipeline) = pipeline() else {
+        if !require_gst_factories(&["fakesrc"]) {
             return;
-        };
+        }
+        let pipeline = pipeline().expect("initialize GStreamer");
         let source = gst::ElementFactory::make("fakesrc").build().unwrap();
         source.set_property("name", SECRET_TOKEN);
         for (message, expected) in [
@@ -1196,9 +1200,10 @@ mod tests {
 
     #[test]
     fn missing_plugin_details_map_to_the_closed_media_table() {
-        let Some(pipeline) = pipeline() else {
+        if !require_gst_factories(&["fakesrc"]) {
             return;
-        };
+        }
+        let pipeline = pipeline().expect("initialize GStreamer");
         let source = gst::ElementFactory::make("fakesrc").build().unwrap();
         source.set_property("name", SECRET_TOKEN);
         let cases = [
@@ -1430,9 +1435,10 @@ mod tests {
 
     #[test]
     fn native_http_looking_errors_no_longer_carry_tuner_meaning() {
-        let Some(pipeline) = pipeline() else {
+        if !require_gst_factories(&["fakesrc"]) {
             return;
-        };
+        }
+        let pipeline = pipeline().expect("initialize GStreamer");
         let source = gst::ElementFactory::make("fakesrc").build().unwrap();
         source.set_property("name", SECRET_TOKEN);
         let messages = vec![

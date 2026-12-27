@@ -407,10 +407,10 @@ mod tests {
     #[test]
     fn software_mpeg2_decoder_outranks_every_hardware_decoder() {
         let _selection = crate::playback::test_support::hold_decoder_selection();
-        gst::init().expect("initialize GStreamer");
-        let Some(software) = gst::ElementFactory::find("avdec_mpeg2video") else {
+        if !crate::playback::test_support::require_gst_factories(&["avdec_mpeg2video"]) {
             return;
-        };
+        }
+        let software = gst::ElementFactory::find("avdec_mpeg2video").expect("registered");
         let original = software.rank();
 
         software.set_rank(gst::Rank::PRIMARY);

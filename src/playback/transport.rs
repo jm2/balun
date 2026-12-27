@@ -619,7 +619,7 @@ mod tests {
     use crate::playback::source_policy;
     use crate::playback::test_support::{
         ConnectionTrap, FIXTURE_BYTES, FixtureStreamServer, StreamBehavior, closed_port_address,
-        fixture_response, http_response, open_ended_response_head,
+        fixture_response, http_response, open_ended_response_head, require_gst_factories,
     };
 
     const PROXY_TRAP_CHILD_ENV: &str = "BALUN_PLAYBACK_PROXY_TRAP_CHILD";
@@ -644,16 +644,19 @@ mod tests {
 
     impl FeedFixture {
         /// A bare `appsrc ! fakesink` pipeline configured exactly as the
-        /// production source policy configures the accepted element.
+        /// production source policy configures the accepted element, or
+        /// `None` once [`require_gst_factories`] has skipped the test.
         fn new() -> Option<Self> {
-            gst::init().ok()?;
+            if !require_gst_factories(&["appsrc", "fakesink"]) {
+                return None;
+            }
             let pipeline = gst::Pipeline::new();
-            let source = gst::ElementFactory::make("appsrc").build().ok()?;
-            let sink = gst::ElementFactory::make("fakesink").build().ok()?;
+            let source = gst::ElementFactory::make("appsrc").build().unwrap();
+            let sink = gst::ElementFactory::make("fakesink").build().unwrap();
             assert!(source_policy::configure_and_verify(&source));
-            pipeline.add_many([&source, &sink]).ok()?;
-            source.link(&sink).ok()?;
-            let bus = pipeline.bus()?;
+            pipeline.add_many([&source, &sink]).unwrap();
+            source.link(&sink).unwrap();
+            let bus = pipeline.bus().unwrap();
             Some(Self {
                 pipeline,
                 source,
@@ -1163,8 +1166,9 @@ mod tests {
     /// an arrival time no later than the running time at which it leaves.
     #[test]
     fn pushes_wait_out_the_clock_distribution_window_of_the_paused_hold() {
-        let fixture =
-            FeedFixture::new().expect("the transport regression requires appsrc and fakesink");
+        let Some(fixture) = FeedFixture::new() else {
+            return;
+        };
         let server = FixtureStreamServer::start(
             open_ended_response_head(),
             StreamBehavior::Repeat(FIXTURE_BYTES.to_vec()),
@@ -1222,8 +1226,9 @@ mod tests {
     /// sink that synchronizes to the clock never reached the end before.
     #[test]
     fn a_finite_body_whose_tail_arrives_during_clock_distribution_still_ends() {
-        let fixture =
-            FeedFixture::new().expect("the transport regression requires appsrc and fakesink");
+        let Some(fixture) = FeedFixture::new() else {
+            return;
+        };
         fixture.sink.set_property("sync", true);
         let (head, tail) = FIXTURE_BYTES.split_at(4 * 188);
         let server = FixtureStreamServer::start(
