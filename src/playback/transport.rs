@@ -1219,6 +1219,36 @@ mod tests {
         }
     }
 
+    /// After its first push the feeder holds every later buffer until
+    /// `appsrc` plays, and a tune stopped during the PAUSED hold still
+    /// releases it: cancellation ends the wait, so the transport joins.
+    #[test]
+    fn a_tune_stopped_during_the_paused_hold_releases_the_waiting_feeder() {
+        let Some(fixture) = FeedFixture::new() else {
+            return;
+        };
+        let server = FixtureStreamServer::start(
+            open_ended_response_head(),
+            StreamBehavior::Repeat(FIXTURE_BYTES.to_vec()),
+        );
+        fixture.pipeline.set_state(gst::State::Paused).unwrap();
+        let transport = fixture.start(handoff(&server.stream_url()), TransportConfig::PRODUCTION);
+        fixture.wait_for_stream_started(Duration::from_secs(5));
+
+        // The endless body keeps the reader supplying chunks, but only the
+        // first may reach the paused source.
+        thread::sleep(Duration::from_millis(200));
+        let queued = fixture.source.property::<u64>("current-level-bytes");
+        assert!(
+            (1..=MAX_PUSH_BYTES as u64).contains(&queued),
+            "only the first push may reach the paused source: {queued} bytes queued"
+        );
+        let stopped_at = Instant::now();
+        assert_eq!(fixture.stop(transport), Ok(()));
+        assert!(stopped_at.elapsed() < Duration::from_secs(4));
+        assert!(server.client_disconnected_within(Duration::from_secs(3)));
+    }
+
     /// The user-visible face of the same window: a finite body whose tail
     /// arrives while the pipeline distributes its clock must still end. A
     /// sink that synchronizes to the clock never reached the end before.
