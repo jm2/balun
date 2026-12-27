@@ -2,10 +2,13 @@
 //!
 //! Every test here is `#[ignore]`d and additionally gated on
 //! `BALUN_LIVE_HARDWARE=1`, so neither CI nor ordinary local runs ever touch
-//! hardware. The proofs drive only public crate APIs plus the crate-internal
-//! playback pieces to capture P0 evidence: live-TV machine proof with decoded
-//! video and audio, tune/switch/release budgets, codec and factory
-//! observations, sanitized metadata captures, and the exact-address probe.
+//! hardware. The proofs drive the production controller and the production
+//! playback session, with its `playbin3` configuration, PAUSED hold, bus
+//! reduction, and teardown, to capture P0 evidence: live-TV machine proof
+//! with decoded video and audio, tune/switch/release budgets, codec and
+//! factory observations, sanitized metadata captures, and the exact-address
+//! probe. Only the sinks differ from the desktop: video renders into a
+//! `fakesink`, so the proofs need no display.
 //! Nothing this harness prints or writes may contain addresses, friendly
 //! names, real channel names, or URLs; addresses and names stay in memory.
 //!
@@ -38,29 +41,23 @@ mod tests {
 
     use crate::controller::{
         ApplicationSnapshot, ControllerCommand, ControllerHandle, ControllerRuntime,
-        DiscoveryStatus, OperationGeneration, SelectedLineupStatus, StreamHandoff, StreamSelection,
+        DiscoveryStatus, OperationGeneration, SelectedLineupStatus, StreamSelection,
     };
     use crate::discovery::{DeviceRegistry, DiscoveryClient, RegistryInstant};
     use crate::domain::{ChannelKey, DeviceId};
     use crate::hdhr::{DeviceSnapshot, DeviceSnapshotResolver, DeviceSnapshotTarget};
-    use crate::playback::pipeline_failure::classify_pipeline_message;
-    use crate::playback::source_policy::SourcePolicy;
     use crate::playback::test_support::{
-        native_error_summary, prefer_software_mpeg2_decoders, rendered_buffers,
+        prefer_software_mpeg2_decoders, rendered_buffers, require_gst_factories,
     };
-    use crate::playback::transport::{PIPELINE_URI, TransportConfig};
+    use crate::playback::{
+        PlaybackRuntime, PlaybackSession, PlaybackSessionFailure, PlaybackSessionState,
+        TuneCompletion, TuneGeneration,
+    };
 
     const FIRST_FRAME_BOUND: Duration = Duration::from_secs(25);
     const TEARDOWN_BOUND: Duration = Duration::from_secs(5);
     const SNAPSHOT_WAIT: Duration = Duration::from_secs(30);
     const POLL_INTERVAL: Duration = Duration::from_millis(5);
-    /// Production-shaped deadlines tightened for evidence capture: connect,
-    /// response headers, and idle body reads against a real tuner.
-    const QUICK: TransportConfig = TransportConfig::new(
-        Duration::from_secs(2),
-        Duration::from_secs(5),
-        Duration::from_secs(5),
-    );
 
     /// The audio sink factory the proofs render into: `fakesink` unless
     /// `BALUN_LIVE_AUDIO_SINK` names another base sink such as `pulsesink`.
@@ -72,23 +69,51 @@ mod tests {
             .unwrap_or_else(|| String::from("fakesink"))
     }
 
-    /// A headless `playbin3` with a fakesink video sink and the configured
-    /// audio sink set before any URI, or `None` when the local GStreamer
-    /// cannot supply playbin3 or that sink.
-    fn live_headless_pipeline() -> Option<(gst::Pipeline, gst::Element, gst::Element)> {
-        gst::init().ok()?;
-        let playbin = gst::ElementFactory::make("playbin3")
-            .build()
-            .ok()?
-            .downcast::<gst::Pipeline>()
-            .ok()?;
-        let video_sink = gst::ElementFactory::make("fakesink").build().ok()?;
-        let audio_sink = gst::ElementFactory::make(&live_audio_sink_factory())
-            .build()
-            .ok()?;
-        playbin.set_property("video-sink", &video_sink);
-        playbin.set_property("audio-sink", &audio_sink);
-        Some((playbin, video_sink, audio_sink))
+    /// Require the factories a live proof renders through, as every playback
+    /// test does, and return the audio sink factory.
+    fn require_live_factories() -> Option<&'static str> {
+        let audio_sink = live_audio_sink_factory().leak();
+        require_gst_factories(&["playbin3", "appsrc", "fakesink", audio_sink]).then_some(audio_sink)
+    }
+
+    /// The production playback session, rendering video into a `fakesink` and
+    /// audio into `audio_sink`. The caller owns the default main context, on
+    /// which the session runs its bus watch.
+    fn live_session(audio_sink: &'static str) -> PlaybackSession {
+        let runtime = PlaybackRuntime::initialize().expect("initialize the playback runtime");
+        PlaybackSession::headless(runtime, "fakesink", Some(audio_sink))
+    }
+
+    /// Dispatch the session's pending bus and state work.
+    fn pump(main_context: &gst::glib::MainContext) {
+        while main_context.pending() {
+            main_context.iteration(false);
+        }
+    }
+
+    /// Fail the proof if the session has failed or settled, naming the
+    /// URL-free state.
+    fn assert_still_tuning(session: &PlaybackSession, context: &str) {
+        let state = session.state().expect("read the live session state");
+        assert!(
+            !matches!(
+                state,
+                PlaybackSessionState::Failed { .. }
+                    | PlaybackSessionState::Stopped
+                    | PlaybackSessionState::ShutDown
+            ),
+            "{context}: {state:?}"
+        );
+    }
+
+    /// The applied tune's pipeline and its video and audio sinks.
+    fn live_sinks(session: &PlaybackSession) -> (gst::Pipeline, gst::Element, gst::Element) {
+        let playbin = session
+            .active_pipeline()
+            .expect("the applied live tune owns a pipeline");
+        let video_sink = playbin.property::<gst::Element>("video-sink");
+        let audio_sink = playbin.property::<gst::Element>("audio-sink");
+        (playbin, video_sink, audio_sink)
     }
 
     /// The sink's first sink-pad current caps as a compact string.
@@ -121,58 +146,28 @@ mod tests {
         }
     }
 
-    /// Wait for the first rendered video buffer and return the elapsed time
-    /// since `started`.
+    /// Dispatch the session's work until the first rendered video buffer and
+    /// return the elapsed time since `started`.
     fn wait_for_first_video_frame(
+        main_context: &gst::glib::MainContext,
+        session: &PlaybackSession,
         video_sink: &gst::Element,
         started: Instant,
         bound: Duration,
     ) -> Duration {
         let deadline = started + bound;
         loop {
+            pump(main_context);
             if rendered_buffers(video_sink) > 0 {
                 return started.elapsed();
             }
+            assert_still_tuning(session, "the live tune ended before its first video frame");
             assert!(
                 Instant::now() < deadline,
                 "the live tune must decode a first video frame within {bound:?}"
             );
             thread::sleep(POLL_INTERVAL);
         }
-    }
-
-    /// The media type a `missing-plugin` element message asks for, e.g.
-    /// `video/x-h265`, without any of the caps' other fields.
-    fn missing_plugin_media_type(message: &gst::MessageRef) -> String {
-        let Some(structure) = message.structure() else {
-            return String::from("<no structure>");
-        };
-        structure
-            .get::<gst::Caps>("detail")
-            .ok()
-            .and_then(|caps| {
-                caps.structure(0)
-                    .map(|structure| structure.name().to_string())
-            })
-            .or_else(|| structure.get::<String>("name").ok())
-            .unwrap_or_else(|| String::from("<unknown>"))
-    }
-
-    fn terminal_diagnostic(pipeline: &gst::Pipeline) -> String {
-        let Some(bus) = pipeline.bus() else {
-            return String::from("no bus");
-        };
-        let Some(message) = bus.timed_pop_filtered(
-            gst::ClockTime::from_mseconds(100),
-            &[gst::MessageType::Error, gst::MessageType::Application],
-        ) else {
-            return String::from("no terminal bus message");
-        };
-        format!(
-            "terminal classified={:?} native={}",
-            classify_pipeline_message(&message, pipeline),
-            native_error_summary(&message)
-        )
     }
 
     async fn wait_for_snapshot(
@@ -421,17 +416,26 @@ mod tests {
         }
     }
 
-    /// Request and receive the controller-authorized live stream handoff,
-    /// returning it with the request-to-receive duration.
-    async fn request_live_handoff(
+    /// Begin a session tune, which first settles any predecessor, have the
+    /// controller authorize its stream, and apply the handoff. Returns the
+    /// tune's generation, how long beginning it took (the predecessor's
+    /// release), and the request-to-receive handoff duration.
+    async fn tune_live(
         handle: &ControllerHandle,
+        session: &PlaybackSession,
         key: ChannelKey,
         generation: OperationGeneration,
-    ) -> (StreamHandoff, Duration) {
+    ) -> (TuneGeneration, Duration, Duration) {
+        let begun = Instant::now();
+        let request = session
+            .begin_tune(StreamSelection::new(key, generation))
+            .expect("begin the live tune, releasing any predecessor");
+        let begin_elapsed = begun.elapsed();
+        let tune_generation = request.generation();
         eprintln!("live tune: requesting the controller stream handoff");
         let started = Instant::now();
         let receiver = handle
-            .try_request_stream(StreamSelection::new(key, generation))
+            .try_request_stream(request.selection().clone())
             .expect("admit the live stream request");
         let handoff = receiver
             .receive()
@@ -439,24 +443,20 @@ mod tests {
             .expect("the controller authorizes the live stream");
         let elapsed = started.elapsed();
         eprintln!("live tune: controller handoff received in {elapsed:?}");
-        (handoff, elapsed)
+        assert_eq!(
+            session.complete_tune(request, Ok(handoff)),
+            Ok(TuneCompletion::Applied)
+        );
+        (tune_generation, begin_elapsed, elapsed)
     }
 
-    /// Retire the policy, settle the pipeline to `NULL`, and join the
-    /// transport within the teardown bound; returns the total elapsed time.
-    fn retire_live_pipeline(pipeline: &gst::Pipeline, policy: &SourcePolicy) -> Duration {
+    /// Stop through the session, which silences the pipeline, settles it to
+    /// `NULL`, and joins the transport inside the teardown bound; returns the
+    /// elapsed time.
+    fn release_live_tune(session: &PlaybackSession) -> Duration {
         let started = Instant::now();
-        let mut transport = policy
-            .retire()
-            .expect("the played live transport is returned once");
-        pipeline
-            .set_state(gst::State::Null)
-            .expect("request teardown");
-        let (transition, current, _) = pipeline.state(gst::ClockTime::from_seconds(5));
-        assert!(transition.is_ok());
-        assert_eq!(current, gst::State::Null);
         assert_eq!(
-            transport.join(Instant::now() + TEARDOWN_BOUND),
+            session.stop(),
             Ok(()),
             "the client-side tuner release must join within the bound"
         );
@@ -533,9 +533,9 @@ mod tests {
     }
 
     /// P0 live-TV machine proof against the two-tuner ATSC 1.0 unit: the
-    /// real controller must authorize a non-DRM channel, `playbin3` must
-    /// decode both video and audio from the real tuner's live stream, and
-    /// teardown must release the tuner inside the client-side bound.
+    /// real controller must authorize a non-DRM channel, the production
+    /// session must decode both video and audio from the real tuner's live
+    /// stream, and Stop must release the tuner inside the client-side bound.
     #[tokio::test]
     #[ignore = "requires BALUN_LIVE_HARDWARE=1 and real HDHomeRun tuners on the local network"]
     async fn live_atsc1_channel_plays_with_decoded_audio_and_releases_the_tuner() {
@@ -543,10 +543,15 @@ mod tests {
             eprintln!("skipping: set BALUN_LIVE_HARDWARE=1 to allow real-tuner evidence capture");
             return;
         }
-        let Some((playbin, video_sink, audio_sink)) = live_headless_pipeline() else {
+        let Some(audio_sink_factory) = require_live_factories() else {
             return;
         };
         let _ranks = prefer_software_mpeg2_decoders();
+        let main_context = gst::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("the live proofs own the default main context");
+        let session = live_session(audio_sink_factory);
 
         let devices = discover_live_devices().await;
         let atsc1 = pick_model_prefixed(
@@ -557,35 +562,34 @@ mod tests {
         let selected = controller_select_device(atsc1, devices.len()).await;
         let generation = selected.ready.selected_lineup().generation();
         let key = first_responsive_non_drm_channel(&selected.ready, selected.device_ip).await;
-        let (handoff, handoff_elapsed) =
-            request_live_handoff(&selected.handle, key, generation).await;
-
-        let policy = SourcePolicy::install(&playbin, handoff, QUICK, None)
-            .expect("install the appsrc policy for the live ATSC 1.0 stream");
-        playbin.set_property("uri", PIPELINE_URI);
+        let (tune_generation, _, handoff_elapsed) =
+            tune_live(&selected.handle, &session, key, generation).await;
         let started = Instant::now();
-        playbin
-            .set_state(gst::State::Playing)
-            .expect("request live ATSC 1.0 playback");
+        let (playbin, video_sink, audio_sink) = live_sinks(&session);
 
         let deadline = started + FIRST_FRAME_BOUND;
         let mut first_frame = None;
         let mut reached_playing = false;
         loop {
+            pump(&main_context);
             if first_frame.is_none() && rendered_buffers(&video_sink) > 0 {
                 first_frame = Some(started.elapsed());
             }
-            reached_playing |= playbin.current_state() == gst::State::Playing;
+            reached_playing |= matches!(
+                session.state(),
+                Ok(PlaybackSessionState::Playing { generation, .. }) if generation == tune_generation
+            );
             if reached_playing
                 && rendered_buffers(&video_sink) >= 5
                 && rendered_buffers(&audio_sink) >= 3
             {
                 break;
             }
+            assert_still_tuning(&session, "the live ATSC 1.0 tune ended before it decoded");
             assert!(
                 Instant::now() < deadline,
-                "the live ATSC 1.0 tune must decode inside the bound: {}",
-                terminal_diagnostic(&playbin)
+                "the live ATSC 1.0 tune must decode inside the bound: {:?}",
+                session.state()
             );
             thread::sleep(POLL_INTERVAL);
         }
@@ -593,21 +597,21 @@ mod tests {
         let video_caps = sink_caps(&video_sink).unwrap_or_else(|| "<no caps>".to_string());
         let audio_caps = sink_caps(&audio_sink).unwrap_or_else(|| "<no caps>".to_string());
         eprintln!(
-            "live ATSC 1.0 evidence: handoff {handoff_elapsed:?}, first video frame {:?}, stable decode {:?} after PLAYING",
+            "live ATSC 1.0 evidence: handoff {handoff_elapsed:?}, first video frame {:?}, stable decode {:?} after the tune was applied",
             first_frame.expect("a decoded video frame was observed"),
             started.elapsed()
         );
         eprintln!("live ATSC 1.0 evidence: video caps {video_caps}");
         eprintln!(
             "live ATSC 1.0 evidence: audio caps {audio_caps} (rendered by {})",
-            live_audio_sink_factory()
+            audio_sink_factory
         );
         eprintln!(
             "live ATSC 1.0 evidence: factories {:?}",
             collect_pipeline_factories(&playbin)
         );
 
-        let release = retire_live_pipeline(&playbin, &policy);
+        let release = release_live_tune(&session);
         eprintln!("live ATSC 1.0 evidence: tuner release in {release:?}");
 
         assert!(
@@ -624,10 +628,11 @@ mod tests {
             .expect("join the controller cleanly after the live ATSC 1.0 tune");
     }
 
-    /// P0 switch and release budgets on the ATSC 1.0 unit: tearing down an
-    /// open-ended live stream must join within the 5-second class, and the
+    /// P0 switch and release budgets on the ATSC 1.0 unit: the production
+    /// switch, which settles the open-ended predecessor stream before the
+    /// successor's request, must join within the 5-second class, and the
     /// successor channel must decode its first frame within the first-frame
-    /// bound after a synchronous switch.
+    /// bound.
     #[tokio::test]
     #[ignore = "requires BALUN_LIVE_HARDWARE=1 and real HDHomeRun tuners on the local network"]
     async fn live_channel_switch_and_release_budgets() {
@@ -635,13 +640,15 @@ mod tests {
             eprintln!("skipping: set BALUN_LIVE_HARDWARE=1 to allow real-tuner evidence capture");
             return;
         }
-        let Some((pipeline_a, video_sink_a, _audio_sink_a)) = live_headless_pipeline() else {
-            return;
-        };
-        let Some((pipeline_b, video_sink_b, _audio_sink_b)) = live_headless_pipeline() else {
+        let Some(audio_sink_factory) = require_live_factories() else {
             return;
         };
         let _ranks = prefer_software_mpeg2_decoders();
+        let main_context = gst::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("the live proofs own the default main context");
+        let session = live_session(audio_sink_factory);
 
         let devices = discover_live_devices().await;
         let atsc1 = pick_model_prefixed(
@@ -730,45 +737,47 @@ mod tests {
         );
 
         let handoff_a_started = Instant::now();
-        let (handoff_a, handoff_a_elapsed) =
-            request_live_handoff(&selected.handle, channel_a, generation).await;
-        let policy_a = SourcePolicy::install(&pipeline_a, handoff_a, QUICK, None)
-            .expect("install the appsrc policy for the first live channel");
-        pipeline_a.set_property("uri", PIPELINE_URI);
-        let playing_a = Instant::now();
-        pipeline_a
-            .set_state(gst::State::Playing)
-            .expect("request the first live channel");
-        let first_frame_a = wait_for_first_video_frame(&video_sink_a, playing_a, FIRST_FRAME_BOUND);
+        let (_, _, handoff_a_elapsed) =
+            tune_live(&selected.handle, &session, channel_a, generation).await;
+        let applied_a = Instant::now();
+        let (_, video_sink_a, _) = live_sinks(&session);
+        let first_frame_a = wait_for_first_video_frame(
+            &main_context,
+            &session,
+            &video_sink_a,
+            applied_a,
+            FIRST_FRAME_BOUND,
+        );
         let total_a = handoff_a_started.elapsed();
         eprintln!(
-            "live switch budget: handoff A {handoff_a_elapsed:?}, channel A first frame {first_frame_a:?} after PLAYING, {total_a:?} from handoff request"
+            "live switch budget: handoff A {handoff_a_elapsed:?}, channel A first frame {first_frame_a:?} after the tune was applied, {total_a:?} from handoff request"
         );
 
+        // The switch settles channel A inside begin_tune, before the
+        // controller is asked for channel B, exactly as the desktop does.
         let switch_started = Instant::now();
-        let release_a = retire_live_pipeline(&pipeline_a, &policy_a);
+        let (_, release_a, handoff_b_elapsed) =
+            tune_live(&selected.handle, &session, channel_b, generation).await;
         eprintln!("live switch budget: channel A release in {release_a:?}");
-
-        let (handoff_b, handoff_b_elapsed) =
-            request_live_handoff(&selected.handle, channel_b, generation).await;
-        let policy_b = SourcePolicy::install(&pipeline_b, handoff_b, QUICK, None)
-            .expect("install the appsrc policy for the second live channel");
-        pipeline_b.set_property("uri", PIPELINE_URI);
-        let playing_b = Instant::now();
-        pipeline_b
-            .set_state(gst::State::Playing)
-            .expect("request the second live channel");
-        let first_frame_b = wait_for_first_video_frame(&video_sink_b, playing_b, FIRST_FRAME_BOUND);
+        let applied_b = Instant::now();
+        let (_, video_sink_b, _) = live_sinks(&session);
+        let first_frame_b = wait_for_first_video_frame(
+            &main_context,
+            &session,
+            &video_sink_b,
+            applied_b,
+            FIRST_FRAME_BOUND,
+        );
         let switch_total = switch_started.elapsed();
         eprintln!(
-            "live switch budget: handoff B {handoff_b_elapsed:?}, channel B first frame {first_frame_b:?} after PLAYING, switch total {switch_total:?}"
+            "live switch budget: handoff B {handoff_b_elapsed:?}, channel B first frame {first_frame_b:?} after the tune was applied, switch total {switch_total:?}"
         );
         assert!(
             switch_total <= FIRST_FRAME_BOUND + TEARDOWN_BOUND,
             "the complete switch must stay inside its class bounds"
         );
 
-        let release_b = retire_live_pipeline(&pipeline_b, &policy_b);
+        let release_b = release_live_tune(&session);
         eprintln!("live switch budget: channel B release in {release_b:?}");
         selected
             .runtime
@@ -780,7 +789,8 @@ mod tests {
     /// captures for every discovered device, then the unprotected ATSC 3.0
     /// channel named by `BALUN_LIVE_MODERN_CHANNEL` on the 4K unit must
     /// either decode video and audio or fail closed with an honestly
-    /// classified terminal; neither outcome fails, only a timeout does. The
+    /// classified session failure; neither outcome fails, only a timeout
+    /// does. The
     /// lane stops after the captures when no channel is named, because the
     /// 4K unit's lineup starts with ATSC 1.0 channels that observe nothing
     /// modern.
@@ -807,10 +817,15 @@ mod tests {
             );
             return;
         };
-        let Some((playbin, video_sink, audio_sink)) = live_headless_pipeline() else {
+        let Some(audio_sink_factory) = require_live_factories() else {
             return;
         };
         let _ranks = prefer_software_mpeg2_decoders();
+        let main_context = gst::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("the live proofs own the default main context");
+        let session = live_session(audio_sink_factory);
         let modern = pick_model_prefixed(
             &devices,
             "HDHR5",
@@ -830,49 +845,29 @@ mod tests {
             "BALUN_LIVE_MODERN_CHANNEL must name an unprotected channel"
         );
         let key = channel.key().clone();
-        let (handoff, handoff_elapsed) =
-            request_live_handoff(&selected.handle, key, generation).await;
-
-        let policy = SourcePolicy::install(&playbin, handoff, QUICK, None)
-            .expect("install the appsrc policy for the modern-codec lane");
-        playbin.set_property("uri", PIPELINE_URI);
+        let (_, _, handoff_elapsed) = tune_live(&selected.handle, &session, key, generation).await;
         let started = Instant::now();
-        playbin
-            .set_state(gst::State::Playing)
-            .expect("request modern-codec playback");
+        let (playbin, video_sink, audio_sink) = live_sinks(&session);
 
-        let bus = playbin.bus().expect("playbin3 provides a bus");
         let deadline = started + FIRST_FRAME_BOUND;
         let mut decoded = false;
         let mut terminal = false;
         while !decoded && !terminal {
+            pump(&main_context);
             if rendered_buffers(&video_sink) >= 3 && rendered_buffers(&audio_sink) >= 1 {
                 decoded = true;
-            } else if let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(100)) {
-                match message.view() {
-                    gst::MessageView::Eos(_) => {
-                        eprintln!("modern-codec lane: live stream posted EOS");
-                        terminal = true;
-                    }
-                    gst::MessageView::Element(element)
-                        if element
-                            .structure()
-                            .is_some_and(|structure| structure.name() == "missing-plugin") =>
-                    {
-                        let media_type = missing_plugin_media_type(&message);
-                        eprintln!("modern-codec lane: missing plugin for {media_type}");
-                        terminal = true;
-                    }
-                    _ => {
-                        if let Some(failure) = classify_pipeline_message(&message, &playbin) {
-                            eprintln!(
-                                "modern-codec lane: fail-closed terminal classified={failure} native={}",
-                                native_error_summary(&message)
-                            );
-                            terminal = true;
-                        }
-                    }
-                }
+            } else if let Ok(PlaybackSessionState::Failed { failure, .. }) = session.state() {
+                // The session already reduced the bus to a closed category
+                // and released the tuner; a live stream that ended is offline.
+                eprintln!("modern-codec lane: fail-closed terminal classified={failure}");
+                assert_ne!(
+                    failure,
+                    PlaybackSessionFailure::PipelineTeardown,
+                    "the failed live tune must still release the tuner"
+                );
+                terminal = true;
+            } else {
+                thread::sleep(POLL_INTERVAL);
             }
             assert!(
                 Instant::now() < deadline,
@@ -882,7 +877,7 @@ mod tests {
 
         if decoded {
             eprintln!(
-                "modern-codec lane: decoded live video and audio (handoff {handoff_elapsed:?}, decode {:?} after PLAYING)",
+                "modern-codec lane: decoded live video and audio (handoff {handoff_elapsed:?}, decode {:?} after the tune was applied)",
                 started.elapsed()
             );
             eprintln!(
@@ -904,8 +899,10 @@ mod tests {
             );
         }
 
-        let release = retire_live_pipeline(&playbin, &policy);
-        eprintln!("modern-codec lane: tuner release in {release:?}");
+        if decoded {
+            let release = release_live_tune(&session);
+            eprintln!("modern-codec lane: tuner release in {release:?}");
+        }
         selected
             .runtime
             .shutdown()

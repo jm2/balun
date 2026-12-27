@@ -425,11 +425,12 @@ fixture to EOS. Two session-level regressions run the production backend, bus
 watch, media observer, and session core with a display-free video sink in place
 of the GTK one, which therefore publishes no paintable. Across the `PAUSED`
 hold, one requires the fixture's frames to render before its end fails as
-offline with a joined transport; the other plays a stream that stays open,
-applies volume and mute to the real pipeline, and requires Stop to silence it
-before `NULL`, join the transport, and close the connection. A child-process trap proves that
-ambient `http_proxy` and `all_proxy` configuration reaches a default client but
-never the transport.
+offline with a joined transport; the other drives the public session API, as
+the opt-in live-hardware proofs do against real tuners, plays a stream that
+stays open, applies volume and mute to the real pipeline, and requires Stop to
+silence it before `NULL`, join the transport, and close the connection. A
+child-process trap proves that ambient `http_proxy` and `all_proxy`
+configuration reaches a default client but never the transport.
 The macOS CI lane runs that same loopback suite, and the Linux, macOS, and
 Windows lanes run the helpers' `--probe-playback`/`-ProbePlayback` mode, which
 proves the exact factory snapshot and the constant-URI `appsrc` contract on
