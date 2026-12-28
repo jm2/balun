@@ -391,6 +391,10 @@ fn serve_metadata_request(
     paths: &Mutex<Vec<String>>,
     stop: &Arc<AtomicBool>,
 ) {
+    // Accepted from a nonblocking listener: see serve_stream_connection.
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
     let _ = stream.set_read_timeout(Some(METADATA_REQUEST_DEADLINE));
     let request = read_request(stream, METADATA_REQUEST_DEADLINE, stop);
     let Some(path) = request_path(&request) else {
@@ -496,6 +500,12 @@ fn serve_stream_connection(
     events: &Mutex<Vec<StreamEvent>>,
     stop: &AtomicBool,
 ) {
+    // The listener polls for stop without blocking, and on Windows an
+    // accepted socket keeps that mode, so the read timeouts below would never
+    // apply. Every handler blocks, as it does on Linux and macOS.
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
     let _ = stream.set_read_timeout(Some(STREAM_READ_TIMEOUT));
     let _ = stream.set_write_timeout(Some(STREAM_WRITE_TIMEOUT));
     let request = read_request(&mut stream, STREAM_REQUEST_DEADLINE, stop);
@@ -1161,9 +1171,8 @@ mod tests {
     }
 
     /// Read exactly `wanted` bytes, or fewer if the server closes or the
-    /// deadline passes. TCP keeps no write boundaries, and a stack that
-    /// coalesces small writes (as Windows CI did) delivers several in one read,
-    /// so no read asks for more than is still wanted.
+    /// deadline passes. TCP keeps no write boundaries, so a late read can find
+    /// several writes waiting, and no read asks for more than is still wanted.
     fn read_until(stream: &mut TcpStream, wanted: usize, timeout: Duration) -> Vec<u8> {
         let deadline = Instant::now() + timeout;
         let mut received = Vec::with_capacity(wanted);
