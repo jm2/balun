@@ -410,11 +410,14 @@ pub(super) fn open_ended_response_head() -> Vec<u8> {
     http_response("200 OK", &[("Content-Type", "video/mpeg".to_owned())], b"")
 }
 
+/// Accept one connection, polling for stop. Windows and macOS give the
+/// accepted socket the listener's nonblocking mode, so it is made blocking and
+/// the socket timeouts apply.
 fn accept_one(listener: &TcpListener, stop: &AtomicBool) -> Option<TcpStream> {
     let deadline = Instant::now() + ACCEPT_DEADLINE;
     loop {
         match listener.accept() {
-            Ok((stream, _)) => return Some(stream),
+            Ok((stream, _)) => return stream.set_nonblocking(false).ok().map(|()| stream),
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
                 if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
                     return None;
