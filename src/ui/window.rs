@@ -690,8 +690,8 @@ fn connect_channel_steps(
     accepted: &Rc<RefCell<Arc<ApplicationSnapshot>>>,
 ) {
     // Like a click on a row, a stepped-to channel presents the player on
-    // compact layouts once it is tuned.
-    player_view.connect_channel_step_tuning(move || navigation.show_player());
+    // compact layouts once the steps settle, whether it is tuned or kept.
+    player_view.connect_channel_step_settled(move || navigation.show_player());
     for step in [ChannelStep::Next, ChannelStep::Previous] {
         let action = sidebar.step_action(step);
         let window_weak = window.downgrade();

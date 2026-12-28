@@ -1252,6 +1252,8 @@ mod tests {
     /// The user-visible face of the same window: a finite body whose tail
     /// arrives while the pipeline distributes its clock must still end. A
     /// sink that synchronizes to the clock never reached the end before.
+    /// The tail is sent only once the clock is being distributed, after the
+    /// head was pushed, so the two always reach the sink as separate buffers.
     #[test]
     fn a_finite_body_whose_tail_arrives_during_clock_distribution_still_ends() {
         let Some(fixture) = FeedFixture::new() else {
@@ -1259,6 +1261,7 @@ mod tests {
         };
         fixture.sink.set_property("sync", true);
         let (head, tail) = FIXTURE_BYTES.split_at(4 * 188);
+        let (send_tail, tail_signal) = std::sync::mpsc::channel();
         let server = FixtureStreamServer::start(
             http_response(
                 "200 OK",
@@ -1268,10 +1271,12 @@ mod tests {
                 ],
                 head,
             ),
-            StreamBehavior::DelayedTail(Duration::from_millis(100), tail.to_vec()),
+            StreamBehavior::TailOnSignal(tail_signal, tail.to_vec()),
         );
-        fixture.bus.set_sync_handler(|_, message| {
+        fixture.bus.set_sync_handler(move |_, message| {
             if matches!(message.view(), gst::MessageView::NewClock(_)) {
+                // The tail arrives while this distribution is held up.
+                let _ = send_tail.send(());
                 thread::sleep(Duration::from_millis(400));
             }
             gst::BusSyncReply::Pass

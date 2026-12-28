@@ -54,7 +54,7 @@ pub(crate) struct PlayerView {
     pending_step: RefCell<Option<gtk::glib::JoinHandle<()>>>,
     /// The header names a pending step's channel over the playing one.
     stepped_channel: RefCell<Option<String>>,
-    step_tuning: RefCell<Option<Rc<dyn Fn()>>>,
+    step_settled: RefCell<Option<Rc<dyn Fn()>>>,
     idle_inhibitor: RefCell<Option<PlaybackInhibitor>>,
     /// Test-only observation of `stop` invocations for release-wiring smokes.
     #[cfg(test)]
@@ -354,10 +354,11 @@ impl PlayerView {
         drop(task);
     }
 
-    /// Run `tuning` just before a channel stepped to is tuned, as a click
-    /// on its row would present the player.
-    pub(crate) fn connect_channel_step_tuning(&self, tuning: impl Fn() + 'static) {
-        self.step_tuning.replace(Some(Rc::new(tuning)));
+    /// Run `settled` once channel steps settle, just before the channel
+    /// stepped to is tuned or kept, as a click on its row would present the
+    /// player.
+    pub(crate) fn connect_channel_step_settled(&self, settled: impl Fn() + 'static) {
+        self.step_settled.replace(Some(Rc::new(settled)));
     }
 
     /// Queue the channel a channel up/down step landed on.
@@ -407,6 +408,10 @@ impl PlayerView {
         selection: StreamSelection,
         context: TuneContext,
     ) {
+        let settled = self.step_settled.borrow().clone();
+        if let Some(settled) = settled {
+            settled();
+        }
         // Stepping away and back to the channel already playing, or still
         // starting, keeps it instead of tuning it again.
         if let Some(state) = self
@@ -417,10 +422,6 @@ impl PlayerView {
         {
             self.apply_session_state(&state);
             return;
-        }
-        let tuning = self.step_tuning.borrow().clone();
-        if let Some(tuning) = tuning {
-            tuning();
         }
         self.activate_channel(controller, selection, context);
     }
@@ -933,7 +934,7 @@ pub(crate) fn build(runtime: Result<PlaybackRuntime, PlaybackInitializationError
         stepper: ChannelStepper::new(CHANNEL_STEP_SETTLE),
         pending_step: RefCell::new(None),
         stepped_channel: RefCell::new(None),
-        step_tuning: RefCell::new(None),
+        step_settled: RefCell::new(None),
         idle_inhibitor: RefCell::new(None),
         #[cfg(test)]
         stop_calls: Cell::new(0),
@@ -1334,9 +1335,10 @@ mod tests {
         let view = Rc::new(build(Err(
             PlaybackInitializationError::InitializationFailed,
         )));
+        // With no session nothing is kept, so every settled step tunes.
         let tunings = Rc::new(Cell::new(0));
         let counted = Rc::clone(&tunings);
-        view.connect_channel_step_tuning(move || counted.set(counted.get() + 1));
+        view.connect_channel_step_settled(move || counted.set(counted.get() + 1));
         let idle_title = view.status.title();
         let step = |number: usize| {
             let guide_number = format!("{number}.1");
@@ -1420,6 +1422,71 @@ mod tests {
             CHANNEL_STEP_SETTLE + Duration::from_millis(400),
         );
         assert_eq!(tunings.get(), 1, "an activated channel replaces the step");
+        assert!(view.shut_down().is_ok());
+        drop(handle);
+        controller.shutdown().expect("join the controller");
+    }
+
+    /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
+    /// compile but skip this display- and runtime-dependent contract.
+    #[test]
+    #[ignore = "requires the isolated display and playback runtime supplied by scripts/test-desktop-lifecycle.sh"]
+    fn a_step_back_to_the_starting_channel_presents_it_without_tuning_again() {
+        adw::init().expect("initialize libadwaita for the kept-step smoke");
+        let main_context = gtk::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire default main context for the kept-step smoke");
+        let controller = balun::controller::ControllerRuntime::start(NoDiscovery)
+            .expect("start a packet-free controller");
+        let handle = controller.handle();
+        let runtime =
+            PlaybackRuntime::initialize().expect("initialize production playback runtime");
+        let view = Rc::new(build(Ok(runtime)));
+        let settled = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&settled);
+        view.connect_channel_step_settled(move || counted.set(counted.get() + 1));
+        let selection = |guide_number: &str| {
+            StreamSelection::new(
+                ChannelKey::new(
+                    DeviceId::new(0x105A_1232).unwrap(),
+                    GuideNumber::new(guide_number).unwrap(),
+                ),
+                balun::controller::OperationGeneration::new(3),
+            )
+        };
+        let context = |channel: &str| TuneContext {
+            device: "Synthetic tuner (192.0.2.44)".to_owned(),
+            channel: channel.to_owned(),
+        };
+        // Channel 3.1 is still starting when the steps go to 4.1 and back.
+        let session = view.session.as_ref().expect("a session with components");
+        let starting = session
+            .begin_tune(selection("3.1"))
+            .expect("begin the starting channel's tune");
+        let generation = starting.generation();
+
+        view.step_channel(&handle, selection("4.1"), context("4.1 Synthetic 4"));
+        view.step_channel(&handle, selection("3.1"), context("3.1 Synthetic 3"));
+        pump_for(
+            &main_context,
+            CHANNEL_STEP_SETTLE + Duration::from_millis(400),
+        );
+
+        assert_eq!(
+            settled.get(),
+            1,
+            "a kept channel is presented as a tuned one is"
+        );
+        assert!(
+            matches!(
+                session.state(),
+                Ok(PlaybackSessionState::Resolving { generation: kept, .. }) if kept == generation
+            ),
+            "the starting channel is kept, not tuned again: {:?}",
+            session.state()
+        );
+        drop(starting);
         assert!(view.shut_down().is_ok());
         drop(handle);
         controller.shutdown().expect("join the controller");

@@ -336,6 +336,12 @@ dbus-run-session -- \
 dbus-run-session -- \
     timeout --signal=TERM --kill-after=5s 30s \
     cargo test --locked --features desktop --bin balun \
+        ui::player_view::tests::a_step_back_to_the_starting_channel_presents_it_without_tuning_again -- \
+        --exact --ignored --nocapture
+
+dbus-run-session -- \
+    timeout --signal=TERM --kill-after=5s 30s \
+    cargo test --locked --features desktop --bin balun \
         ui::player_view::tests::a_switch_holds_a_detached_copy_of_the_last_frame_until_the_next_one -- \
         --exact --ignored --nocapture
 

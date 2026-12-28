@@ -5,9 +5,10 @@
 //! notifications as the Linux watcher does. The inventory itself stays
 //! readable: `getifaddrs` lists every interface that has an address. This
 //! watcher reads it once for its baseline and then every [`POLL_INTERVAL`],
-//! and a read that differs from the one before is reported as a
-//! notification to the same [`deliver_bursts`] every platform uses, so
-//! baselines, losses, debouncing, failures, and readiness behave alike.
+//! and a read that differs from the last inventory either the poller or
+//! the delivery read is reported as a notification to the same
+//! [`deliver_bursts`] every platform uses, so baselines, losses, debouncing,
+//! failures, and readiness behave alike.
 //!
 //! Polling sees only what the inventory shows, and only when it looks: a
 //! change is detected up to one interval late, one undone between two polls
@@ -20,7 +21,7 @@
 
 use std::io;
 use std::panic::catch_unwind;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::runtime::Handle;
@@ -43,8 +44,9 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// Debounced Android network-change observation by polling `getifaddrs`.
 ///
 /// The baseline is read first and the poller compares every later read with
-/// the one before, so a change made after the baseline was read is found at
-/// the next poll unless it was undone before then. Every burst is coalesced,
+/// the last inventory read, by a poll or by the delivery, so a change made
+/// after the baseline was read is found at the next poll unless it was
+/// undone before then. Every burst is coalesced,
 /// the inventory is diffed, and one [`NetworkChange`] naming what each
 /// interface lost is sent.
 pub struct AndroidNetworkChangeWatcher;
@@ -96,20 +98,30 @@ where
         .ok_or(NetworkChangeWatchError::InventoryUnavailable)?;
     let kinds = Arc::new(EventKinds::revoking(gate.clone()));
     let (signal, mut events) = mpsc::channel(1);
+    // The delivery reads the inventory too, when a burst closes. A burst
+    // whose change was undone leaves the delivery's baseline where it began,
+    // so the poller compares with that read, not only its own: otherwise a
+    // loss that recurs before the next poll looks like no change at all.
+    let last_read = Arc::new(Mutex::new(current.clone()));
     let poller = AbortOnDropHandle::new(runtime.spawn(poll_inventory(
         read_inventory.clone(),
         Arc::clone(&kinds),
         signal,
-        current.clone(),
+        Arc::clone(&last_read),
         interval,
     )));
+    let delivery_read = move || {
+        let latest = read_inventory()?;
+        *lock(&last_read) = latest.clone();
+        Ok(latest)
+    };
     let outcome = deliver_bursts(
         changes,
         inventory,
         current,
         &kinds,
         &mut events,
-        read_inventory,
+        delivery_read,
         gate,
     )
     .await;
@@ -125,8 +137,16 @@ fn timers_enabled() -> bool {
     catch_unwind(|| drop(tokio::time::sleep(Duration::ZERO))).is_ok()
 }
 
+/// The last inventory read, by the poller or the delivery. A poisoned lock
+/// still holds a whole inventory, because each holder only replaces it.
+fn lock(last_read: &Mutex<InterfaceInventory>) -> std::sync::MutexGuard<'_, InterfaceInventory> {
+    last_read
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Read the inventory every `interval` and wake the watcher whenever a read
-/// differs from the one before, starting from `last`.
+/// differs from `last_read`, the last inventory either side read.
 ///
 /// Returns, dropping `signal` and so ending the observation, when a read
 /// fails or once the watcher is gone. Readiness is revoked the moment
@@ -135,12 +155,12 @@ async fn poll_inventory<R>(
     read: R,
     kinds: Arc<EventKinds>,
     signal: mpsc::Sender<()>,
-    last: InterfaceInventory,
+    last_read: Arc<Mutex<InterfaceInventory>>,
     interval: Duration,
 ) where
     R: Fn() -> io::Result<InterfaceInventory> + Clone + Send + Sync + 'static,
 {
-    poll_until_stopped(&read, &kinds, &signal, last, interval).await;
+    poll_until_stopped(&read, &kinds, &signal, &last_read, interval).await;
     kinds.revoke();
 }
 
@@ -148,7 +168,7 @@ async fn poll_until_stopped<R>(
     read: &R,
     kinds: &EventKinds,
     signal: &mpsc::Sender<()>,
-    mut last: InterfaceInventory,
+    last_read: &Mutex<InterfaceInventory>,
     interval: Duration,
 ) where
     R: Fn() -> io::Result<InterfaceInventory> + Clone + Send + Sync + 'static,
@@ -165,10 +185,13 @@ async fn poll_until_stopped<R>(
         let Some(latest) = read_off_runtime(read).await else {
             return;
         };
-        if latest == last {
-            continue;
+        {
+            let mut last = lock(last_read);
+            if *last == latest {
+                continue;
+            }
+            *last = latest;
         }
-        last = latest;
         kinds.record(ChangeKind::Inventory);
         // A full channel already holds a wake-up.
         if let Err(mpsc::error::TrySendError::Closed(())) = signal.try_send(()) {
@@ -420,7 +443,8 @@ mod tests {
                 )
                 .await;
                 seen.push(gate.state());
-                // The next poll sees the restoration as another change.
+                // The burst's own read saw the restoration, so the next
+                // poll finds nothing new and readiness holds.
                 at(start, POLL_INTERVAL * 2 + MILLISECOND).await;
                 seen.push(gate.state());
                 at(start, POLL_INTERVAL * 3).await;
@@ -448,14 +472,91 @@ mod tests {
                 vec![
                     ObservationState::Unavailable,
                     generation(2),
-                    ObservationState::Unavailable,
-                    generation(3),
+                    generation(2),
+                    generation(2),
                 ],
                 true
             ),
             "the inventory ended where it began, so nothing was delivered"
         );
         assert_eq!(known, Some(baseline));
+    }
+
+    /// A burst dropped because its change was undone leaves the delivery
+    /// baseline where it began. A loss that recurs before the next poll must
+    /// still be reported, although that poll reads what the previous one did.
+    #[tokio::test(start_paused = true)]
+    async fn a_loss_repeated_after_an_undone_burst_is_still_delivered() {
+        let (changes, mut delivered) = mpsc::channel(4);
+        let baseline = inventory(&[("wlan0", "198.51.100.20")]);
+        let system = system(&baseline);
+        let gate = ObservationGate::new();
+        let start = Instant::now();
+        let checks = {
+            let gate = gate.clone();
+            let system = Arc::clone(&system);
+            let baseline = baseline.clone();
+            tokio::spawn(async move {
+                let mut seen = Vec::new();
+                at(start, POLL_INTERVAL / 2).await;
+                set(&system, Some(inventory(&[])));
+                at(start, POLL_INTERVAL + MILLISECOND).await;
+                // Restored inside the burst the first poll opened.
+                set(&system, Some(baseline));
+                at(
+                    start,
+                    POLL_INTERVAL + NETWORK_CHANGE_QUIET_PERIOD + MILLISECOND,
+                )
+                .await;
+                seen.push(gate.state());
+                // Lost again before the next poll, which reads what the
+                // first one did.
+                set(&system, Some(inventory(&[])));
+                at(start, POLL_INTERVAL * 2 + MILLISECOND).await;
+                seen.push(gate.state());
+                at(
+                    start,
+                    POLL_INTERVAL * 2 + NETWORK_CHANGE_QUIET_PERIOD + MILLISECOND,
+                )
+                .await;
+                seen.push(gate.state());
+                let change = delivered.try_recv();
+                drop(delivered);
+                (seen, change)
+            })
+        };
+        let mut known = None;
+
+        let outcome = observe_by_polling(
+            &changes,
+            &mut known,
+            &gate,
+            reader(&system, &Arc::default()),
+            POLL_INTERVAL,
+        )
+        .await;
+        let (seen, change) = checks.await.unwrap();
+
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(
+            seen,
+            [
+                // The undone burst ended the first generation.
+                generation(2),
+                ObservationState::Unavailable,
+                generation(3),
+            ]
+        );
+        let change = change.expect("the repeated loss is delivered");
+        assert_eq!(
+            change
+                .lost_interfaces()
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["wlan0"]
+        );
+        assert_eq!(known, Some(inventory(&[])));
     }
 
     /// Polling's limit: a change undone between two polls is never seen.

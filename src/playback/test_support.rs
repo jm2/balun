@@ -207,8 +207,10 @@ pub(super) enum StreamBehavior {
     Hold,
     /// Keep writing the body until the client disconnects or the server stops.
     Repeat(Vec<u8>),
-    /// Wait, write the rest of the body, then close like a completed body.
-    DelayedTail(Duration, Vec<u8>),
+    /// Wait for the test's signal, write the rest of the body, then close
+    /// like a completed body. Without the signal it closes, the body
+    /// incomplete.
+    TailOnSignal(Receiver<()>, Vec<u8>),
 }
 
 pub(super) struct FixtureStreamServer {
@@ -263,8 +265,11 @@ impl FixtureStreamServer {
                         }
                     }
                 }
-                StreamBehavior::DelayedTail(delay, tail) => {
-                    thread::sleep(delay);
+                StreamBehavior::TailOnSignal(signal, tail) => {
+                    if !wait_for_signal(&signal, &worker_stop) {
+                        let _ = stream.shutdown(Shutdown::Both);
+                        return;
+                    }
                     if write_fully(&mut stream, &tail, &worker_stop).is_err() {
                         let _ = disconnect_sender.send(Instant::now());
                         return;
@@ -450,6 +455,20 @@ fn read_request(stream: &mut TcpStream, stop: &AtomicBool) -> Vec<u8> {
         }
     }
     request
+}
+
+/// Wait for one signal within [`ACCEPT_DEADLINE`]: `false` once the
+/// sender is gone, the server stops, or the deadline passes.
+fn wait_for_signal(signal: &Receiver<()>, stop: &AtomicBool) -> bool {
+    let deadline = Instant::now() + ACCEPT_DEADLINE;
+    while !stop.load(Ordering::Acquire) && Instant::now() < deadline {
+        match signal.recv_timeout(POLL_INTERVAL) {
+            Ok(()) => return true,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return false,
+        }
+    }
+    false
 }
 
 fn write_fully(stream: &mut TcpStream, bytes: &[u8], stop: &AtomicBool) -> std::io::Result<()> {

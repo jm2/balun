@@ -29,7 +29,7 @@ mod tests {
     use crate::playback::transport::{PIPELINE_URI, TransportConfig};
     use crate::playback::{
         PlaybackPipelineFailure, PlaybackRuntime, PlaybackSession, PlaybackSessionFailure,
-        PlaybackSessionState, TuneCompletion, TuneGeneration,
+        PlaybackSessionState, TuneCompletion, TuneGeneration, TuneRequest,
     };
 
     const WAIT: Duration = Duration::from_secs(5);
@@ -130,7 +130,19 @@ mod tests {
         device_id: DeviceId,
         generation: OperationGeneration,
     ) -> TuneGeneration {
-        let request = session
+        let request = begin_fake_tune(session, guide_number, device_id, generation);
+        request_through_controller(rt, handle, session, request)
+    }
+
+    /// Begin a tune, which retires the one before it, without requesting
+    /// its stream yet.
+    fn begin_fake_tune(
+        session: &PlaybackSession,
+        guide_number: &'static str,
+        device_id: DeviceId,
+        generation: OperationGeneration,
+    ) -> TuneRequest {
+        session
             .begin_tune(StreamSelection::new(
                 ChannelKey::new(
                     device_id,
@@ -138,7 +150,16 @@ mod tests {
                 ),
                 generation,
             ))
-            .expect("begin the generation-owned fake-device tune");
+            .expect("begin the generation-owned fake-device tune")
+    }
+
+    /// Request a begun tune's stream through the controller and apply it.
+    fn request_through_controller(
+        rt: &tokio::runtime::Runtime,
+        handle: &ControllerHandle,
+        session: &PlaybackSession,
+        request: TuneRequest,
+    ) -> TuneGeneration {
         let receiver = handle
             .try_request_stream(request.selection().clone())
             .expect("admit the private fake-device stream request");
@@ -478,7 +499,14 @@ mod tests {
         let first_requested = Instant::now();
         tune_through_controller(&rt, &handle, &session, "4.1", device_id, generation);
         pump_until_deadline_armed(&main_context, &session);
-        let second = tune_through_controller(&rt, &handle, &session, "5.1", device_id, generation);
+        // The fake has one tuner and frees it only when the retired stream's
+        // handler sees the close, so the successor waits for that.
+        let successor = begin_fake_tune(&session, "5.1", device_id, generation);
+        assert!(
+            device.wait_for_stream_events(WAIT, |events| served_and_closed(events, "/auto/v4.1")),
+            "retiring the trickling tune closes its stream"
+        );
+        let second = request_through_controller(&rt, &handle, &session, successor);
         pump_until_playing(&main_context, &mut states, second, WAIT);
         let past_first_deadline = (first_requested + TEST_MEDIA_DEADLINE + Duration::from_secs(1))
             .saturating_duration_since(Instant::now());
@@ -494,7 +522,12 @@ mod tests {
         ));
 
         // Stopped: Stop cancels the trickling tune's armed deadline.
-        tune_through_controller(&rt, &handle, &session, "4.1", device_id, generation);
+        let trickle = begin_fake_tune(&session, "4.1", device_id, generation);
+        assert!(
+            device.wait_for_stream_events(WAIT, |events| served_and_closed(events, "/auto/v5.1")),
+            "retiring the playing channel closes its stream"
+        );
+        request_through_controller(&rt, &handle, &session, trickle);
         pump_until_deadline_armed(&main_context, &session);
         session.stop().expect("stop the trickling channel");
         assert_eq!(session.state(), Ok(PlaybackSessionState::Stopped));

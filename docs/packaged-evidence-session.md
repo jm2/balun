@@ -24,10 +24,13 @@ when its evidence passes and is written up; a failed or skipped item keeps it op
     is available.
 - [ ] **Captures for V2.5.** Short transport-stream captures of a 480i MPEG-2, a 1080i MPEG-2, a
   1080i H.264 and a 720p channel. Keep them local; they contain broadcast content.
-- [ ] **Timing log.** Start Balun from a console with
-  `RUST_LOG=off,balun::playback::timing=debug`. On Windows, use the `-Run` console build
-  ([tune-timing.md](tune-timing.md#collecting-observations)). The records carry no address,
-  channel or device identifier.
+- [ ] **Logs.** Start Balun from a console. On Windows, use the `-Run` console build
+  ([tune-timing.md](tune-timing.md#collecting-observations)).
+  - For V2.1, use `RUST_LOG=off,balun::playback::timing=debug`. Its records carry no address,
+    channel or device identifier.
+  - For V2.5, use `RUST_LOG=off,balun::playback=info,balun::playback::timing=debug`, which adds
+    the `pipeline playing` line. It also adds `tune requested`, which names each channel's
+    DeviceID and guide number: remove those before sharing the log.
 
 ## V2.1: tune, switch and release budgets
 
@@ -66,8 +69,13 @@ On the PRIME:
 
 ## V2.5: deinterlacing
 
-- [ ] **Captures and CPU.** Play each capture from [Before the session](#before-the-session) and
-  record the `pipeline playing` deinterlace line, visible combing on motion, and CPU use.
+- [ ] **Live channels and CPU.** In Balun, tune a 480i MPEG-2, a 1080i MPEG-2, a 1080i H.264 and
+  a 720p channel. For each, record the `pipeline playing` deinterlace line, visible combing on
+  motion, and CPU use (`pidstat -u -p <pid> 5 12`).
+- [ ] **Saved captures.** Balun plays only a tuner's HTTP stream, so it cannot open the captures
+  from [Before the session](#before-the-session). Use them for the `gst-launch-1.0` steps in
+  [deinterlace-evidence.md](deinterlace-evidence.md#interlaced-h264-through-va-api), and name
+  the command that produced each recorded result.
 - [ ] **Interlaced H.264 on Linux.** Run the five steps in
   [deinterlace-evidence.md](deinterlace-evidence.md#interlaced-h264-through-va-api) on a machine
   with VA-API, then choose option A or C as its step 5 says.

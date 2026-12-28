@@ -250,12 +250,13 @@ No High or Medium finding is open. Closed issues placed in this refresh: [#148] 
 
 ### Guaranteed now
 
-- **`settings.json` holds no secrets or topology.** It is schema 2 (`src/settings/mod.rs`), with
-  `deny_unknown_fields` on every stored struct. `StoredSettingsV2` holds only the window's width,
-  height, and maximized state, and remembered targets, each an address or a hostname. The retired
-  `device_names` field of earlier builds is read, ignored, and never written again. Loading
-  refuses symlinks, non-regular and hard-linked files, files over 64 KiB, newer schemas, and
-  malformed documents with fixed, path-free errors, and leaves the file untouched. Tests:
+- **`settings.json` holds no secrets, and no topology but the remembered targets.** It is
+  schema 2 (`src/settings/mod.rs`), with `deny_unknown_fields` on every stored struct.
+  `StoredSettingsV2` holds only the window's width, height, and maximized state, and remembered
+  targets, each an address or a hostname. The retired `device_names` field of earlier builds is
+  read, ignored, and never written again. Loading refuses symlinks, non-regular and hard-linked
+  files, files over 64 KiB, newer schemas, and malformed documents with fixed, path-free errors,
+  and leaves the file untouched. Tests:
   `serialized_document_is_versioned_and_carries_no_endpoints_or_secrets`,
   `newer_schema_is_reported_and_left_untouched`,
   `malformed_documents_are_reported_and_left_untouched`,
