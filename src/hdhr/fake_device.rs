@@ -500,9 +500,9 @@ fn serve_stream_connection(
     events: &Mutex<Vec<StreamEvent>>,
     stop: &AtomicBool,
 ) {
-    // The listener polls for stop without blocking, and on Windows an
-    // accepted socket keeps that mode, so the read timeouts below would never
-    // apply. Every handler blocks, as it does on Linux and macOS.
+    // The listener polls for stop without blocking. Windows and macOS give an
+    // accepted socket that mode (Linux does not), so the read timeouts below
+    // would never apply. Every handler blocks.
     if stream.set_nonblocking(false).is_err() {
         return;
     }

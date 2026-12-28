@@ -562,12 +562,15 @@ fn fixture_response() -> Vec<u8> {
     response
 }
 
-/// Accept the first connection inside the bound, or none.
+/// Accept the first connection inside the bound, or none. Windows and macOS
+/// give the accepted socket the listener's nonblocking mode, where the socket
+/// timeouts would never apply and every read and write would spin, so it is
+/// made blocking.
 fn accept_one(listener: &TcpListener, stop: &AtomicBool) -> Option<TcpStream> {
     let deadline = Instant::now() + ACCEPT_DEADLINE;
     loop {
         match listener.accept() {
-            Ok((stream, _)) => return Some(stream),
+            Ok((stream, _)) => return stream.set_nonblocking(false).ok().map(|()| stream),
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
                 if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
                     return None;
@@ -715,6 +718,32 @@ fn prefer_software_mpeg2_decoders() -> DecoderRankGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepted_fixture_socket_waits_out_its_read_timeout() {
+        let listener =
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind a loopback listener");
+        listener
+            .set_nonblocking(true)
+            .expect("make the listener nonblocking");
+        let address = listener.local_addr().expect("read the listener address");
+        let _client = TcpStream::connect(address).expect("connect to the listener");
+        let mut accepted =
+            accept_one(&listener, &AtomicBool::new(false)).expect("accept the idle client");
+        accepted
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .expect("bound the read");
+
+        let started = Instant::now();
+        let error = accepted
+            .read(&mut [0_u8; 16])
+            .expect_err("the idle client sends nothing");
+        assert!(is_timeout(&error));
+        assert!(
+            started.elapsed() >= Duration::from_millis(50),
+            "a nonblocking socket would return at once instead of waiting"
+        );
+    }
 
     #[test]
     fn request_policy_requires_exact_path_host_and_agent_without_referer() {
