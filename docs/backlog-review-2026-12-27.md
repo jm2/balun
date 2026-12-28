@@ -11,6 +11,47 @@ It checks all 16 open issues and their comments against:
 It adds no new physical-tuner or platform evidence. The ledger stays the record of status, and
 nothing below checks a record.
 
+## Progress at 2026-12-28
+
+Waves 0–3 and the code parts of wave 5 are in [#307], a draft pull request from
+`claude/trusting-goodall-4awz6u`. Nothing below is on `main` until it merges. Merge it without
+squashing or rebasing: the security review names commit `297baed`. No ledger box is checked yet.
+The evidence comes from wave 4.
+
+| Wave | State | Left |
+| --- | --- | --- |
+| 0 | Done. The rerun of `main` passed. #264 is closed. The #275 triage is [on the issue](https://github.com/jm2/balun/issues/275): no security fix was found in the six changes, so no security release; they ship with the next release, and Android keeps FFmpeg 9.0.3 until the 9.1 Meson port configures (#295). The issue edits are applied, except #91, #184 and #186 (decision 2). | — |
+| 1 | In #307: `package.yml`, a weekly `canary.yml` with no attest, sign or publish rights, shared MSYS2 and Flatpak setup, the release Flatpak in CI's pinned image, and the Debian, RPM, Arch and Flatpak decoder probes. | The canary's first run, after merge: GitHub runs scheduled and dispatched workflows only from the default branch. The probes decode only the MPEG-2 fixture; H.264, AC-3 and AAC are found, not decoded, because the repository has no fixture in those formats ([support](support-v0.1.md#codecs)). |
+| 2 | In #307. #306's cause was feeder timestamps taken before `appsrc` played, now fixed. `BALUN_REQUIRE_GST_FACTORIES=1` turns a missing factory into a failure, and CI sets it. The production backend runs display-free with injected sinks, and `HeadlessBackend` is gone. `live_hardware.rs` runs through the session. | `packaged_probe.rs` keeps its own `DecoderRankGuard` and `prefer_software_mpeg2_decoders` (Windows production code), with no comment saying why. |
+| 3A | In #307: both sidebars, the device-search notices, CLDR plural forms, `balun-discover` (its `key=value` records stay English), and the desktop and AppStream translations, in all 13 locales. | Native review of the machine-written text, and long-string layout, in wave 4. |
+| 3B | In #307: V2.1's decoder-output and presented-frame phases and the 8-second usable-media deadline; V2.2's keyed lineup diff, channel up/down with a 500 ms settle, and a 3-second last-frame hold. | V2.1 budgets in wave 4. V2.3 waits for them. |
+| 3C | In #307, differently from the plan: Android polls the interface inventory once a second and offers no readiness, so subnet search stays off. Polling cannot see a change of route alone ([gap](../android/README.md#known-gaps)). | Decision: accept the gap, or add a `ConnectivityManager` route signal. |
+| 3D | In #307: the mixed-cadence failure is an upstream `deinterlace` bug, and a [report is drafted](deinterlace-evidence.md#upstream-report-draft). The log says when interlaced video bypasses the deinterlacer. | Filing the report. Choosing an [interlaced H.264 option](deinterlace-evidence.md#interlaced-h264-through-va-api) after the wave 4 captures. Decision 6. |
+| 4 | The [checklist](packaged-evidence-session.md) is written. | The session itself, on the maintainer's hardware. |
+| 5 | In #307: H3.4's refreshed [review](security-review-v0.1.md), and H2.3's mismatch test, which CI runs, with `release.yml` using the tested script. | H3.4 is checked after merge. H2.2, H1.3, H1.4 and H2.4 wait on decision 2; H2.1 on signers. |
+
+Found and fixed while doing this: on Windows and macOS an accepted socket keeps the listener's
+nonblocking mode, so the fake device, the packaged probe's fixture server and the playback test
+server spun instead of waiting. Two fake-device test groups took their locks in opposite orders.
+
+Decisions 3 and 4 below were built with their defaults: V2.2 landed before the V2.1 budgets, and
+`balun-discover` and the desktop and AppStream metadata are translated. Decisions 2, 5, 6 and 7
+are open, and the work added these:
+
+- Android subnet search, as in wave 3C.
+- Whether the RPM should fail its probe because `openh264dec` cannot decode interlaced H.264
+  ([support](support-v0.1.md#codecs)).
+- H.264, AC-3 and AAC fixtures for the package probes.
+- The defaults: `Ctrl+Page Up/Down`, the 500 ms settle, the 3-second hold and the 8-second
+  deadline ([playback](playback.md)).
+- From the security review: support only 0.3.x ([SECURITY.md](../SECURITY.md)), a named approver
+  for the four exceptions that have none, and whether to open issues for Android device-to-device
+  transfer and the missing controller-exit notice ([follow-ups](security-review-v0.1.md#follow-ups)).
+
+After #307 merges: #306 closes with it, and #163 can close. #177 can close once the canary has
+run, and #174 then too, unless the missing fixtures should block it. #74, #78, #188 and #64's
+V2.11 part follow wave 4. #275 closes at the next release.
+
 ## Summary
 
 - **16 open issues and no open pull requests.** The ledger reads 46/62. Its 16 open records fall
@@ -268,3 +309,4 @@ On the issue side:
 [#264]: https://github.com/jm2/balun/issues/264
 [#275]: https://github.com/jm2/balun/issues/275
 [#306]: https://github.com/jm2/balun/issues/306
+[#307]: https://github.com/jm2/balun/pull/307

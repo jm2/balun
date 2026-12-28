@@ -56,6 +56,12 @@ The [2026-12-27 burndown](backlog-review-2026-12-27.md) checks every open issue 
 for tuning and switching, V2.11 for Android, and V2.5 for deinterlacing. One packaged
 evidence session then covers H4.3, V2.1, V2.2, V2.5, V2.6, and V2.10.
 
+At 2026-12-28 that code, H3.4's refresh and H2.3's mismatch test are in pull request
+[#307](https://github.com/jm2/balun/pull/307), not yet on `main`; the plan's
+[progress section](backlog-review-2026-12-27.md#progress-at-2026-12-28) lists what each wave
+left and the open decisions. Next come the merge, the packaged evidence session
+([checklist](packaged-evidence-session.md)), and those decisions.
+
 H0 is complete. By maintainer direction on 2026-09-24, H1.4, the rest of H2.2, and H2.4
 were deferred until after P4.1; landed slices stay. P4.1 closed on 2026-10-24, so
 resuming them is the maintainer's decision. H2.1 and H2.3 resumed on 2026-12-12 for
@@ -225,6 +231,10 @@ H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays pause
 - [ ] **V2.6 — Localize the interface ([#74]).** Extend the [foundation](localization.md)
   with complete interface/CLI translation, pluralization, and accessibility copy;
   verify catalog keys and long-string layouts across all supported locales.
+  Landed 2026-12-27: the channel and device sidebars, the device-search notices, CLDR plural
+  forms, `balun-discover` (its `key=value` records stay English), and the desktop and AppStream
+  metadata are translated in all 13 locales ([localization](localization.md)). The non-English
+  text is machine-written; native review and long-string layout remain for the packaged session.
 
 - [ ] **V2.7 — Prove mobile/TV prerequisites ([#64]).** After H0 and V2.1,
   validate GTK-free playback, sink/network boundaries, and each platform's
