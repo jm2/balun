@@ -325,10 +325,11 @@ pending private response, clears the paintable, and invokes the same exact-
 generation stop path without yielding. A focusable native slider and toggle
 provide volume and mute through weak, main-context signal closures with stable
 accessible roles and action labels. The fullscreen button supports pointer and
-native Enter/Space activation; unmodified F11 toggles and Escape exits only
-while fullscreen. The desktop does not infer success from a request: it updates
-icons, labels, top-edge presentation, navigation protection, and focus only from
-the window's compositor-confirmed fullscreen property. Both nested split views
+native Enter/Space activation; unmodified F11 toggles, as do Control+Command+F
+and Command+Return on macOS, and Escape exits only while fullscreen. The desktop
+does not infer success from a request: it updates icons, labels, top-edge
+presentation, navigation protection, and focus only from the window's
+compositor-confirmed fullscreen property. Both nested split views
 are forced to the player and their Back/pop paths are disabled while fullscreen,
 then their exact pages, pop permissions, and prior focus are restored. Native
 Back choices outside fullscreen remain synchronized, and a valid compact-width
@@ -609,7 +610,8 @@ headless Wayland desktop-shell process requests fullscreen through the real
 window, waits for compositor entry and exit notifications, proves nested
 navigation protection plus focus transfer, and verifies exact restoration.
 Pure state and key-filter tests cover responsive layout decisions, F11, Escape,
-and rejected modified shortcuts. The video-only fixture and isolated controls
+the macOS fullscreen shortcuts, each platform's command modifier (Command on
+macOS, Control elsewhere), and rejected modified shortcuts. The video-only fixture and isolated controls
 still make no audible-output, native macOS/Windows runtime, or live-device
 claim.
 

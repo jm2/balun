@@ -15,6 +15,7 @@ use balun::localization::subnet_search::{self, SubnetEntryLabels};
 
 use super::objects::DeviceRowObject;
 use super::plain_text::{description_markup, set_status_description};
+use super::shortcuts::Platform;
 
 const STATUS_PAGE_NAME: &str = "status";
 /// How long a successful reply stays in the top banner.
@@ -359,7 +360,7 @@ pub(crate) fn build() -> DeviceSidebar {
         .build();
     refresh_button.update_property(&[
         gtk::accessible::Property::Label(&labels.refresh),
-        gtk::accessible::Property::KeyShortcuts("F5 Control+r"),
+        gtk::accessible::Property::KeyShortcuts(Platform::CURRENT.refresh_accessible_shortcuts()),
     ]);
     let cancel_discovery_button = gtk::Button::builder()
         .icon_name("process-stop-symbolic")

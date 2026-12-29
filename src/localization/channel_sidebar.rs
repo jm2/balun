@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use crate::controller::{LineupFailure, SelectedLineupStatus};
 
-/// The search shortcut on macOS, where GTK's `<primary>` is Command. Other
+/// The search shortcut on macOS, where the window binds Command+F. Other
 /// platforms name their Control key in the catalog (German says Strg).
 const MACOS_SEARCH_SHORTCUT: &str = "⌘F";
 

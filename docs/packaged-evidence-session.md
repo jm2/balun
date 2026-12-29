@@ -64,6 +64,9 @@ On the PRIME:
   copy is made on the main thread.
 - [ ] **Large lineup.** With 400 or more channels, scrolling and search stay smooth. A lineup
   refresh keeps the scroll position and the highlighted channel.
+- [ ] **macOS shortcuts.** On the Mac, `⌘Page Down` and `⌘Page Up` (`Fn+⌘↓` and `Fn+⌘↑` on a
+  laptop) step channels and `Ctrl+Page Down` does not. `⌘F` focuses search, `⌘R` refreshes,
+  `⌃⌘F` and `⌘Return` enter and leave fullscreen, `Escape` leaves it, and `⌘Q` quits.
 - [ ] **Shortcuts.** The step shortcuts and the arrow buttons work on every desktop platform and
   do nothing while a dialog is open.
 

@@ -84,7 +84,10 @@ where
             })
             .build(),
     ]);
-    application.set_accels_for_action("app.quit", &["<primary>q"]);
+    application.set_accels_for_action(
+        "app.quit",
+        ui::shortcuts::Platform::CURRENT.quit_accelerators(),
+    );
     application.connect_startup(|_| ui::icons::initialize());
 
     let controller = Rc::new(RefCell::new(Some(controller)));

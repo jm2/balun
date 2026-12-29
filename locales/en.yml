@@ -291,7 +291,8 @@ channel_switching:
   previous: "Previous channel"
 
 # A counted message has one form per CLDR plural category its language uses. A row's
-# title and subtitle join their parts with detail_separator; %{shortcut} is F5.
+# title and subtitle join their parts with detail_separator; %{shortcut} is F5, or ⌘R
+# on macOS.
 device_sidebar:
   tuner_count:
     one: "%{count} tuner"

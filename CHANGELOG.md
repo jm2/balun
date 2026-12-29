@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Channel up and down: the arrows in the channel header, or `Ctrl+Page Up` and `Ctrl+Page Down`
   (`⌘` on macOS), step through the channel list. A quick run of presses tunes only the channel you
   stop on, so it no longer uses up the tuner's streams on the way.
+- On macOS, `⌃⌘F` and `⌘Return` also toggle fullscreen, since macOS keeps `F11` for Show Desktop
+  by default, and the Refresh tooltip names `⌘R` instead of `F5`.
 
 ### Changed
 
@@ -37,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On macOS, screen readers announce the Command shortcuts of channel search and Refresh instead of
+  Control ones.
 - Playback no longer sometimes freezes a moment after it starts. The freeze also kept a stream
   that then ended from being reported as unavailable.
 
