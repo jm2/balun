@@ -13,9 +13,9 @@ nothing below checks a record.
 
 ## Progress at 2026-12-28
 
-Waves 0–3 and the code parts of wave 5 are in [#307], a draft pull request from
-`claude/trusting-goodall-4awz6u`. Nothing below is on `main` until it merges. Merge it without
-squashing or rebasing: the security review names commit `297baed`. No ledger box is checked yet.
+Waves 0–3 and the code parts of wave 5 are in [#307], from `claude/trusting-goodall-4awz6u`. It
+was merged on 2026-12-29 by the merge commit `a703fff`, which keeps commit `297baed`, the one the
+security review names. No ledger box is checked yet.
 The evidence comes from wave 4.
 
 | Wave | State | Left |
