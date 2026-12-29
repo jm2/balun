@@ -14,8 +14,10 @@ use crate::controller::{
 
 use super::{plural, subnet_search};
 
-/// The refresh action's shortcut; F5 is the same on every platform.
+/// The refresh shortcut a tooltip names. Mac keyboards send media keys from
+/// the top row unless Fn is held, so macOS names Command+R, which also works.
 const REFRESH_SHORTCUT: &str = "F5";
+const MACOS_REFRESH_SHORTCUT: &str = "⌘R";
 
 /// Labels, tooltips, and accessible names of the device pane's controls.
 pub struct DeviceSidebarLabels {
@@ -36,17 +38,22 @@ impl DeviceSidebarLabels {
     /// Resolve the complete label set using the currently selected locale.
     #[must_use]
     pub fn current() -> Self {
-        Self::for_locale(&rust_i18n::locale())
+        Self::for_locale(&rust_i18n::locale(), cfg!(target_os = "macos"))
     }
 
-    fn for_locale(locale: &str) -> Self {
+    fn for_locale(locale: &str, macos: bool) -> Self {
+        let shortcut = if macos {
+            MACOS_REFRESH_SHORTCUT
+        } else {
+            REFRESH_SHORTCUT
+        };
         Self {
             devices: rust_i18n::t!("device_sidebar.devices", locale = locale),
             discovering: rust_i18n::t!("device_sidebar.discovering", locale = locale),
             refresh_tooltip: rust_i18n::t!(
                 "device_sidebar.refresh_tooltip",
                 locale = locale,
-                shortcut = REFRESH_SHORTCUT
+                shortcut = shortcut
             ),
             refresh: rust_i18n::t!("device_sidebar.refresh", locale = locale),
             stop: rust_i18n::t!("device_sidebar.stop", locale = locale),
@@ -412,11 +419,18 @@ mod tests {
     #[test]
     fn labels_name_the_refresh_shortcut_and_are_translated() {
         assert_eq!(
-            DeviceSidebarLabels::for_locale("en").refresh_tooltip,
+            DeviceSidebarLabels::for_locale("en", false).refresh_tooltip,
             "Refresh devices (F5)"
         );
+        assert_eq!(
+            DeviceSidebarLabels::for_locale("en", true).refresh_tooltip,
+            "Refresh devices (⌘R)"
+        );
         for locale in SUPPORTED_LOCALES {
-            let labels = DeviceSidebarLabels::for_locale(locale);
+            let macos = DeviceSidebarLabels::for_locale(locale, true);
+            assert!(macos.refresh_tooltip.contains("⌘R"), "{locale}");
+            assert!(!macos.refresh_tooltip.contains("F5"), "{locale}");
+            let labels = DeviceSidebarLabels::for_locale(locale, false);
             assert!(labels.refresh_tooltip.contains("F5"), "{locale}");
             assert!(
                 labels.refresh_tooltip.contains(&*labels.refresh),

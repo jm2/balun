@@ -18,6 +18,7 @@ use balun::localization::channel_switching::ChannelSwitchingLabels;
 
 use super::objects::ChannelRowObject;
 use super::plain_text::{description_markup, set_status_description};
+use super::shortcuts::Platform;
 
 const STATUS_PAGE_NAME: &str = "status";
 const CHANNEL_LIST_PAGE_NAME: &str = "channels";
@@ -44,22 +45,25 @@ impl ChannelStep {
         }
     }
 
-    /// GTK accelerators. `<primary>` is Command on macOS. Plain Page Up and
-    /// Page Down keep scrolling the list a page at a time.
-    pub(crate) const fn accelerators(self) -> &'static [&'static str] {
-        match self {
-            Self::Next => &["<primary>Page_Down", "<primary>KP_Page_Down"],
-            Self::Previous => &["<primary>Page_Up", "<primary>KP_Page_Up"],
+    /// GTK accelerators: Command+Page Down and Command+Page Up on macOS,
+    /// Control elsewhere. Plain Page Up and Page Down keep scrolling the list
+    /// a page at a time.
+    pub(crate) const fn accelerators(self, platform: Platform) -> &'static [&'static str] {
+        match (self, platform) {
+            (Self::Next, Platform::MacOs) => &["<Meta>Page_Down", "<Meta>KP_Page_Down"],
+            (Self::Previous, Platform::MacOs) => &["<Meta>Page_Up", "<Meta>KP_Page_Up"],
+            (Self::Next, Platform::Other) => &["<Control>Page_Down", "<Control>KP_Page_Down"],
+            (Self::Previous, Platform::Other) => &["<Control>Page_Up", "<Control>KP_Page_Up"],
         }
     }
 
     /// The same shortcut in the accessibility key-shortcut syntax.
-    const fn accessible_shortcut(self) -> &'static str {
-        match (self, cfg!(target_os = "macos")) {
-            (Self::Next, false) => "Control+PageDown",
-            (Self::Previous, false) => "Control+PageUp",
-            (Self::Next, true) => "Meta+PageDown",
-            (Self::Previous, true) => "Meta+PageUp",
+    const fn accessible_shortcut(self, platform: Platform) -> &'static str {
+        match (self, platform) {
+            (Self::Next, Platform::Other) => "Control+PageDown",
+            (Self::Previous, Platform::Other) => "Control+PageUp",
+            (Self::Next, Platform::MacOs) => "Meta+PageDown",
+            (Self::Previous, Platform::MacOs) => "Meta+PageUp",
         }
     }
 }
@@ -698,7 +702,7 @@ fn channel_step_buttons() -> gtk::Box {
             .build();
         button.update_property(&[
             gtk::accessible::Property::Label(label),
-            gtk::accessible::Property::KeyShortcuts(step.accessible_shortcut()),
+            gtk::accessible::Property::KeyShortcuts(step.accessible_shortcut(Platform::CURRENT)),
         ]);
         buttons.append(&button);
     }
@@ -708,8 +712,8 @@ fn channel_step_buttons() -> gtk::Box {
 /// Build the channel pane without inventing lineup or guide data.
 #[must_use]
 pub(crate) fn build() -> ChannelSidebar {
-    // The search placeholder matches the window's `<primary>` search
-    // shortcut: Command on macOS.
+    // The search placeholder names the window's search shortcut: Command+F
+    // on macOS, Control+F elsewhere.
     let labels = ChannelSidebarLabels::current();
     let store = gtk::gio::ListStore::new::<ChannelRowObject>();
     let criteria = Rc::new(RefCell::new(ChannelFilter::default()));
@@ -784,7 +788,7 @@ pub(crate) fn build() -> ChannelSidebar {
         .build();
     search.update_property(&[
         gtk::accessible::Property::Label(&labels.search),
-        gtk::accessible::Property::KeyShortcuts("Control+f"),
+        gtk::accessible::Property::KeyShortcuts(Platform::CURRENT.search_accessible_shortcut()),
     ]);
     let favorites_toggle = gtk::ToggleButton::builder()
         .icon_name("starred-symbolic")
@@ -1706,23 +1710,42 @@ mod tests {
     fn channel_step_shortcuts_avoid_the_existing_window_shortcuts() {
         assert_eq!(ChannelStep::Next.action_name(), "next-channel");
         assert_eq!(ChannelStep::Previous.action_name(), "previous-channel");
-        // F11, Escape, F5, <primary>f, <primary>r and <primary>q are taken;
-        // plain Page Up and Page Down page through the list.
+        // F11, Escape, F5, and Command or Control with F, R, Q, and (on
+        // macOS) Return are taken; plain Page Up and Page Down page through
+        // the list.
         assert_eq!(
-            ChannelStep::Next.accelerators(),
-            ["<primary>Page_Down", "<primary>KP_Page_Down"]
+            ChannelStep::Next.accelerators(Platform::Other),
+            ["<Control>Page_Down", "<Control>KP_Page_Down"]
         );
         assert_eq!(
-            ChannelStep::Previous.accelerators(),
-            ["<primary>Page_Up", "<primary>KP_Page_Up"]
+            ChannelStep::Previous.accelerators(Platform::Other),
+            ["<Control>Page_Up", "<Control>KP_Page_Up"]
         );
-        if !cfg!(target_os = "macos") {
-            assert_eq!(ChannelStep::Next.accessible_shortcut(), "Control+PageDown");
-            assert_eq!(
-                ChannelStep::Previous.accessible_shortcut(),
-                "Control+PageUp"
-            );
-        }
+        // GTK reads `<Primary>` as Control on macOS too, so Command is named.
+        assert_eq!(
+            ChannelStep::Next.accelerators(Platform::MacOs),
+            ["<Meta>Page_Down", "<Meta>KP_Page_Down"]
+        );
+        assert_eq!(
+            ChannelStep::Previous.accelerators(Platform::MacOs),
+            ["<Meta>Page_Up", "<Meta>KP_Page_Up"]
+        );
+        assert_eq!(
+            ChannelStep::Next.accessible_shortcut(Platform::Other),
+            "Control+PageDown"
+        );
+        assert_eq!(
+            ChannelStep::Previous.accessible_shortcut(Platform::Other),
+            "Control+PageUp"
+        );
+        assert_eq!(
+            ChannelStep::Next.accessible_shortcut(Platform::MacOs),
+            "Meta+PageDown"
+        );
+        assert_eq!(
+            ChannelStep::Previous.accessible_shortcut(Platform::MacOs),
+            "Meta+PageUp"
+        );
     }
 
     /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
@@ -1735,16 +1758,14 @@ mod tests {
         let _owner = main_context
             .acquire()
             .expect("acquire default main context for the channel step smoke");
-        for step in [ChannelStep::Next, ChannelStep::Previous] {
-            for accelerator in step.accelerators() {
+        for (step, platform) in [ChannelStep::Next, ChannelStep::Previous]
+            .into_iter()
+            .flat_map(|step| [(step, Platform::MacOs), (step, Platform::Other)])
+        {
+            for accelerator in step.accelerators(platform) {
                 let (key, modifiers) =
                     gtk::accelerator_parse(*accelerator).expect("a valid GTK accelerator");
-                let primary = if cfg!(target_os = "macos") {
-                    gtk::gdk::ModifierType::META_MASK
-                } else {
-                    gtk::gdk::ModifierType::CONTROL_MASK
-                };
-                assert_eq!(modifiers, primary);
+                assert_eq!(modifiers, platform.command_modifier(), "{accelerator}");
                 assert!(
                     [
                         gtk::gdk::Key::Page_Up,

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use super::frame_hold::FramePresenter;
 use super::idle_inhibitor::PlaybackInhibitor;
 use super::plain_text::description_markup;
+use super::shortcuts::Platform;
 use adw::prelude::*;
 use balun::controller::{
     ApplicationSnapshot, CHANNEL_STEP_SETTLE, ChannelStepper, ControllerCommandError,
@@ -95,10 +96,6 @@ impl PlaybackPresentation {
         matches!(self, Self::Playing | Self::Buffering(_))
     }
 }
-
-// GTK accessibility shortcut syntax is language-independent.
-const ENTER_FULLSCREEN_SHORTCUTS: &str = "F11";
-const EXIT_FULLSCREEN_SHORTCUTS: &str = "F11 Escape";
 
 /// Names the device and channel of the tune in progress so progress and
 /// failure copy can say which tuner and channel they refer to (ADR-0002).
@@ -257,13 +254,13 @@ impl PlayerView {
             (
                 "view-restore-symbolic",
                 accessibility.exit_fullscreen_label.as_ref(),
-                EXIT_FULLSCREEN_SHORTCUTS,
+                Platform::CURRENT.fullscreen_accessible_shortcuts(true),
             )
         } else {
             (
                 "view-fullscreen-symbolic",
                 accessibility.enter_fullscreen_label.as_ref(),
-                ENTER_FULLSCREEN_SHORTCUTS,
+                Platform::CURRENT.fullscreen_accessible_shortcuts(false),
             )
         };
         self.fullscreen_button.set_icon_name(icon);
@@ -882,7 +879,9 @@ pub(crate) fn build(runtime: Result<PlaybackRuntime, PlaybackInitializationError
         .build();
     fullscreen_button.update_property(&[
         gtk::accessible::Property::Label(accessibility.enter_fullscreen_label.as_ref()),
-        gtk::accessible::Property::KeyShortcuts(ENTER_FULLSCREEN_SHORTCUTS),
+        gtk::accessible::Property::KeyShortcuts(
+            Platform::CURRENT.fullscreen_accessible_shortcuts(false),
+        ),
     ]);
     let controls = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
@@ -1913,8 +1912,15 @@ mod tests {
         assert_eq!(labels.stop_label, "Stop live TV");
         assert_eq!(labels.enter_fullscreen_label, "Enter fullscreen");
         assert_eq!(labels.exit_fullscreen_label, "Exit fullscreen");
-        assert_eq!(ENTER_FULLSCREEN_SHORTCUTS, "F11");
-        assert_eq!(EXIT_FULLSCREEN_SHORTCUTS, "F11 Escape");
+        // Shortcut syntax is language-independent; see `shortcuts`.
+        assert_eq!(
+            Platform::Other.fullscreen_accessible_shortcuts(false),
+            "F11"
+        );
+        assert_eq!(
+            Platform::Other.fullscreen_accessible_shortcuts(true),
+            "F11 Escape"
+        );
     }
 
     #[test]

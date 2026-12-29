@@ -281,7 +281,7 @@ all thirteen catalogs.
 ## Device sidebar
 
 The device pane's list, spinner, Refresh and Stop actions, and row icon have translated
-tooltips and accessible names; the Refresh tooltip names `F5` on every platform. The empty
+tooltips and accessible names; the Refresh tooltip names `F5`, or `⌘R` on macOS. The empty
 pages for local and exact-address discovery, their failures, and the banners kept above
 listed devices are translated, as are the network-change notices. Subnet and incomplete
 searches keep the subnet-search copy described above.

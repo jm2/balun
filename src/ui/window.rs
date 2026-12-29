@@ -27,6 +27,7 @@ use balun::settings::RememberedTarget;
 use super::channel_sidebar::ChannelStep;
 use super::objects::DeviceRowObject;
 use super::settings_session::SettingsSession;
+use super::shortcuts::Platform;
 use super::subnet_search_dialog::PendingConfirmation;
 use super::{
     channel_sidebar, device_sidebar, exact_discovery_dialog, player_view, subnet_search_dialog,
@@ -296,18 +297,12 @@ enum WindowKeyAction {
     Ignore,
 }
 
-/// GTK's `<primary>` modifier: Command (reported as Meta) on macOS, Control elsewhere.
-const PRIMARY_MODIFIER: gtk::gdk::ModifierType = if cfg!(target_os = "macos") {
-    gtk::gdk::ModifierType::META_MASK
-} else {
-    gtk::gdk::ModifierType::CONTROL_MASK
-};
-
 fn window_key_action(
     key: gtk::gdk::Key,
     modifiers: gtk::gdk::ModifierType,
     fullscreen: bool,
     dialog_open: bool,
+    platform: Platform,
 ) -> WindowKeyAction {
     use gtk::gdk::{Key, ModifierType};
 
@@ -318,7 +313,7 @@ fn window_key_action(
     }
 
     // Filter out ambient lock/legacy modifier bits (Caps Lock, Num Lock, etc.)
-    // and accept only exact unmodified or single-modifier bindings.
+    // and accept only the exact modifiers each binding names.
     let significant = modifiers
         & (ModifierType::SHIFT_MASK
             | ModifierType::CONTROL_MASK
@@ -337,13 +332,24 @@ fn window_key_action(
         if key == Key::F5 {
             return WindowKeyAction::RefreshDevices;
         }
-    } else if significant == PRIMARY_MODIFIER {
+    } else if significant == platform.command_modifier() {
         if key == Key::f || key == Key::F {
             return WindowKeyAction::FocusSearch;
         }
         if key == Key::r || key == Key::R {
             return WindowKeyAction::RefreshDevices;
         }
+        if platform == Platform::MacOs
+            && [Key::Return, Key::KP_Enter, Key::ISO_Enter].contains(&key)
+        {
+            return WindowKeyAction::ToggleFullscreen;
+        }
+    } else if platform == Platform::MacOs
+        && significant == ModifierType::CONTROL_MASK | ModifierType::META_MASK
+        && (key == Key::f || key == Key::F)
+    {
+        // macOS's own Enter Full Screen shortcut, Control+Command+F.
+        return WindowKeyAction::ToggleFullscreen;
     }
 
     WindowKeyAction::Ignore
@@ -720,8 +726,10 @@ fn connect_channel_steps(
             player_view.step_channel(&controller, selection, context);
         });
         window.add_action(action);
-        application
-            .set_accels_for_action(&format!("win.{}", step.action_name()), step.accelerators());
+        application.set_accels_for_action(
+            &format!("win.{}", step.action_name()),
+            step.accelerators(Platform::CURRENT),
+        );
     }
 }
 
@@ -757,7 +765,13 @@ fn connect_window_shortcuts(
             return gtk::glib::Propagation::Proceed;
         };
         let dialog_open = window.visible_dialog().is_some();
-        match window_key_action(key, modifiers, window.is_fullscreen(), dialog_open) {
+        match window_key_action(
+            key,
+            modifiers,
+            window.is_fullscreen(),
+            dialog_open,
+            Platform::CURRENT,
+        ) {
             WindowKeyAction::ToggleFullscreen => {
                 if window.is_fullscreen() {
                     window.unfullscreen();
@@ -2340,165 +2354,192 @@ mod tests {
     fn window_keyboard_contract_filters_modifiers_and_ambient_locks() {
         use gtk::gdk::{Key, ModifierType};
 
-        assert_eq!(
-            window_key_action(Key::F11, ModifierType::empty(), false, false),
-            WindowKeyAction::ToggleFullscreen
-        );
-        assert_eq!(
-            window_key_action(Key::F11, ModifierType::LOCK_MASK, true, false),
-            WindowKeyAction::ToggleFullscreen
-        );
-        let ambient_mod2 = ModifierType::from_bits_retain(1 << 4);
-        assert_eq!(
-            window_key_action(Key::F11, ambient_mod2, false, false),
-            WindowKeyAction::ToggleFullscreen
-        );
-        assert_eq!(
-            window_key_action(Key::Escape, ModifierType::empty(), true, false),
-            WindowKeyAction::ExitFullscreen
-        );
-        assert_eq!(
-            window_key_action(Key::Escape, ModifierType::LOCK_MASK, true, false),
-            WindowKeyAction::ExitFullscreen
-        );
+        for platform in [Platform::MacOs, Platform::Other] {
+            let act = |key, modifiers, fullscreen| {
+                window_key_action(key, modifiers, fullscreen, false, platform)
+            };
+            let command = platform.command_modifier();
 
-        // F5 refreshes devices
-        assert_eq!(
-            window_key_action(Key::F5, ModifierType::empty(), false, false),
-            WindowKeyAction::RefreshDevices
-        );
-        assert_eq!(
-            window_key_action(Key::F5, ModifierType::LOCK_MASK, false, false),
-            WindowKeyAction::RefreshDevices
-        );
-
-        // Primary+F focuses search
-        assert_eq!(
-            window_key_action(Key::f, PRIMARY_MODIFIER, false, false),
-            WindowKeyAction::FocusSearch
-        );
-        assert_eq!(
-            window_key_action(Key::F, PRIMARY_MODIFIER, false, false),
-            WindowKeyAction::FocusSearch
-        );
-        assert_eq!(
-            window_key_action(
-                Key::f,
-                PRIMARY_MODIFIER | ModifierType::LOCK_MASK,
-                true,
-                false
-            ),
-            WindowKeyAction::FocusSearch
-        );
-
-        // Primary+R refreshes devices
-        assert_eq!(
-            window_key_action(Key::r, PRIMARY_MODIFIER, false, false),
-            WindowKeyAction::RefreshDevices
-        );
-        assert_eq!(
-            window_key_action(Key::R, PRIMARY_MODIFIER, false, false),
-            WindowKeyAction::RefreshDevices
-        );
-        assert_eq!(
-            window_key_action(
-                Key::r,
-                PRIMARY_MODIFIER | ModifierType::LOCK_MASK,
-                false,
-                false
-            ),
-            WindowKeyAction::RefreshDevices
-        );
-
-        // Modified F11, Escape, F5 are ignored
-        for modifiers in [
-            ModifierType::SHIFT_MASK,
-            ModifierType::CONTROL_MASK,
-            ModifierType::ALT_MASK,
-            ModifierType::SUPER_MASK,
-            ModifierType::HYPER_MASK,
-            ModifierType::META_MASK,
-        ] {
             assert_eq!(
-                window_key_action(Key::F11, modifiers, false, false),
+                act(Key::F11, ModifierType::empty(), false),
+                WindowKeyAction::ToggleFullscreen
+            );
+            assert_eq!(
+                act(Key::F11, ModifierType::LOCK_MASK, true),
+                WindowKeyAction::ToggleFullscreen
+            );
+            let ambient_mod2 = ModifierType::from_bits_retain(1 << 4);
+            assert_eq!(
+                act(Key::F11, ambient_mod2, false),
+                WindowKeyAction::ToggleFullscreen
+            );
+            assert_eq!(
+                act(Key::Escape, ModifierType::empty(), true),
+                WindowKeyAction::ExitFullscreen
+            );
+            assert_eq!(
+                act(Key::Escape, ModifierType::LOCK_MASK, true),
+                WindowKeyAction::ExitFullscreen
+            );
+
+            // F5 refreshes devices
+            assert_eq!(
+                act(Key::F5, ModifierType::empty(), false),
+                WindowKeyAction::RefreshDevices
+            );
+            assert_eq!(
+                act(Key::F5, ModifierType::LOCK_MASK, false),
+                WindowKeyAction::RefreshDevices
+            );
+
+            // Command (macOS) or Control with F focuses search
+            for key in [Key::f, Key::F] {
+                assert_eq!(act(key, command, false), WindowKeyAction::FocusSearch);
+            }
+            assert_eq!(
+                act(Key::f, command | ModifierType::LOCK_MASK, true),
+                WindowKeyAction::FocusSearch
+            );
+
+            // Command (macOS) or Control with R refreshes devices
+            for key in [Key::r, Key::R] {
+                assert_eq!(act(key, command, false), WindowKeyAction::RefreshDevices);
+            }
+            assert_eq!(
+                act(Key::r, command | ModifierType::LOCK_MASK, false),
+                WindowKeyAction::RefreshDevices
+            );
+
+            // Modified F11, Escape, F5 are ignored
+            for modifiers in [
+                ModifierType::SHIFT_MASK,
+                ModifierType::CONTROL_MASK,
+                ModifierType::ALT_MASK,
+                ModifierType::SUPER_MASK,
+                ModifierType::HYPER_MASK,
+                ModifierType::META_MASK,
+            ] {
+                assert_eq!(act(Key::F11, modifiers, false), WindowKeyAction::Ignore);
+                assert_eq!(act(Key::Escape, modifiers, true), WindowKeyAction::Ignore);
+                assert_eq!(act(Key::F5, modifiers, false), WindowKeyAction::Ignore);
+            }
+
+            // Additional modifiers with the command modifier are ignored
+            assert_eq!(
+                act(Key::f, command | ModifierType::SHIFT_MASK, false),
                 WindowKeyAction::Ignore
             );
             assert_eq!(
-                window_key_action(Key::Escape, modifiers, true, false),
+                act(Key::r, command | ModifierType::ALT_MASK, false),
+                WindowKeyAction::Ignore
+            );
+
+            assert_eq!(
+                act(Key::Escape, ModifierType::empty(), false),
                 WindowKeyAction::Ignore
             );
             assert_eq!(
-                window_key_action(Key::F5, modifiers, false, false),
+                act(Key::F10, ModifierType::empty(), true),
                 WindowKeyAction::Ignore
             );
+
+            // Only the platform's command modifier binds search and refresh:
+            // GTK reports Command as Meta, so Control alone does nothing on
+            // macOS, and Meta alone does nothing elsewhere.
+            let other = match platform {
+                Platform::MacOs => ModifierType::CONTROL_MASK,
+                Platform::Other => ModifierType::META_MASK,
+            };
+            assert_eq!(act(Key::f, other, false), WindowKeyAction::Ignore);
+            assert_eq!(act(Key::r, other, false), WindowKeyAction::Ignore);
         }
+    }
 
-        // Additional modifier combinations with Primary are ignored
-        assert_eq!(
-            window_key_action(
-                Key::f,
-                PRIMARY_MODIFIER | ModifierType::SHIFT_MASK,
-                false,
-                false
-            ),
-            WindowKeyAction::Ignore
-        );
-        assert_eq!(
-            window_key_action(
-                Key::r,
-                PRIMARY_MODIFIER | ModifierType::ALT_MASK,
-                false,
-                false
-            ),
-            WindowKeyAction::Ignore
-        );
+    #[test]
+    fn macos_also_toggles_fullscreen_with_its_own_shortcuts() {
+        use gtk::gdk::{Key, ModifierType};
 
-        assert_eq!(
-            window_key_action(Key::Escape, ModifierType::empty(), false, false),
-            WindowKeyAction::Ignore
-        );
-        assert_eq!(
-            window_key_action(Key::F10, ModifierType::empty(), true, false),
-            WindowKeyAction::Ignore
-        );
-
-        // Only the platform's primary modifier binds search and refresh.
-        let other = if PRIMARY_MODIFIER == ModifierType::CONTROL_MASK {
-            ModifierType::META_MASK
-        } else {
-            ModifierType::CONTROL_MASK
-        };
-        assert_eq!(
-            window_key_action(Key::f, other, false, false),
-            WindowKeyAction::Ignore
-        );
-        assert_eq!(
-            window_key_action(Key::r, other, false, false),
-            WindowKeyAction::Ignore
-        );
+        let control_command = ModifierType::CONTROL_MASK | ModifierType::META_MASK;
+        for fullscreen in [false, true] {
+            let macos = |key, modifiers| {
+                window_key_action(key, modifiers, fullscreen, false, Platform::MacOs)
+            };
+            let other = |key, modifiers| {
+                window_key_action(key, modifiers, fullscreen, false, Platform::Other)
+            };
+            // Control+Command+F, macOS's Enter Full Screen shortcut.
+            for key in [Key::f, Key::F] {
+                assert_eq!(
+                    macos(key, control_command),
+                    WindowKeyAction::ToggleFullscreen
+                );
+                assert_eq!(
+                    macos(key, control_command | ModifierType::LOCK_MASK),
+                    WindowKeyAction::ToggleFullscreen
+                );
+            }
+            // Command+Return, from the main keyboard or the keypad.
+            for key in [Key::Return, Key::KP_Enter, Key::ISO_Enter] {
+                assert_eq!(
+                    macos(key, ModifierType::META_MASK),
+                    WindowKeyAction::ToggleFullscreen
+                );
+                assert_eq!(macos(key, ModifierType::empty()), WindowKeyAction::Ignore);
+                assert_eq!(
+                    macos(key, ModifierType::META_MASK | ModifierType::SHIFT_MASK),
+                    WindowKeyAction::Ignore
+                );
+                assert_eq!(
+                    macos(key, ModifierType::CONTROL_MASK),
+                    WindowKeyAction::Ignore
+                );
+                // Elsewhere Return keeps its ordinary meaning.
+                for modifiers in [
+                    ModifierType::empty(),
+                    ModifierType::CONTROL_MASK,
+                    ModifierType::META_MASK,
+                ] {
+                    assert_eq!(other(key, modifiers), WindowKeyAction::Ignore);
+                }
+            }
+            assert_eq!(
+                macos(Key::f, control_command | ModifierType::SHIFT_MASK),
+                WindowKeyAction::Ignore
+            );
+            assert_eq!(macos(Key::r, control_command), WindowKeyAction::Ignore);
+            assert_eq!(other(Key::f, control_command), WindowKeyAction::Ignore);
+        }
     }
 
     #[test]
     fn window_shortcuts_never_act_behind_an_open_dialog() {
         use gtk::gdk::{Key, ModifierType};
 
-        for (key, modifiers, fullscreen) in [
-            (Key::F11, ModifierType::empty(), false),
-            (Key::F11, ModifierType::empty(), true),
-            (Key::Escape, ModifierType::empty(), true),
-            (Key::F5, ModifierType::empty(), false),
-            (Key::f, PRIMARY_MODIFIER, false),
-            (Key::r, PRIMARY_MODIFIER, true),
-        ] {
-            assert_ne!(
-                window_key_action(key, modifiers, fullscreen, false),
-                WindowKeyAction::Ignore
-            );
-            assert_eq!(
-                window_key_action(key, modifiers, fullscreen, true),
-                WindowKeyAction::Ignore,
-                "{key:?} must not act behind a dialog"
-            );
+        for platform in [Platform::MacOs, Platform::Other] {
+            let command = platform.command_modifier();
+            let mut cases = vec![
+                (Key::F11, ModifierType::empty(), false),
+                (Key::F11, ModifierType::empty(), true),
+                (Key::Escape, ModifierType::empty(), true),
+                (Key::F5, ModifierType::empty(), false),
+                (Key::f, command, false),
+                (Key::r, command, true),
+            ];
+            if platform == Platform::MacOs {
+                cases.push((Key::f, ModifierType::CONTROL_MASK | command, false));
+                cases.push((Key::Return, command, true));
+            }
+            for (key, modifiers, fullscreen) in cases {
+                assert_ne!(
+                    window_key_action(key, modifiers, fullscreen, false, platform),
+                    WindowKeyAction::Ignore
+                );
+                assert_eq!(
+                    window_key_action(key, modifiers, fullscreen, true, platform),
+                    WindowKeyAction::Ignore,
+                    "{key:?} must not act behind a dialog on {platform:?}"
+                );
+            }
         }
     }
 
