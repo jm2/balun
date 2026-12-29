@@ -5,6 +5,94 @@ app:
   main_menu: "메인 메뉴"
   description: "HDHomeRun 실시간 TV를 시청하는 가벼운 크로스 플랫폼 플레이어"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "사용법:"
+  usage: |-
+    인수가 없으면 로컬 인터페이스에서 일반 검색을 수행합니다.
+    --inspect는 제한된 기기 메타데이터와 채널 수도 가져옵니다. 스트림을
+    시작하거나 튜너를 할당하지 않습니다.
+    --approved-range는 /23부터 /32까지의 정규화된 RFC 1918 서브넷 하나를
+    검색하며, 이 호출에서 해당 서브넷과 요청 한도를 확인한 것으로 간주합니다.
+    한도는 최대 510개 주소, 주소당 요청 2개, 초당 요청 64개, 30초입니다.
+    경로는 시스템의 현재 라우팅이 선택합니다. 네트워크 변경 감시가 필요하며,
+    네트워크가 변경되면 중지되고 다시 실행되지 않습니다.
+    한 번의 호출에서 최대 32개의 작업과 승인된 범위 하나를 받습니다.
+    --target은 데스크톱 앱과 같은 유니캐스트 주소 규칙과 제한된 응답 한도를
+    사용합니다.
+  error: "오류: %{message}"
+  missing_target: "--target에는 IP 주소가 필요합니다"
+  missing_range: "--approved-range에는 사설 IPv4 CIDR이 필요합니다"
+  duplicate_range: "한 번의 호출에서는 승인된 범위를 하나만 지정할 수 있습니다"
+  unknown_option: "알 수 없는 옵션 %{option}"
+  too_many_actions:
+    other: "작업이 너무 많습니다. 호출당 최대 %{count}개까지 받을 수 있습니다"
+  invalid_target: "잘못된 대상 주소 %{value}: %{reason}"
+  target_empty: "숫자 형식의 IPv4 또는 IPv6 주소를 입력하세요"
+  target_too_long:
+    other: "주소가 너무 깁니다. 최대 %{count}바이트까지 입력할 수 있습니다"
+  target_control_character: "주소에 허용되지 않는 제어 문자가 있습니다"
+  target_syntax: "호스트 이름, URL, CIDR 범위, 포트가 없는 주소를 입력하세요"
+  target_unicast: "주소는 사용 가능한 유니캐스트 주소여야 합니다"
+  target_ipv4_mapped: "IPv4 매핑 IPv6 주소는 지원되지 않습니다. IPv4 주소를 직접 입력하세요"
+  target_link_local: "링크 로컬 IPv6에는 영역 식별자가 있는 기기 접근이 필요하지만 아직 지원되지 않습니다. IPv4 또는 영역 식별자가 없는 IPv6를 사용하세요"
+  target_scoped: "영역 식별자가 있는 IPv6를 통한 기기 접근은 아직 지원되지 않습니다. IPv4 또는 영역 식별자가 없는 IPv6를 사용하세요"
+  invalid_range: "잘못된 승인 범위 %{value}: %{reason}"
+  range_syntax: "정규화된 IPv4 서브넷 하나를 CIDR 형식으로 입력하세요"
+  range_noncanonical: "호스트 비트나 다른 표기 없이 네트워크 주소를 입력하세요"
+  range_too_wide: "/23부터 /32까지의 서브넷을 입력하세요"
+  range_not_private: "RFC 1918 사설 주소 공간에 완전히 포함되는 서브넷을 입력하세요"
+  observation_unavailable: "서브넷 검색에는 네트워크 변경 감시가 필요하지만 사용할 수 없습니다"
+  observation_timeout: "네트워크 변경 감시가 %{limit} 안에 준비되지 않았습니다"
+  subnet_cancelled: "서브넷 검색이 시작 전에 취소되었습니다"
+  subnet_stale: "서브넷 검색을 확인한 후 네트워크가 변경되었습니다"
+  subnet_busy: "이 프로세스에서 다른 서브넷 검색이 이미 실행 중입니다"
+  subnet_request: "검색 요청을 인코딩할 수 없습니다"
+  subnet_interfaces: "로컬 네트워크 인터페이스를 읽을 수 없어 브로드캐스트 주소를 제외할 수 없습니다"
+  subnet_scope: "서브넷 검색: 입력한 그대로의 %{subnet}, 주소: %{candidates}개, 발신 요청 한도: %{budget}. 경로는 시스템의 현재 라우팅이 선택합니다"
+  subnet_complete: "서브넷 검색 완료. %{sent}, %{refused}"
+  subnet_stopped: "서브넷 검색 미완료: %{reason}. %{sent}, %{refused}"
+  requests_sent:
+    other: "발신 요청 %{count}개"
+  requests_refused:
+    other: "시스템이 거부했으며 재시도하지 않은 요청 %{count}개"
+  subnet_incomplete: "서브넷 검색 미완료: %{reason}"
+  incomplete_deadline: "30초 기한이 지났습니다"
+  incomplete_device_limit: "기기 64개 한도에 도달했습니다"
+  incomplete_network_changed: "네트워크가 변경되었습니다"
+  incomplete_cancelled: "취소되었습니다"
+  incomplete_unprobed: "일부 주소를 조사할 수 없었습니다"
+  discovery_failed: "검색 실패: %{error}"
+  discovery_cancelled: "검색이 취소되었습니다"
+  inspection_registry: "기기 검사 레지스트리를 만들 수 없습니다: %{error}"
+  inspection_cancelled: "기기 검사가 취소되었습니다"
+  inspection_deadline: "기기 검사가 보고서 기한(%{deadline})을 넘었습니다"
+  inspection_report_limit: "검사 보고서가 %{field} 한도를 넘었습니다: %{actual}, 최대 %{maximum}"
+  inspection_failed: "검색된 %{devices} 중 %{failed}대의 검사에 실패했습니다"
+  of_discovered_devices:
+    other: "기기 %{count}대"
+  no_tuners: "HDHomeRun 튜너를 찾지 못했습니다"
+  inspection_no_locator: "검사 문제: %{device}에는 현재 지원되는 HTTP 로케이터가 없습니다"
+  inspection_locators_failed: "검사 문제: %{device}이(가) 지원되는 모든 HTTP 로케이터에서 실패했습니다. %{tried}"
+  locators_tried:
+    other: "시도한 로케이터: %{count}개"
+
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "실시간 TV 뷰어"
+  summary: "HDHomeRun 실시간 TV를 시청하는 가벼운 크로스 플랫폼 플레이어"
+  keywords: "HDHomeRun;TV;텔레비전;튜너;안테나;ATSC;실시간;"
+  description: >-
+    Balun은 네트워크에서 HDHomeRun 튜너를 찾고, 기기마다 채널 목록을 따로 유지하며, 보호되지 않은 채널을 GStreamer로 재생합니다. DVR이 아닌 뷰어이므로 녹화, 타임시프트, 튜너 관리
+    기능은 없습니다.
+  feature_discovery: "로컬 네트워크에서 튜너를 검색하고 주소로 추가한 튜너를 기억합니다"
+  feature_lineups: "기기마다 채널 목록 하나를 즐겨찾기, HD, 보호 배지와 함께 보여 줍니다"
+  feature_playback: "정지, 볼륨, 음소거, 전체 화면 컨트롤로 실시간 TV를 재생합니다"
+  feature_privacy: "사용자의 튜너하고만 통신합니다. 클라우드 검색, 계정, 원격 분석이 없습니다"
+
 navigation:
   devices: "장치"
   channels: "채널"
@@ -71,6 +159,20 @@ device_dialogs:
   remembered: "기기를 저장했습니다."
   remembered_session: "이번 세션에서만 기기를 저장했습니다. 설정은 읽기 전용입니다."
   remember_unavailable: "이 기기의 주소는 저장할 수 없습니다."
+  find_searching: "입력한 주소에서 HDHomeRun 기기를 찾는 중입니다."
+  find_busy_address: "Balun이 사용 중입니다. 잠시 후 기기 주소를 다시 시도하세요."
+  find_busy_name: "Balun이 사용 중입니다. 잠시 후 기기 이름을 다시 시도하세요."
+  find_found: "HDHomeRun 기기를 찾았습니다."
+  find_replaced: "주소로 기기 찾기가 완료되기 전에 다른 검색으로 대체되었습니다."
+  find_no_reply: "입력한 주소에서 유효한 HDHomeRun 응답을 받지 못했습니다."
+  find_address_limit: "이번 세션의 기기 주소 한도에 도달했습니다."
+  find_failed: "주소로 기기 찾기에 실패했습니다."
+  find_stopped: "주소로 기기 찾기를 중지했습니다."
+  resolution_busy: "이름 확인이 사용 중입니다. IP 주소를 사용하거나 나중에 다시 시도하세요."
+  resolution_timeout: "기기 이름 확인 시간이 초과되었습니다."
+  resolution_failed: "기기 이름을 확인할 수 없습니다."
+  resolution_no_address: "기기 이름에 사용할 수 있는 유니캐스트 주소가 없습니다."
+  shutting_down: "Balun을 종료하는 중입니다."
 
 subnet_search:
   button: "서브넷 검색"
@@ -88,8 +190,10 @@ subnet_search:
   forget: "서브넷 지우기"
   confirm_heading: "%{subnet}을(를) 검색할까요?"
   confirm_body: >-
-    입력한 서브넷: %{subnet}. 주소: %{candidates}개. 발신 요청 한도: 최대 %{requests}개, 초당 64개, 최대 30초. 경로는 시스템의 현재 네트워크 라우팅이 선택합니다. 이
-    한도는 Balun이 보내는 양을 제한하며, 라우터가 전달하는 양을 제한하지 않습니다.
+    입력한 서브넷: %{subnet}. 주소: %{candidates}개. 발신 요청 한도: %{budget}, 초당 64개, 최대 30초. 경로는 시스템의 현재 네트워크 라우팅이 선택합니다. 이 한도는
+    Balun이 보내는 양을 제한하며, 라우터가 전달하는 양을 제한하지 않습니다.
+  at_most_requests:
+    other: "최대 %{count}개"
   search: "검색"
   searching: "확인한 서브넷에서 HDHomeRun 기기를 검색하는 중입니다."
   busy: "Balun이 사용 중입니다. 잠시 후 서브넷 검색을 다시 시도하세요."
@@ -123,6 +227,93 @@ subnet_search:
   banner_unavailable: "지금은 서브넷 검색을 사용할 수 없습니다."
   banner_failed: "서브넷 검색에 실패했습니다."
 
+channel_sidebar:
+  lineup: "채널 목록"
+  loading: "채널 목록 불러오는 중"
+  search_placeholder: "채널 검색(%{shortcut})"
+  search_shortcut: "Ctrl+F"
+  search_tooltip: "번호 또는 이름으로 채널 검색"
+  search: "채널 검색"
+  favorites_only: "즐겨찾는 채널만 표시"
+  reload: "채널 새로고침"
+  favorite: "즐겨찾는 채널"
+  protected: "보호된 채널"
+  hd_badge: "HD"
+  high_definition: "고화질"
+  row: "%{number}, %{name}"
+  row_with_details: "%{number}, %{name}, %{details}"
+  detail_separator: ", "
+  favorite_detail: "즐겨찾기"
+  protected_detail: "보호됨"
+  high_definition_detail: "고화질"
+  unselected_title: "기기 선택"
+  unselected: "선택한 HDHomeRun 기기의 채널이 여기에 표시됩니다."
+  loading_title: "채널 불러오는 중"
+  loading_status: "선택한 기기의 채널 목록을 읽는 중입니다."
+  empty_title: "사용 가능한 채널 없음"
+  empty: "선택한 기기가 빈 채널 목록을 반환했습니다."
+  failed_title: "채널을 불러올 수 없음"
+  no_locator: "선택한 기기에 지원되는 연결 가능한 주소가 없습니다."
+  unreachable: "선택한 기기에 연결할 수 없습니다."
+  identity_mismatch: "응답한 기기가 선택한 HDHomeRun 기기와 일치하지 않습니다."
+  invalid_metadata: "선택한 기기가 잘못된 메타데이터를 반환했습니다."
+  invalid_lineup: "선택한 기기가 잘못된 채널 목록을 반환했습니다."
+  internal: "내부 오류로 인해 채널 불러오기가 중단되었습니다."
+  no_match_title: "일치하는 채널 없음"
+  no_favorite_match: "검색과 일치하는 즐겨찾는 채널이 없습니다."
+  no_favorites: "선택한 기기에 즐겨찾는 채널이 없습니다."
+  no_match: "검색과 일치하는 채널 번호나 이름이 없습니다."
+
+channel_switching:
+  next: "다음 채널"
+  previous: "이전 채널"
+
+device_sidebar:
+  tuner_count:
+    other: "튜너 %{count}개"
+  address_count:
+    other: "주소 %{count}개"
+  devices: "HDHomeRun 기기"
+  discovering: "기기 검색 중"
+  refresh_tooltip: "기기 새로고침(%{shortcut})"
+  refresh: "기기 새로고침"
+  stop: "기기 검색 중지"
+  device: "HDHomeRun 기기"
+  detail_separator: " · "
+  row_with_details: "%{title}, %{details}"
+  banner_exact_reply: "HDHomeRun 기기에서 응답을 받았습니다."
+  banner_exact_none: "유효한 HDHomeRun 응답을 받지 못했습니다."
+  banner_address_limit: "이번 세션의 기기 주소 한도에 도달했습니다."
+  banner_exact_failed: "주소로 기기 찾기에 실패했습니다."
+  banner_local_none: "유효한 HDHomeRun 응답이 하나도 없었습니다."
+  banner_local_failed: "로컬 기기 검색에 실패했습니다."
+  banner_devices_removed: "네트워크가 변경되어 모든 주소를 잃은 기기를 제거했습니다."
+  banner_addresses_dropped: "네트워크가 변경되어 오래된 기기 주소를 버렸습니다."
+  exact_stopped_title: "기기 찾기 중지됨"
+  exact_stopped: "진행 중인 주소 검색 요청이 없습니다."
+  exact_searching_title: "HDHomeRun 기기 찾는 중"
+  exact_searching: "입력한 주소의 응답을 기다리는 중입니다."
+  exact_ready_title: "기기 응답 받음"
+  exact_ready: "주소 검색 요청이 완료되었습니다."
+  exact_none_title: "유효한 HDHomeRun 응답 없음"
+  exact_none: "입력한 주소에 연결할 수 있는지 확인한 후 다시 시도하세요."
+  local_searching_title: "HDHomeRun 기기 검색 중"
+  local_searching: "이 로컬 네트워크의 응답을 기다리는 중입니다."
+  local_none_title: "HDHomeRun 기기를 찾지 못함"
+  local_none: "튜너에 연결할 수 있는지 확인한 후 다시 새로고침하세요."
+  local_ignored: "사용할 수 있는 튜너를 찾지 못했습니다. 하나 이상의 응답을 무시했습니다."
+  local_no_reply_title: "유효한 HDHomeRun 응답 없음"
+  exact_failed_title: "기기 찾기 실패"
+  failed_title: "기기 검색 실패"
+  idle_title: "HDHomeRun 기기 없음"
+  idle: "기기 새로고침을 선택하여 로컬 네트워크를 검색하세요."
+  interfaces: "Balun이 이 컴퓨터의 네트워크 인터페이스를 확인할 수 없습니다."
+  exact_interfaces: "주소로 기기 찾기를 완료할 수 없습니다."
+  local_network: "로컬 검색을 완료할 수 없습니다."
+  exact_network: "주소 검색 요청을 완료할 수 없습니다."
+  address_limit: "이번 세션에서 서로 다른 기기 주소의 한도에 도달했습니다."
+  internal: "내부 오류로 인해 기기 검색이 중단되었습니다."
+
 failure:
   busy_title: "사용 가능한 튜너 없음"
   busy_description: "%{device}의 모든 튜너가 사용 중입니다. 기기 검색과 채널 목록 확인은 계속 사용할 수 있습니다."
@@ -142,6 +333,10 @@ failure:
     이 Balun 빌드에는 %{device}의 %{channel}에 필요한 코덱 또는 GStreamer 플러그인이 없습니다. 기기 검색과 채널 목록 확인은 계속 사용할 수 있습니다.
   protected_title: "보호된 채널은 지원되지 않음"
   protected_description: "%{device}의 %{channel}은(는) 보호되어 재생할 수 없습니다. 기기 검색과 채널 목록 확인은 계속 사용할 수 있습니다."
+  no_media_title: "영상과 소리를 받지 못함"
+  no_media_description: >-
+    %{device}에서 %{channel}의 데이터를 보냈지만 영상이나 소리를 디코딩할 수 없었습니다. 신호가 너무 약하거나 채널이 방송 중이 아닐 수 있습니다.
+    기기 검색과 채널 목록 확인은 계속 사용할 수 있습니다.
   internal_title: "재생 실패"
   internal_description: "내부 오류로 인해 %{device}의 %{channel} 재생이 중단되었습니다. 기기 검색과 채널 목록 확인은 계속 사용할 수 있습니다."
   generic_title: "채널을 재생할 수 없음"

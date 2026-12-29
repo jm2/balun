@@ -8,6 +8,10 @@
 //! every test in one process, where the in-file port lock is sufficient.
 //! Nothing here contacts an external network, resolves a name, or opens a
 //! tuner.
+//!
+//! Like a real device, the fake refuses a stream request with
+//! `503 Service Unavailable` while each of its tuners is serving a stream.
+//! A tuner is free again once its handler has seen the client close.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -47,6 +51,15 @@ const STREAM_READ_TIMEOUT: Duration = Duration::from_millis(100);
 const CLIENT_CLOSE_CAP: Duration = Duration::from_secs(10);
 const REPEAT_PACE: Duration = Duration::from_millis(5);
 const MAX_REQUEST_BYTES: usize = 16 * 1_024;
+/// One MPEG-TS null packet: sync byte, PID 0x1FFF, payload only, all stuffing.
+const NULL_TS_PACKET: [u8; 188] = {
+    let mut packet = [0xFF_u8; 188];
+    packet[0] = 0x47;
+    packet[1] = 0x1F;
+    packet[2] = 0xFF;
+    packet[3] = 0x10;
+    packet
+};
 const MAX_CONCURRENT_STREAM_HANDLERS: usize = 8;
 
 /// The checked-in, video-only synthetic MPEG-2 transport stream.
@@ -92,6 +105,11 @@ pub(crate) enum FakeStreamBody {
     /// branch serves, reached through a configured lineup row so a present
     /// channel can deliberately present a missing stream.
     NotFound,
+    /// Accept the stream with `200 OK`, then send one MPEG-TS null packet
+    /// about every 100 ms until the client disconnects: bytes keep arriving,
+    /// but they carry no program and decode to nothing, like a tuner that
+    /// never locks.
+    NullTrickle,
 }
 
 /// One channel row served through `/lineup.json` and `/auto/v<guide_number>`.
@@ -112,6 +130,9 @@ pub(crate) struct FakeChannelSpec {
 pub(crate) enum StreamEventKind {
     /// The handler parsed a stream request path.
     Connected,
+    /// The handler answered `503 Service Unavailable`, because every tuner
+    /// was serving a stream. `Closed` still follows.
+    Busy,
     /// The handler finished serving the connection.
     Closed,
 }
@@ -213,10 +234,15 @@ impl FakeHdhrDevice {
             let connection_events = Arc::clone(&events);
             let workers = Arc::clone(&stream_workers);
             let channels = channels.to_vec();
+            let tuners = Arc::new(Tuners {
+                count: usize::from(tuner_count),
+                in_use: AtomicUsize::new(0),
+            });
             thread::spawn(move || {
                 accept_stream_connections(
                     &stream_listener,
                     &channels,
+                    &tuners,
                     &connection_events,
                     &workers,
                     &stop,
@@ -365,6 +391,10 @@ fn serve_metadata_request(
     paths: &Mutex<Vec<String>>,
     stop: &Arc<AtomicBool>,
 ) {
+    // Accepted from a nonblocking listener: see serve_stream_connection.
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
     let _ = stream.set_read_timeout(Some(METADATA_REQUEST_DEADLINE));
     let request = read_request(stream, METADATA_REQUEST_DEADLINE, stop);
     let Some(path) = request_path(&request) else {
@@ -384,9 +414,44 @@ fn serve_metadata_request(
     let _ = stream.flush();
 }
 
+/// The device's tuners: how many there are and how many serve a stream.
+struct Tuners {
+    count: usize,
+    in_use: AtomicUsize,
+}
+
+impl Tuners {
+    /// Take a free tuner for one stream, or `None` when all are in use.
+    fn claim(self: &Arc<Self>) -> Option<TunerClaim> {
+        let mut in_use = self.in_use.load(Ordering::Acquire);
+        while in_use < self.count {
+            match self.in_use.compare_exchange_weak(
+                in_use,
+                in_use + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(TunerClaim(Arc::clone(self))),
+                Err(current) => in_use = current,
+            }
+        }
+        None
+    }
+}
+
+/// One tuner serving one stream, freed when dropped.
+struct TunerClaim(Arc<Tuners>);
+
+impl Drop for TunerClaim {
+    fn drop(&mut self) {
+        self.0.in_use.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 fn accept_stream_connections(
     listener: &TcpListener,
     channels: &[FakeChannelSpec],
+    tuners: &Arc<Tuners>,
     events: &Arc<Mutex<Vec<StreamEvent>>>,
     workers: &Arc<Mutex<Vec<JoinHandle<()>>>>,
     stop: &Arc<AtomicBool>,
@@ -404,10 +469,12 @@ fn accept_stream_connections(
                 let handler_events = Arc::clone(events);
                 let handler_live = Arc::clone(&live_handlers);
                 let handler_channels = channels.to_vec();
+                let handler_tuners = Arc::clone(tuners);
                 let handler = thread::spawn(move || {
                     serve_stream_connection(
                         stream,
                         &handler_channels,
+                        &handler_tuners,
                         &handler_events,
                         &handler_stop,
                     );
@@ -429,9 +496,16 @@ fn accept_stream_connections(
 fn serve_stream_connection(
     mut stream: TcpStream,
     channels: &[FakeChannelSpec],
+    tuners: &Arc<Tuners>,
     events: &Mutex<Vec<StreamEvent>>,
     stop: &AtomicBool,
 ) {
+    // The listener polls for stop without blocking. Windows and macOS give an
+    // accepted socket that mode (Linux does not), so the read timeouts below
+    // would never apply. Every handler blocks.
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
     let _ = stream.set_read_timeout(Some(STREAM_READ_TIMEOUT));
     let _ = stream.set_write_timeout(Some(STREAM_WRITE_TIMEOUT));
     let request = read_request(&mut stream, STREAM_REQUEST_DEADLINE, stop);
@@ -444,14 +518,27 @@ fn serve_stream_connection(
         .iter()
         .find(|spec| format!("/auto/v{}", spec.guide_number) == path)
     {
-        match spec.body {
-            FakeStreamBody::FixtureOnce => serve_fixture_once(&mut stream, stop),
-            FakeStreamBody::FixtureRepeat => serve_fixture_repeat(&mut stream, stop),
-            FakeStreamBody::NotFound => {
-                let bytes = response("404 Not Found", &[("Content-Length", "0".to_owned())], b"");
-                let _ = stream.write_all(&bytes);
-                let _ = stream.flush();
+        if matches!(spec.body, FakeStreamBody::NotFound) {
+            let bytes = response("404 Not Found", &[("Content-Length", "0".to_owned())], b"");
+            let _ = stream.write_all(&bytes);
+            let _ = stream.flush();
+        } else if let Some(_tuner) = tuners.claim() {
+            // The claim ends with this block, before `Closed` is recorded.
+            match spec.body {
+                FakeStreamBody::FixtureOnce => serve_fixture_once(&mut stream, stop),
+                FakeStreamBody::FixtureRepeat => serve_fixture_repeat(&mut stream, stop),
+                FakeStreamBody::NullTrickle => serve_null_trickle(&mut stream, stop),
+                FakeStreamBody::NotFound => {}
             }
+        } else {
+            record_event(events, &path, StreamEventKind::Busy);
+            let bytes = response(
+                "503 Service Unavailable",
+                &[("Content-Length", "0".to_owned())],
+                b"",
+            );
+            let _ = stream.write_all(&bytes);
+            let _ = stream.flush();
         }
     } else {
         let bytes = response("404 Not Found", &[("Content-Length", "0".to_owned())], b"");
@@ -517,6 +604,27 @@ fn serve_fixture_repeat(stream: &mut TcpStream, stop: &AtomicBool) {
             }
         }
         thread::sleep(REPEAT_PACE);
+    }
+}
+
+fn serve_null_trickle(stream: &mut TcpStream, stop: &AtomicBool) {
+    let head = response("200 OK", &[("Content-Type", "video/mpeg".to_owned())], b"");
+    if stream.write_all(&head).is_err() || stream.flush().is_err() {
+        return;
+    }
+
+    // Each read waits out the 100 ms read timeout unless the client closed.
+    let mut scratch = [0_u8; 256];
+    while !stop.load(Ordering::Acquire) {
+        if stream.write_all(&NULL_TS_PACKET).is_err() || stream.flush().is_err() {
+            return;
+        }
+        match stream.read(&mut scratch) {
+            Ok(0) => return,
+            Ok(_) => {}
+            Err(error) if is_timeout(&error) => {}
+            Err(_) => return,
+        }
     }
 }
 
@@ -879,6 +987,138 @@ mod tests {
     }
 
     #[test]
+    fn null_trickle_stream_sends_only_null_packets_slowly_until_the_client_disconnects() {
+        let device = FakeHdhrDevice::start(
+            1,
+            &[FakeChannelSpec {
+                guide_number: "4.1",
+                guide_name: "FAKE TRICKLE",
+                drm: false,
+                body: FakeStreamBody::NullTrickle,
+            }],
+        );
+
+        let mut stream =
+            TcpStream::connect(STREAM_TARGET).expect("connect to the fake stream server");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("bound the test client read");
+        stream
+            .write_all(b"GET /auto/v4.1 HTTP/1.1\r\nHost: 127.0.0.1:5004\r\n\r\n")
+            .expect("send the stream request");
+
+        let head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: video/mpeg\r\n\r\n";
+        let started = Instant::now();
+        let wanted = head.len() + 3 * NULL_TS_PACKET.len();
+        let received = read_until(&mut stream, wanted, Duration::from_secs(10));
+        assert_eq!(received.len(), wanted);
+        assert!(
+            started.elapsed() >= Duration::from_millis(150),
+            "three packets take at least two read timeouts"
+        );
+        assert!(received.starts_with(head.as_bytes()));
+        for packet in received[head.len()..].chunks(NULL_TS_PACKET.len()) {
+            assert_eq!(packet, NULL_TS_PACKET);
+        }
+        assert_eq!(&NULL_TS_PACKET[..4], &[0x47, 0x1F, 0xFF, 0x10]);
+
+        drop(stream);
+        let observed = device.wait_for_stream_events(Duration::from_secs(5), |events| {
+            events
+                .iter()
+                .any(|event| event.path == "/auto/v4.1" && event.kind == StreamEventKind::Closed)
+        });
+        assert!(observed);
+    }
+
+    #[test]
+    fn a_stream_beyond_the_tuner_count_is_refused_busy_until_a_tuner_is_free() {
+        let device = FakeHdhrDevice::start(
+            1,
+            &[
+                FakeChannelSpec {
+                    guide_number: "7.1",
+                    guide_name: "FAKE REPEAT",
+                    drm: false,
+                    body: FakeStreamBody::FixtureRepeat,
+                },
+                FakeChannelSpec {
+                    guide_number: "9.1",
+                    guide_name: "FAKE MISSING",
+                    drm: false,
+                    body: FakeStreamBody::NotFound,
+                },
+            ],
+        );
+        let head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: video/mpeg\r\n\r\n";
+        let busy: &[u8] =
+            b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+        let open = |path: &str| {
+            let mut stream =
+                TcpStream::connect(STREAM_TARGET).expect("connect to the fake stream server");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("bound the test client read");
+            write!(
+                stream,
+                "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:5004\r\n\r\n"
+            )
+            .expect("send the stream request");
+            stream
+        };
+
+        let mut first = open("/auto/v7.1");
+        let received = read_until(&mut first, head.len(), Duration::from_secs(10));
+        assert_eq!(
+            received,
+            head.as_bytes(),
+            "the one tuner serves the first stream"
+        );
+
+        // Every tuner is serving, so the same or another channel is refused,
+        // while a missing channel, which needs no tuner, is still a 404.
+        for path in ["/auto/v7.1", "/auto/v7.1"] {
+            let mut refused = open(path);
+            let received = read_until(&mut refused, busy.len() + 1, Duration::from_secs(10));
+            assert_eq!(received, busy);
+        }
+        let mut missing = open("/auto/v9.1");
+        let received = read_until(&mut missing, 64, Duration::from_secs(10));
+        assert!(received.starts_with(b"HTTP/1.1 404 Not Found\r\n"));
+        assert!(
+            device.wait_for_stream_events(Duration::from_secs(5), |events| {
+                events
+                    .iter()
+                    .filter(|event| event.kind == StreamEventKind::Closed)
+                    .count()
+                    == 3
+            })
+        );
+        let events = device.stream_events();
+        let busy_events: Vec<_> = events
+            .iter()
+            .filter(|event| event.kind == StreamEventKind::Busy)
+            .map(|event| event.path.as_str())
+            .collect();
+        assert_eq!(busy_events, ["/auto/v7.1", "/auto/v7.1"]);
+
+        // Once the device has seen the first stream close, its tuner is free.
+        drop(first);
+        assert!(
+            device.wait_for_stream_events(Duration::from_secs(5), |events| {
+                events
+                    .iter()
+                    .filter(|event| event.kind == StreamEventKind::Closed)
+                    .count()
+                    == 4
+            })
+        );
+        let mut again = open("/auto/v7.1");
+        let received = read_until(&mut again, head.len(), Duration::from_secs(10));
+        assert_eq!(received, head.as_bytes());
+    }
+
+    #[test]
     fn second_fake_device_id_is_checksum_valid_and_distinct() {
         assert!(DeviceId::new(SECOND_FAKE_DEVICE_ID).is_ok());
         assert_ne!(SECOND_FAKE_DEVICE_ID, FAKE_DEVICE_ID);
@@ -930,12 +1170,16 @@ mod tests {
         assert_eq!(events[1].kind, StreamEventKind::Closed);
     }
 
+    /// Read exactly `wanted` bytes, or fewer if the server closes or the
+    /// deadline passes. TCP keeps no write boundaries, so a late read can find
+    /// several writes waiting, and no read asks for more than is still wanted.
     fn read_until(stream: &mut TcpStream, wanted: usize, timeout: Duration) -> Vec<u8> {
         let deadline = Instant::now() + timeout;
         let mut received = Vec::with_capacity(wanted);
         let mut buffer = [0_u8; 4_096];
         while received.len() < wanted && Instant::now() < deadline {
-            match stream.read(&mut buffer) {
+            let limit = (wanted - received.len()).min(buffer.len());
+            match stream.read(&mut buffer[..limit]) {
                 Ok(0) => break,
                 Ok(count) => received.extend_from_slice(&buffer[..count]),
                 Err(error) if is_timeout(&error) => {}

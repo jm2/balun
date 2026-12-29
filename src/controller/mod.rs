@@ -5,10 +5,16 @@ mod network;
 mod remembered;
 mod resolution;
 mod runtime;
+mod settle;
 mod state;
 
 pub use handoff::{StreamHandoff, StreamHandoffError, StreamHandoffReceiver, StreamSelection};
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    windows
+))]
 pub use network::NativeNetworkChangeSource;
 pub use network::{NetworkChangeSource, NetworkSubscription, UnavailableNetworkChangeSource};
 pub use remembered::{ExactSearchOutcome, ExactTargetTracker, RediscoveryQueue, RediscoveryStep};
@@ -19,6 +25,7 @@ pub use runtime::{
     DEFAULT_COMMAND_CAPACITY, DiscoveryFuture, DiscoveryService, MAX_COMMAND_CAPACITY,
     MAX_EXACT_DISCOVERY_TARGETS_PER_SESSION, MAX_RETAINED_SUBNET_SEARCHES, SubnetDiscoveryFuture,
 };
+pub use settle::{CHANNEL_STEP_SETTLE, ChannelStepper, SettleWindow};
 pub use state::{
     ApplicationSnapshot, ChannelSummary, DeviceSummary, DiscoveryFailure, DiscoveryIncomplete,
     DiscoveryKind, DiscoveryState, DiscoveryStatus, ExactSearchTicket, LineupFailure,

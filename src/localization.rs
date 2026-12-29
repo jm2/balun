@@ -7,13 +7,20 @@
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
+pub mod channel_sidebar;
+pub mod channel_switching;
+pub mod cli;
 pub mod controls;
+#[cfg(test)]
+mod desktop_entry;
 pub mod device_dialogs;
+pub mod device_sidebar;
 #[cfg(feature = "playback")]
 pub mod playback_failure;
 #[cfg(feature = "playback")]
 pub mod playback_startup;
 pub mod playback_status;
+pub mod plural;
 pub mod subnet_search;
 
 // Keep the generated initializer isolated as the catalogs grow. Like Tributary,
@@ -161,7 +168,7 @@ pub fn settings_unavailable_notice() -> Cow<'static, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     fn placeholders(text: &str) -> BTreeSet<&str> {
         text.split("%{")
@@ -177,6 +184,29 @@ mod tests {
                 name
             })
             .collect()
+    }
+
+    /// Every CLDR cardinal category name, reserved as a key's last segment.
+    /// Catalogs may use only those [`plural::categories`] allows.
+    const PLURAL_FORMS: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
+
+    type CountedForms<'a> = BTreeMap<&'a str, BTreeSet<&'a str>>;
+
+    /// Split a catalog into ordinary keys and counted messages with their forms.
+    fn split_counted(messages: &BTreeMap<String, String>) -> (BTreeSet<&str>, CountedForms<'_>) {
+        let mut plain = BTreeSet::new();
+        let mut counted = CountedForms::new();
+        for key in messages.keys() {
+            match key.rsplit_once('.') {
+                Some((message, form)) if PLURAL_FORMS.contains(&form) => {
+                    counted.entry(message).or_default().insert(form);
+                }
+                _ => {
+                    plain.insert(key.as_str());
+                }
+            }
+        }
+        (plain, counted)
     }
 
     #[test]
@@ -252,17 +282,37 @@ mod tests {
         );
         let english = &locales["en"];
         assert!(!english.is_empty());
+        let (english_plain, english_counted) = split_counted(english);
+        assert!(!english_counted.is_empty());
         for (locale, messages) in &locales {
+            // Ordinary keys match English exactly; a counted message carries
+            // exactly the plural forms its language uses.
+            let (plain, counted) = split_counted(messages);
+            assert_eq!(plain, english_plain, "{locale}");
             assert_eq!(
-                messages.keys().collect::<Vec<_>>(),
-                english.keys().collect::<Vec<_>>(),
+                counted.keys().collect::<Vec<_>>(),
+                english_counted.keys().collect::<Vec<_>>(),
                 "{locale}"
             );
+            let expected_forms = plural::categories(locale)
+                .iter()
+                .map(|category| category.name())
+                .collect::<BTreeSet<_>>();
+            for (message, forms) in &counted {
+                assert_eq!(forms, &expected_forms, "{locale}: {message}");
+            }
             for (key, text) in messages {
                 assert!(!text.trim().is_empty(), "{locale}: {key}");
+                // Every form of a counted message has English `other`'s placeholders.
+                let english_key = match key.rsplit_once('.') {
+                    Some((message, form)) if PLURAL_FORMS.contains(&form) => {
+                        format!("{message}.other")
+                    }
+                    _ => key.clone(),
+                };
                 assert_eq!(
                     placeholders(text),
-                    placeholders(&english[key]),
+                    placeholders(&english[&english_key]),
                     "{locale}: {key}"
                 );
                 assert_eq!(

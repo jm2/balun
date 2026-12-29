@@ -5,6 +5,121 @@ app:
   main_menu: "Menu główne"
   description: "Lekki, wieloplatformowy odtwarzacz telewizji na żywo z HDHomeRun"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "Użycie:"
+  usage: |-
+    Bez argumentów wykonywane jest zwykłe wykrywanie przez interfejsy lokalne.
+    --inspect pobiera też ograniczone metadane urządzenia i liczby kanałów; nigdy
+    nie uruchamia strumienia ani nie zajmuje tunera.
+    --approved-range przeszukuje jedną kanoniczną podsieć RFC 1918, od /23 do /32,
+    i stanowi potwierdzenie tej podsieci i jej budżetu żądań dla tego wywołania:
+    najwyżej 510 adresów, po dwa żądania na adres, 64 żądania na sekundę,
+    30 sekund. Ścieżkę wybiera bieżący routing systemu. Wymaga obserwacji zmian
+    sieci, zatrzymuje się, gdy sieć się zmieni, i nigdy nie jest powtarzane.
+    Jedno wywołanie przyjmuje najwyżej 32 akcje i jeden zatwierdzony zakres.
+    --target stosuje reguły adresów unicast i ograniczony budżet odpowiedzi
+    aplikacji desktopowej.
+  error: "Błąd: %{message}"
+  missing_target: "--target wymaga adresu IP"
+  missing_range: "--approved-range wymaga prywatnego CIDR IPv4"
+  duplicate_range: "w jednym wywołaniu dozwolony jest tylko jeden zatwierdzony zakres"
+  unknown_option: "nieznana opcja %{option}"
+  too_many_actions:
+    one: "za dużo akcji; na jedno wywołanie dozwolona jest najwyżej %{count} akcja"
+    few: "za dużo akcji; na jedno wywołanie dozwolone są najwyżej %{count} akcje"
+    many: "za dużo akcji; na jedno wywołanie dozwolonych jest najwyżej %{count} akcji"
+    other: "za dużo akcji; na jedno wywołanie dozwolone jest najwyżej %{count} akcji"
+  invalid_target: "nieprawidłowy adres docelowy %{value}: %{reason}"
+  target_empty: "wpisz liczbowy adres IPv4 lub IPv6"
+  target_too_long:
+    one: "adres jest za długi; może mieć najwyżej %{count} bajt"
+    few: "adres jest za długi; może mieć najwyżej %{count} bajty"
+    many: "adres jest za długi; może mieć najwyżej %{count} bajtów"
+    other: "adres jest za długi; może mieć najwyżej %{count} bajta"
+  target_control_character: "adres zawiera niedozwolony znak sterujący"
+  target_syntax: "wpisz adres bez nazwy hosta, adresu URL, zakresu CIDR ani portu"
+  target_unicast: "adres musi być użytecznym adresem unicast"
+  target_ipv4_mapped: "adresy IPv6 mapowane na IPv4 nie są obsługiwane; wpisz bezpośrednio adres IPv4"
+  target_link_local: >-
+    lokalny dla łącza IPv6 wymaga dostępu do urządzenia z identyfikatorem strefy, który nie jest jeszcze obsługiwany;
+    użyj IPv4 lub IPv6 bez identyfikatora strefy
+  target_scoped: >-
+    dostęp do urządzenia przez IPv6 z identyfikatorem strefy nie jest jeszcze obsługiwany; użyj IPv4 lub IPv6 bez
+    identyfikatora strefy
+  invalid_range: "nieprawidłowy zatwierdzony zakres %{value}: %{reason}"
+  range_syntax: "wpisz jedną kanoniczną podsieć IPv4 w notacji CIDR"
+  range_noncanonical: "wpisz adres sieci bez bitów hosta i bez alternatywnego zapisu"
+  range_too_wide: "wpisz podsieć od /23 do /32"
+  range_not_private: "wpisz podsieć leżącą w całości w prywatnej przestrzeni adresów RFC 1918"
+  observation_unavailable: "wyszukiwanie w podsieci wymaga obserwacji zmian sieci, która jest niedostępna"
+  observation_timeout: "obserwacja zmian sieci nie była gotowa w ciągu %{limit}"
+  subnet_cancelled: "wyszukiwanie w podsieci anulowano przed rozpoczęciem"
+  subnet_stale: "sieć zmieniła się po potwierdzeniu wyszukiwania w podsieci"
+  subnet_busy: "w tym procesie trwa już inne wyszukiwanie w podsieci"
+  subnet_request: "nie udało się zakodować żądania wykrywania"
+  subnet_interfaces: >-
+    nie udało się odczytać lokalnych interfejsów sieciowych, więc nie można wykluczyć adresów rozgłoszeniowych
+  subnet_scope: >-
+    wyszukiwanie w podsieci: %{subnet} (tak jak wpisano); adresy: %{candidates}; budżet żądań wychodzących: %{budget};
+    ścieżkę wybiera bieżący routing systemu
+  subnet_complete: "wyszukiwanie w podsieci zakończone; %{sent}; %{refused}"
+  subnet_stopped: "wyszukiwanie w podsieci niezakończone: %{reason}; %{sent}; %{refused}"
+  requests_sent:
+    one: "%{count} wysłane żądanie wychodzące"
+    few: "%{count} wysłane żądania wychodzące"
+    many: "%{count} wysłanych żądań wychodzących"
+    other: "%{count} wysłanego żądania wychodzącego"
+  requests_refused:
+    one: "%{count} żądanie odrzucone przez system i niepowtórzone"
+    few: "%{count} żądania odrzucone przez system i niepowtórzone"
+    many: "%{count} żądań odrzuconych przez system i niepowtórzonych"
+    other: "%{count} żądania odrzuconego przez system i niepowtórzonego"
+  subnet_incomplete: "wyszukiwanie w podsieci niezakończone: %{reason}"
+  incomplete_deadline: "upłynął limit 30 sekund"
+  incomplete_device_limit: "osiągnięto limit 64 urządzeń"
+  incomplete_network_changed: "sieć się zmieniła"
+  incomplete_cancelled: "zostało anulowane"
+  incomplete_unprobed: "nie udało się sprawdzić niektórych adresów"
+  discovery_failed: "wykrywanie nie powiodło się: %{error}"
+  discovery_cancelled: "wykrywanie anulowano"
+  inspection_registry: "nie udało się utworzyć rejestru inspekcji urządzeń: %{error}"
+  inspection_cancelled: "inspekcję urządzeń anulowano"
+  inspection_deadline: "inspekcja urządzeń przekroczyła limit czasu raportu wynoszący %{deadline}"
+  inspection_report_limit: "raport inspekcji przekracza limit dla %{field}: %{actual}, maksimum %{maximum}"
+  inspection_failed: "inspekcja nie powiodła się dla %{failed} %{devices}"
+  of_discovered_devices:
+    one: "z %{count} wykrytego urządzenia"
+    few: "z %{count} wykrytych urządzeń"
+    many: "z %{count} wykrytych urządzeń"
+    other: "z %{count} wykrytego urządzenia"
+  no_tuners: "nie znaleziono tunerów HDHomeRun"
+  inspection_no_locator: "problem z inspekcją: %{device} nie ma obecnie obsługiwanego lokalizatora HTTP"
+  inspection_locators_failed: >-
+    problem z inspekcją: inspekcja %{device} nie powiodła się na żadnym obsługiwanym lokalizatorze HTTP; %{tried}
+  locators_tried:
+    one: "%{count} wypróbowany lokalizator"
+    few: "%{count} wypróbowane lokalizatory"
+    many: "%{count} wypróbowanych lokalizatorów"
+    other: "%{count} wypróbowanego lokalizatora"
+
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Odtwarzacz telewizji na żywo"
+  summary: "Lekki, wieloplatformowy odtwarzacz telewizji na żywo z HDHomeRun"
+  keywords: "HDHomeRun;TV;Telewizja;Tuner;Antena;ATSC;Na żywo;"
+  description: >-
+    Balun znajduje tunery HDHomeRun w Twojej sieci, utrzymuje osobną listę kanałów dla każdego urządzenia i odtwarza
+    niechronione kanały za pomocą GStreamera. To odtwarzacz, a nie nagrywarka: nie ma nagrywania, przesunięcia czasowego
+    ani administrowania tunerami.
+  feature_discovery: "Wykrywa tunery w sieci lokalnej i zapamiętuje tunery dodane przez adres"
+  feature_lineups: "Pokazuje jedną listę kanałów na urządzenie, z oznaczeniami ulubionych, HD i chronionych"
+  feature_playback: "Odtwarza telewizję na żywo z przyciskami zatrzymania, głośności, wyciszenia i pełnego ekranu"
+  feature_privacy: "Komunikuje się tylko z Twoimi tunerami: bez wykrywania w chmurze, kont i telemetrii"
+
 navigation:
   devices: "Urządzenia"
   channels: "Kanały"
@@ -79,6 +194,20 @@ device_dialogs:
   remembered: "Zapamiętano urządzenie."
   remembered_session: "Zapamiętano urządzenie tylko na czas tej sesji; ustawienia są tylko do odczytu."
   remember_unavailable: "Nie można zapamiętać adresu tego urządzenia."
+  find_searching: "Wyszukiwanie urządzenia HDHomeRun pod wpisanym adresem."
+  find_busy_address: "Balun jest zajęty; za chwilę spróbuj ponownie podać adres urządzenia."
+  find_busy_name: "Balun jest zajęty; za chwilę spróbuj ponownie podać nazwę urządzenia."
+  find_found: "Znaleziono urządzenie HDHomeRun."
+  find_replaced: "Wyszukiwanie urządzenia według adresu zostało zastąpione przed ukończeniem."
+  find_no_reply: "Nie otrzymano prawidłowej odpowiedzi HDHomeRun z wpisanego adresu."
+  find_address_limit: "W tej sesji osiągnięto limit adresów urządzeń."
+  find_failed: "Wyszukiwanie urządzenia według adresu nie powiodło się."
+  find_stopped: "Wyszukiwanie urządzenia według adresu zostało zatrzymane."
+  resolution_busy: "Rozpoznawanie nazw jest zajęte. Użyj adresu IP lub spróbuj ponownie później."
+  resolution_timeout: "Przekroczono czas rozpoznawania nazwy urządzenia."
+  resolution_failed: "Nie udało się rozpoznać nazwy urządzenia."
+  resolution_no_address: "Nazwa urządzenia nie ma żadnego użytecznego adresu unicast."
+  shutting_down: "Balun jest zamykany."
 
 subnet_search:
   button: "Przeszukaj podsieć"
@@ -98,9 +227,14 @@ subnet_search:
   forget: "Zapomnij podsieć"
   confirm_heading: "Przeszukać %{subnet}?"
   confirm_body: >-
-    Wpisano %{subnet}. Adresy: %{candidates}. Budżet żądań wychodzących: najwyżej %{requests}, 64 na sekundę, przez
-    maksymalnie 30 sekund. Ścieżkę wybiera bieżący routing sieciowy systemu. Budżet ogranicza to, co wysyła Balun, a nie
-    to, co dostarczają routery.
+    Wpisano %{subnet}. Adresy: %{candidates}. Budżet żądań wychodzących: %{budget}, 64 na sekundę, przez maksymalnie
+    30 sekund. Ścieżkę wybiera bieżący routing sieciowy systemu. Budżet ogranicza to, co wysyła Balun, a nie to, co
+    dostarczają routery.
+  at_most_requests:
+    one: "najwyżej %{count} żądanie"
+    few: "najwyżej %{count} żądania"
+    many: "najwyżej %{count} żądań"
+    other: "najwyżej %{count} żądania"
   search: "Szukaj"
   searching: "Przeszukiwanie potwierdzonej podsieci w poszukiwaniu urządzeń HDHomeRun."
   busy: "Balun jest zajęty; spróbuj przeszukać podsieć ponownie za chwilę."
@@ -136,6 +270,99 @@ subnet_search:
   banner_unavailable: "Wyszukiwanie w podsieci jest teraz niedostępne."
   banner_failed: "Wyszukiwanie w podsieci nie powiodło się."
 
+channel_sidebar:
+  lineup: "Lista kanałów"
+  loading: "Wczytywanie listy kanałów"
+  search_placeholder: "Szukaj kanałów (%{shortcut})"
+  search_shortcut: "Ctrl+F"
+  search_tooltip: "Szukaj kanałów według numeru lub nazwy"
+  search: "Szukaj kanałów"
+  favorites_only: "Pokaż tylko ulubione kanały"
+  reload: "Wczytaj kanały ponownie"
+  favorite: "Ulubiony kanał"
+  protected: "Kanał chroniony"
+  hd_badge: "HD"
+  high_definition: "Wysoka rozdzielczość"
+  row: "%{number}, %{name}"
+  row_with_details: "%{number}, %{name}, %{details}"
+  detail_separator: ", "
+  favorite_detail: "ulubiony"
+  protected_detail: "chroniony"
+  high_definition_detail: "wysoka rozdzielczość"
+  unselected_title: "Wybierz urządzenie"
+  unselected: "Tutaj pojawią się kanały wybranego urządzenia HDHomeRun."
+  loading_title: "Wczytywanie kanałów"
+  loading_status: "Odczytywanie listy kanałów wybranego urządzenia."
+  empty_title: "Brak dostępnych kanałów"
+  empty: "Wybrane urządzenie zwróciło pustą listę kanałów."
+  failed_title: "Nie udało się wczytać kanałów"
+  no_locator: "Wybrane urządzenie nie ma obsługiwanego, osiągalnego adresu."
+  unreachable: "Nie udało się połączyć z wybranym urządzeniem."
+  identity_mismatch: "Urządzenie, które odpowiedziało, nie jest wybranym urządzeniem HDHomeRun."
+  invalid_metadata: "Wybrane urządzenie zwróciło nieprawidłowe metadane."
+  invalid_lineup: "Wybrane urządzenie zwróciło nieprawidłową listę kanałów."
+  internal: "Wczytywanie kanałów zatrzymało się z powodu błędu wewnętrznego."
+  no_match_title: "Brak pasujących kanałów"
+  no_favorite_match: "Żaden ulubiony kanał nie pasuje do wyszukiwania."
+  no_favorites: "Wybrane urządzenie nie ma ulubionych kanałów."
+  no_match: "Żaden numer ani nazwa kanału nie pasuje do wyszukiwania."
+
+channel_switching:
+  next: "Następny kanał"
+  previous: "Poprzedni kanał"
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} tuner"
+    few: "%{count} tunery"
+    many: "%{count} tunerów"
+    other: "%{count} tunera"
+  address_count:
+    one: "%{count} adres"
+    few: "%{count} adresy"
+    many: "%{count} adresów"
+    other: "%{count} adresu"
+  devices: "Urządzenia HDHomeRun"
+  discovering: "Wyszukiwanie urządzeń"
+  refresh_tooltip: "Odśwież urządzenia (%{shortcut})"
+  refresh: "Odśwież urządzenia"
+  stop: "Zatrzymaj wyszukiwanie urządzeń"
+  device: "Urządzenie HDHomeRun"
+  detail_separator: " · "
+  row_with_details: "%{title}, %{details}"
+  banner_exact_reply: "Otrzymano odpowiedź urządzenia HDHomeRun."
+  banner_exact_none: "Nie otrzymano prawidłowej odpowiedzi HDHomeRun."
+  banner_address_limit: "Osiągnięto limit adresów urządzeń w tej sesji."
+  banner_exact_failed: "Wyszukiwanie urządzenia według adresu nie powiodło się."
+  banner_local_none: "Nie otrzymano żadnych prawidłowych odpowiedzi HDHomeRun."
+  banner_local_failed: "Lokalne wyszukiwanie urządzeń nie powiodło się."
+  banner_devices_removed: "Sieć się zmieniła; usunięto urządzenia, które utraciły wszystkie adresy."
+  banner_addresses_dropped: "Sieć się zmieniła; odrzucono nieaktualne adresy urządzeń."
+  exact_stopped_title: "Wyszukiwanie urządzenia zatrzymane"
+  exact_stopped: "Nie trwa żadne zapytanie wykrywania według adresu."
+  exact_searching_title: "Wyszukiwanie urządzenia HDHomeRun"
+  exact_searching: "Oczekiwanie na odpowiedź z wpisanego adresu."
+  exact_ready_title: "Otrzymano odpowiedź urządzenia"
+  exact_ready: "Zapytanie wykrywania według adresu zostało ukończone."
+  exact_none_title: "Nie otrzymano prawidłowej odpowiedzi HDHomeRun"
+  exact_none: "Sprawdź, czy wpisany adres jest osiągalny, a następnie spróbuj ponownie."
+  local_searching_title: "Wyszukiwanie urządzeń HDHomeRun"
+  local_searching: "Oczekiwanie na odpowiedzi z tej sieci lokalnej."
+  local_none_title: "Nie znaleziono urządzeń HDHomeRun"
+  local_none: "Sprawdź, czy tuner jest osiągalny, a następnie odśwież ponownie."
+  local_ignored: "Nie znaleziono użytecznego tunera; co najmniej jedną odpowiedź zignorowano."
+  local_no_reply_title: "Nie otrzymano prawidłowych odpowiedzi HDHomeRun"
+  exact_failed_title: "Wyszukiwanie urządzenia nie powiodło się"
+  failed_title: "Wykrywanie urządzeń nie powiodło się"
+  idle_title: "Brak urządzeń HDHomeRun"
+  idle: "Wybierz Odśwież urządzenia, aby przeszukać sieć lokalną."
+  interfaces: "Balun nie mógł sprawdzić interfejsów sieciowych tego komputera."
+  exact_interfaces: "Nie udało się ukończyć wyszukiwania urządzenia według adresu."
+  local_network: "Nie udało się ukończyć lokalnego wyszukiwania."
+  exact_network: "Nie udało się ukończyć zapytania wykrywania według adresu."
+  address_limit: "Ta sesja osiągnęła limit różnych adresów urządzeń."
+  internal: "Wykrywanie urządzeń zatrzymało się z powodu błędu wewnętrznego."
+
 failure:
   busy_title: "Brak dostępnego tunera"
   busy_description: >-
@@ -167,6 +394,11 @@ failure:
   protected_description: >-
     Kanał %{channel} na urządzeniu %{device} jest chroniony i nie można go odtworzyć. Wyszukiwanie urządzeń
     i przeglądanie listy kanałów pozostają dostępne.
+  no_media_title: "Nie odebrano obrazu ani dźwięku"
+  no_media_description: >-
+    Urządzenie %{device} wysłało dane kanału %{channel}, ale nie udało się z nich zdekodować obrazu ani
+    dźwięku. Sygnał może być zbyt słaby albo kanał może nie nadawać. Wyszukiwanie urządzeń i przeglądanie
+    listy kanałów pozostają dostępne.
   internal_title: "Odtwarzanie nie powiodło się"
   internal_description: >-
     Odtwarzanie kanału %{channel} na urządzeniu %{device} zatrzymało się z powodu błędu wewnętrznego.

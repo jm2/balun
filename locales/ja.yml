@@ -5,6 +5,95 @@ app:
   main_menu: "メインメニュー"
   description: "HDHomeRun のライブテレビを視聴できる軽量なクロスプラットフォームプレーヤー"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "使い方："
+  usage: |-
+    引数を指定しない場合は、ローカルインターフェースで通常の検出を行います。
+    --inspect は、制限付きのデバイスメタデータとチャンネル数も取得します。
+    ストリームを開始したり、チューナーを確保したりすることはありません。
+    --approved-range は、/23から/32までの正規化されたRFC 1918サブネットを1つ
+    検索します。この指定が、今回の呼び出しにおけるそのサブネットとリクエスト
+    上限の確認になります。上限は最大510アドレス、各2リクエスト、毎秒64
+    リクエスト、30秒です。経路はシステムの現在のルーティングが選択します。
+    ネットワーク変化の監視が必要で、ネットワークが変化すると停止し、再実行は
+    されません。
+    1回の呼び出しで受け付けるのは、最大32個の操作と1つの承認済み範囲です。
+    --target は、デスクトップ版と同じユニキャストアドレス規則と、制限付きの
+    応答上限を使用します。
+  error: "エラー：%{message}"
+  missing_target: "--target にはIPアドレスが必要です"
+  missing_range: "--approved-range にはプライベートIPv4のCIDRが必要です"
+  duplicate_range: "1回の呼び出しで指定できる承認済み範囲は1つだけです"
+  unknown_option: "不明なオプション %{option}"
+  too_many_actions:
+    other: "操作が多すぎます。1回の呼び出しで受け付ける操作は最大%{count}件です"
+  invalid_target: "無効なターゲットアドレス %{value}：%{reason}"
+  target_empty: "数値形式のIPv4またはIPv6アドレスを入力してください"
+  target_too_long:
+    other: "アドレスが長すぎます。最大%{count}バイトまでです"
+  target_control_character: "アドレスに使用できない制御文字が含まれています"
+  target_syntax: "ホスト名、URL、CIDR範囲、ポートを含まないアドレスを入力してください"
+  target_unicast: "アドレスは使用可能なユニキャストアドレスである必要があります"
+  target_ipv4_mapped: "IPv4射影IPv6アドレスには対応していません。IPv4アドレスを直接入力してください"
+  target_link_local: "リンクローカルIPv6にはゾーン識別子付きのデバイスアクセスが必要ですが、まだ対応していません。IPv4またはゾーン識別子のないIPv6を使用してください"
+  target_scoped: "ゾーン識別子付きIPv6でのデバイスアクセスにはまだ対応していません。IPv4またはゾーン識別子のないIPv6を使用してください"
+  invalid_range: "無効な承認済み範囲 %{value}：%{reason}"
+  range_syntax: "正規化されたIPv4サブネットをCIDR形式で1つ入力してください"
+  range_noncanonical: "ホストビットや別表記を含まないネットワークアドレスを入力してください"
+  range_too_wide: "/23から/32までのサブネットを入力してください"
+  range_not_private: "RFC 1918のプライベートアドレス空間に完全に含まれるサブネットを入力してください"
+  observation_unavailable: "サブネット検索にはネットワーク変化の監視が必要ですが、利用できません"
+  observation_timeout: "ネットワーク変化の監視が%{limit}以内に準備完了になりませんでした"
+  subnet_cancelled: "サブネット検索は開始前にキャンセルされました"
+  subnet_stale: "サブネット検索を確認した後にネットワークが変化しました"
+  subnet_busy: "このプロセスでは別のサブネット検索がすでに実行中です"
+  subnet_request: "検出リクエストをエンコードできませんでした"
+  subnet_interfaces: "ローカルネットワークインターフェースを読み取れなかったため、ブロードキャストアドレスを除外できません"
+  subnet_scope: "サブネット検索：入力どおりの%{subnet}、アドレス数：%{candidates}、送信リクエストの上限：%{budget}。経路はシステムの現在のルーティングが選択します"
+  subnet_complete: "サブネット検索が完了しました。%{sent}、%{refused}"
+  subnet_stopped: "サブネット検索は完了していません：%{reason}。%{sent}、%{refused}"
+  requests_sent:
+    other: "送信リクエスト%{count}件"
+  requests_refused:
+    other: "システムに拒否され再試行しなかったリクエスト%{count}件"
+  subnet_incomplete: "サブネット検索は完了していません：%{reason}"
+  incomplete_deadline: "30秒の期限が切れました"
+  incomplete_device_limit: "64台のデバイス上限に達しました"
+  incomplete_network_changed: "ネットワークが変化しました"
+  incomplete_cancelled: "キャンセルされました"
+  incomplete_unprobed: "一部のアドレスを調べられませんでした"
+  discovery_failed: "検出に失敗しました：%{error}"
+  discovery_cancelled: "検出はキャンセルされました"
+  inspection_registry: "デバイス検査用のレジストリを作成できませんでした：%{error}"
+  inspection_cancelled: "デバイス検査はキャンセルされました"
+  inspection_deadline: "デバイス検査がレポートの期限（%{deadline}）を超えました"
+  inspection_report_limit: "検査レポートが%{field}の上限を超えています：%{actual}（最大%{maximum}）"
+  inspection_failed: "検出された%{devices}のうち%{failed}台の検査に失敗しました"
+  of_discovered_devices:
+    other: "%{count}台のデバイス"
+  no_tuners: "HDHomeRunチューナーが見つかりません"
+  inspection_no_locator: "検査の問題：%{device}には現在対応しているHTTPロケーターがありません"
+  inspection_locators_failed: "検査の問題：%{device}は対応しているすべてのHTTPロケーターで失敗しました。%{tried}"
+  locators_tried:
+    other: "試行したロケーター：%{count}個"
+
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "ライブテレビビューアー"
+  summary: "HDHomeRun のライブテレビを視聴できる軽量なクロスプラットフォームプレーヤー"
+  keywords: "HDHomeRun;TV;テレビ;チューナー;アンテナ;ATSC;ライブ;"
+  description: >-
+    Balun はネットワーク上の HDHomeRun チューナーを見つけ、デバイスごとのチャンネル一覧を分けて管理し、保護されていないチャンネルを GStreamer で再生します。DVR
+    ではなくビューアーなので、録画、タイムシフト、チューナー管理の機能はありません。
+  feature_discovery: "ローカルネットワーク上のチューナーを検出し、アドレスで追加したチューナーを記憶します"
+  feature_lineups: "デバイスごとに 1 つのチャンネル一覧を、お気に入り、HD、保護のバッジ付きで表示します"
+  feature_playback: "停止、音量、ミュート、全画面のコントロールでライブテレビを再生します"
+  feature_privacy: "通信するのは手元のチューナーだけです。クラウド検出、アカウント、テレメトリーはありません"
+
 navigation:
   devices: "デバイス"
   channels: "チャンネル"
@@ -71,6 +160,20 @@ device_dialogs:
   remembered: "デバイスを登録しました。"
   remembered_session: "このセッションでのみデバイスを登録しました。設定は読み取り専用です。"
   remember_unavailable: "このデバイスのアドレスは登録できません。"
+  find_searching: "入力したアドレスでHDHomeRunデバイスを検索しています。"
+  find_busy_address: "Balunは処理中です。しばらくしてからデバイスのアドレスをもう一度お試しください。"
+  find_busy_name: "Balunは処理中です。しばらくしてからデバイス名をもう一度お試しください。"
+  find_found: "HDHomeRunデバイスが見つかりました。"
+  find_replaced: "アドレスによるデバイス検索は、完了前に別の検索に置き換えられました。"
+  find_no_reply: "入力したアドレスから有効なHDHomeRunの応答はありませんでした。"
+  find_address_limit: "このセッションのデバイスアドレスの上限に達しました。"
+  find_failed: "アドレスによるデバイス検索に失敗しました。"
+  find_stopped: "アドレスによるデバイス検索を停止しました。"
+  resolution_busy: "名前解決が混み合っています。IPアドレスを使用するか、後でもう一度お試しください。"
+  resolution_timeout: "デバイス名の解決がタイムアウトしました。"
+  resolution_failed: "デバイス名を解決できませんでした。"
+  resolution_no_address: "デバイス名に使用できるユニキャストアドレスがありません。"
+  shutting_down: "Balunを終了しています。"
 
 subnet_search:
   button: "サブネットを検索"
@@ -88,8 +191,10 @@ subnet_search:
   forget: "サブネットの登録を解除"
   confirm_heading: "%{subnet}を検索しますか？"
   confirm_body: >-
-    入力したサブネット：%{subnet}。アドレス数：%{candidates}。送信リクエストの上限：最大%{requests}件、毎秒64件、最長30秒。経路はシステムの現在のネットワークルーティングが選択します。
+    入力したサブネット：%{subnet}。アドレス数：%{candidates}。送信リクエストの上限：%{budget}、毎秒64件、最長30秒。経路はシステムの現在のネットワークルーティングが選択します。
     この上限はBalunが送信する量を制限するもので、ルーターが配送する量ではありません。
+  at_most_requests:
+    other: "最大%{count}件"
   search: "検索"
   searching: "確認したサブネットでHDHomeRunデバイスを検索しています。"
   busy: "Balunは処理中です。しばらくしてからもう一度サブネットを検索してください。"
@@ -123,6 +228,93 @@ subnet_search:
   banner_unavailable: "サブネット検索は現在利用できません。"
   banner_failed: "サブネット検索に失敗しました。"
 
+channel_sidebar:
+  lineup: "チャンネル一覧"
+  loading: "チャンネル一覧を読み込み中"
+  search_placeholder: "チャンネルを検索（%{shortcut}）"
+  search_shortcut: "Ctrl+F"
+  search_tooltip: "番号または名前でチャンネルを検索"
+  search: "チャンネルを検索"
+  favorites_only: "お気に入りのチャンネルのみ表示"
+  reload: "チャンネルを再読み込み"
+  favorite: "お気に入りのチャンネル"
+  protected: "保護されたチャンネル"
+  hd_badge: "HD"
+  high_definition: "ハイビジョン"
+  row: "%{number}、%{name}"
+  row_with_details: "%{number}、%{name}、%{details}"
+  detail_separator: "、"
+  favorite_detail: "お気に入り"
+  protected_detail: "保護"
+  high_definition_detail: "ハイビジョン"
+  unselected_title: "デバイスを選択"
+  unselected: "選択したHDHomeRunデバイスのチャンネルがここに表示されます。"
+  loading_title: "チャンネルを読み込み中"
+  loading_status: "選択したデバイスのチャンネル一覧を読み込んでいます。"
+  empty_title: "利用できるチャンネルがありません"
+  empty: "選択したデバイスのチャンネル一覧は空でした。"
+  failed_title: "チャンネルを読み込めませんでした"
+  no_locator: "選択したデバイスには、対応している到達可能なアドレスがありません。"
+  unreachable: "選択したデバイスに接続できませんでした。"
+  identity_mismatch: "応答したデバイスは選択したHDHomeRunデバイスと一致しませんでした。"
+  invalid_metadata: "選択したデバイスから無効なメタデータが返されました。"
+  invalid_lineup: "選択したデバイスから無効なチャンネル一覧が返されました。"
+  internal: "内部エラーにより、チャンネルの読み込みが停止しました。"
+  no_match_title: "一致するチャンネルがありません"
+  no_favorite_match: "検索に一致するお気に入りのチャンネルはありません。"
+  no_favorites: "選択したデバイスにはお気に入りのチャンネルがありません。"
+  no_match: "検索に一致するチャンネル番号または名前はありません。"
+
+channel_switching:
+  next: "次のチャンネル"
+  previous: "前のチャンネル"
+
+device_sidebar:
+  tuner_count:
+    other: "チューナー%{count}基"
+  address_count:
+    other: "アドレス%{count}件"
+  devices: "HDHomeRunデバイス"
+  discovering: "デバイスを検出中"
+  refresh_tooltip: "デバイスを更新（%{shortcut}）"
+  refresh: "デバイスを更新"
+  stop: "デバイスの検出を停止"
+  device: "HDHomeRunデバイス"
+  detail_separator: "・"
+  row_with_details: "%{title}、%{details}"
+  banner_exact_reply: "HDHomeRunデバイスから応答がありました。"
+  banner_exact_none: "有効なHDHomeRunの応答はありませんでした。"
+  banner_address_limit: "このセッションのデバイスアドレスの上限に達しました。"
+  banner_exact_failed: "アドレスによるデバイス検索に失敗しました。"
+  banner_local_none: "HDHomeRunデバイスから有効な応答はありませんでした。"
+  banner_local_failed: "ローカルのデバイス検出に失敗しました。"
+  banner_devices_removed: "ネットワークが変化したため、すべてのアドレスを失ったデバイスを削除しました。"
+  banner_addresses_dropped: "ネットワークが変化したため、古いデバイスアドレスを破棄しました。"
+  exact_stopped_title: "デバイス検索を停止しました"
+  exact_stopped: "アドレスによる検出リクエストは実行されていません。"
+  exact_searching_title: "HDHomeRunデバイスを検索中"
+  exact_searching: "入力したアドレスからの応答を待っています。"
+  exact_ready_title: "デバイスから応答がありました"
+  exact_ready: "アドレスによる検出リクエストが完了しました。"
+  exact_none_title: "有効なHDHomeRunの応答がありません"
+  exact_none: "入力したアドレスに到達できることを確認してから、もう一度お試しください。"
+  local_searching_title: "HDHomeRunデバイスを検索中"
+  local_searching: "このローカルネットワークからの応答を待っています。"
+  local_none_title: "HDHomeRunデバイスが見つかりません"
+  local_none: "チューナーに到達できることを確認してから、もう一度更新してください。"
+  local_ignored: "使用できるチューナーが見つかりませんでした。1件以上の応答が無視されました。"
+  local_no_reply_title: "有効なHDHomeRunの応答がありません"
+  exact_failed_title: "デバイス検索に失敗しました"
+  failed_title: "デバイスの検出に失敗しました"
+  idle_title: "HDHomeRunデバイスがありません"
+  idle: "「デバイスを更新」を選択して、ローカルネットワークを検索してください。"
+  interfaces: "Balunはこのコンピューターのネットワークインターフェースを確認できませんでした。"
+  exact_interfaces: "アドレスによるデバイス検索を完了できませんでした。"
+  local_network: "ローカルの検出スキャンを完了できませんでした。"
+  exact_network: "アドレスによる検出リクエストを完了できませんでした。"
+  address_limit: "このセッションは、異なるデバイスアドレスの上限に達しました。"
+  internal: "内部エラーにより、デバイスの検出が停止しました。"
+
 failure:
   busy_title: "利用可能なチューナーがありません"
   busy_description: "%{device} のすべてのチューナーが使用中です。デバイスの検索とチャンネル一覧の確認は引き続き利用できます。"
@@ -141,6 +333,10 @@ failure:
     この Balun には、%{device} の %{channel} に必要なコーデックまたは GStreamer プラグインがありません。デバイスの検索とチャンネル一覧の確認は引き続き利用できます。
   protected_title: "保護されたチャンネルには対応していません"
   protected_description: "%{device} の %{channel} は保護されているため再生できません。デバイスの検索とチャンネル一覧の確認は引き続き利用できます。"
+  no_media_title: "映像も音声も受信できません"
+  no_media_description: >-
+    %{device} から %{channel} のデータを受信しましたが、映像も音声もデコードできませんでした。信号が弱すぎるか、チャンネルが放送されていない可能性があります。
+    デバイスの検索とチャンネル一覧の確認は引き続き利用できます。
   internal_title: "再生に失敗しました"
   internal_description: "内部エラーにより、%{device} の %{channel} の再生が停止しました。デバイスの検索とチャンネル一覧の確認は引き続き利用できます。"
   generic_title: "チャンネルを再生できません"

@@ -34,16 +34,17 @@ address so you know which tuner failed.
 | Adaptive three-pane GTK 4 / libadwaita window | ✅ |
 | Window size and maximized state remembered across launches | ✅ |
 | Live playback of unprotected channels (`playbin3` + `gtk4paintablesink`) | ✅ Verified on Linux, macOS, and Windows against real tuners |
-| Native media failure boundary | ⚠️ In-process native hangs can block the UI/close path; network bytes do not guarantee useful media. [Accepted limits and review triggers](docs/native-media-failure-boundary.md) |
-| Stop, volume, mute, and fullscreen controls | ✅ Stop and switching account for overlapping startup and partial worker creation before completing teardown |
+| Native media failure boundary | ⚠️ In-process native hangs can block the UI/close path. A channel that sends data but no picture or sound fails after eight seconds; media that stops after it starts is not yet detected. [Accepted limits and review triggers](docs/native-media-failure-boundary.md) |
+| Stop, volume, mute, and fullscreen controls | ✅ Stop and switching account for overlapping startup and partial worker creation before completing teardown; a switch keeps the last picture on screen until the next channel's first frame |
 | Software deinterlacing | ✅ Adaptive YADIF, automatic field order, full field rate; [mixed-stream transition cadence remains under investigation](docs/deinterlace-evidence.md) |
 | Keep the display and computer awake during playback | ✅ While playing or buffering, where the desktop permits inhibition |
 | Favorite, HD, and protected channel badges | ✅ Protected channels are listed but disabled |
 | Playback errors that name the device and channel | ✅ |
 | Channel search and favorites-only filter | ✅ |
+| Channel up and down | ✅ `Ctrl+Page Down` and `Ctrl+Page Up`; a quick run of presses tunes only the channel you stop on |
 | Fixed, endpoint-free playback error messages | ✅ |
 | Windows local discovery | ✅ |
-| Network-change handling | 🚧 Linux, macOS, and Windows: stale addresses expire when adapters, addresses, or routes change, and nothing rescans on its own; macOS and Windows await real-network confirmation |
+| Network-change handling | 🚧 Linux, macOS, and Windows: stale addresses expire when adapters, addresses, or routes change, and nothing rescans on its own; Android: when adapters or addresses change, checked once a second; macOS, Windows, and Android await real-network confirmation |
 | Program guide (in-band PSIP/EIT, XMLTV) | 🚧 Future release |
 | Hostname entry | ✅ Resolved to at most four unicast addresses; remembered by name; stuck name lookups cannot block closing the viewer |
 | Audible output and complete codec contract | ✅ Audio verified across Linux, macOS, and Windows; live timing accounts for delayed media arrival; codec contract frozen, see the support matrix |
@@ -54,7 +55,7 @@ address so you know which tuner failed.
 | Android 12 or later, phone and desktop mode (arm64, x86_64) | 🚧 Preview APK; playback continues in the background; [known gaps](android/README.md#known-gaps) |
 | Private local settings | ✅ Pinned profile, schema-preserving transactions, and two-second load/close waits; a stalled save may leave the newest preferences unsaved; a notice appears when settings cannot be saved |
 | Light & dark mode | ✅ Automatic (libadwaita) |
-| i18n/l10n framework (13 catalogs, auto locale detection) | 🚧 Most window, player, and dialog copy; [remaining scope](docs/localization.md) |
+| i18n/l10n framework (13 catalogs, auto locale detection) | 🚧 Window, sidebar, player, dialog, `balun-discover`, and desktop metadata copy, with plural forms; [remaining scope](docs/localization.md) |
 
 Local broadcast and multicast discovery, exact IP or hostname discovery, remembered targets, and
 network-change handling work on Linux, macOS, and Windows.
@@ -71,7 +72,8 @@ The product plan is [`docs/plan-v0.1.md`](docs/plan-v0.1.md), the countable ledg
 [`docs/task.md`](docs/task.md), sanitized hardware observations are in
 [`docs/compatibility-v0.1.md`](docs/compatibility-v0.1.md), the evidence-backed support matrix is
 [`docs/support-v0.1.md`](docs/support-v0.1.md), the playback contract is in
-[`docs/playback.md`](docs/playback.md), and the v0.1 security and privacy review is in
+[`docs/playback.md`](docs/playback.md), and the security and privacy review (current guarantees,
+accepted exceptions, and their tests) is in
 [`docs/security-review-v0.1.md`](docs/security-review-v0.1.md).
 
 ---
@@ -381,8 +383,9 @@ The distributed ZIP and installer remain GUI-subsystem applications and do not a
 For bounded per-generation tune startup records, use
 `RUST_LOG=off,balun::playback::timing=debug`. The [phase definitions](docs/tune-timing.md)
 distinguish retirement, handoff, graph setup, worker-captured HTTP/appsrc observations,
-and received pipeline notifications;
-decoded/rendered media timing and usable-media deadlines remain V2.1 work.
+received pipeline notifications, the first decoder output, and the first painted frame.
+A tune whose bytes never decode fails under the
+[usable-media deadline](docs/playback.md#usable-media-deadline).
 
 ### Discovery diagnostic
 
@@ -577,7 +580,7 @@ the expected value), and `upstream_version` plus `Version` in `build-aux/rpm/bal
 link, add the
 `<release>` to the AppStream metainfo, and record the bundled native libraries' versions that the
 daily check compares against. Raise the Android sources it reports and check the others for
-security releases by hand ([how](android/README.md#build)). Commit all of them,
+security releases by hand ([how](android/README.md#layout)). Commit all of them,
 `build-aux/packaging/bundled-versions.txt` included (the check reads it from `main`), then confirm
 they agree before tagging:
 
@@ -586,16 +589,24 @@ python3 -B scripts/bundled_versions.py --write
 python3 scripts/release_check.py --tag v0.3.0
 ```
 
+For a dry run first, run the **Package canary** workflow on `main`:
+`gh workflow run canary.yml --ref main`. It also runs every Monday. It builds and checks every
+package with the release's own jobs (`package.yml`), but it can only read the repository: it signs,
+attests, and publishes nothing, and its APK keeps the throwaway signature. Those checks install
+each Linux package in a clean container of its distribution, and the Flatpak with its codec
+extension, and require an MPEG-2, H.264, AC-3, and AAC decoder.
+
 Push an annotated `v` tag on a commit of `main` and run the **Release candidate** workflow on it:
 `gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`. Tag signing is deferred (H2.1); releases
-use unsigned annotated tags by maintainer approval. The workflow repeats the check, builds every
-artifact from that one commit, verifies the exact inventory, attests each artifact's build
-provenance and verifies it as users would, and creates a draft GitHub release with
-`SHA256SUMS.txt` and the changelog section as its notes. It refuses to touch a release that is
-already published, or a draft holding other files; publishing the draft is a manual step. The APK
-is signed with the key in the `android-release` environment (`ANDROID_KEYSTORE`, base64, and
-`ANDROID_KEYSTORE_PASSWORD`), which only the `main` branch and `v*` tags can use; without it, no
-release is made.
+use unsigned annotated tags by maintainer approval. The workflow repeats the check, builds and
+checks every artifact from that one commit with the canary's jobs, verifies the exact inventory,
+attests each artifact's build provenance and verifies it as users would
+(`scripts/verify-release-provenance.sh`, whose test shows that another commit, tag, repository, or
+payload is refused), and creates a draft GitHub release with `SHA256SUMS.txt` and the changelog
+section as its notes. It refuses to touch a release that is already published, or a draft holding
+other files; publishing the draft is a manual step. The APK is signed with the key in the
+`android-release` environment (`ANDROID_KEYSTORE`, base64, and `ANDROID_KEYSTORE_PASSWORD`), which
+only the `main` branch and `v*` tags can use; without it, no release is made.
 
 ### Release component policy
 
@@ -729,9 +740,17 @@ Select a device to load its channel lineup. Type in the search field above the l
 channel number or name, or press the star to show favorites only. Click a channel or press Enter
 to play it; moving the keyboard highlight alone never tunes. Protected channels are listed but
 cannot be activated. The player header has **Stop**, a volume slider, a mute toggle, and a
-fullscreen button; volume and mute carry across channel changes for the running session.
+fullscreen button; volume and mute carry across channel changes for the running session. When
+you change channels, the last picture of the previous channel stays on screen until the next one
+shows its first frame, for up to three seconds.
 Balun requests that the display and computer stay awake while playing or buffering, and releases
 that request on Stop, failure, device change, or close. The desktop's power policy may override it.
+
+The up and down arrows in the channel header, or `Ctrl+Page Up` and `Ctrl+Page Down`, step to
+the previous or next channel the list shows, wrapping at either end and skipping protected
+channels. The highlight and the channel named in the player header change with every press, but
+Balun tunes only once the presses pause for half a second, so a quick run of presses allocates
+one tuner for the channel you stop on and the current channel keeps playing until then.
 
 Use **Reload channels** in the channel header to retry a failed lineup or fetch changes directly
 from the selected device. Reloading stops the current channel; select a channel again to resume.
@@ -745,6 +764,8 @@ from the selected device. Reloading stops the current channel; select a channel 
 | `Ctrl+F` (`⌘F` on macOS) | Focus channel search |
 | `Ctrl+R` (`⌘R` on macOS) | Refresh devices |
 | `F5` | Refresh devices |
+| `Ctrl+Page Down` (`⌘Page Down` on macOS) | Next channel |
+| `Ctrl+Page Up` (`⌘Page Up` on macOS) | Previous channel |
 
 `F11`, `F5`, and `Escape` are recognized only without modifier keys. Window shortcuts are ignored
 while a dialog is open.

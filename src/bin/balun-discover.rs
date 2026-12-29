@@ -1,42 +1,25 @@
 #![forbid(unsafe_code)]
 
 use std::env;
-use std::error::Error;
 use std::future::Future;
+use std::io::{self, Write};
 use std::net::SocketAddr;
+use std::process::ExitCode;
 use std::time::Duration;
 
 use balun::discovery::{
-    DiscoveryClient, DiscoveryReport, ExactDiscoveryTarget, InvalidTypedSubnetScope,
-    ObservationGeneration, ObservationWatch, ProbeConfig, RegistryError, SubnetAdmissionError,
-    SubnetScanError, SubnetScanIncomplete, SubnetScanOutcome, SubnetScanPermit, SubnetScanReport,
-    SubnetSearchConsent, TypedSubnetScope,
+    DiscoveryClient, DiscoveryError, DiscoveryReport, ExactDiscoveryTarget,
+    InvalidExactDiscoveryTarget, InvalidTypedSubnetScope, ObservationGeneration, ObservationWatch,
+    ProbeConfig, SubnetAdmissionError, SubnetScanError, SubnetScanIncomplete, SubnetScanOutcome,
+    SubnetScanPermit, SubnetScanReport, SubnetSearchConsent, TypedSubnetScope,
 };
 use balun::domain::DeviceId;
 use balun::hdhr::{
     DeviceInspectionError, DeviceInspectionIssueKind, DeviceInspectionReport, DeviceInspector,
 };
-use thiserror::Error;
+use balun::localization::{self, cli, cli::Message};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-
-const USAGE: &str = "\
-Usage:
-  balun-discover
-  balun-discover [--inspect] --local
-  balun-discover [--inspect] --target <IP> [--target <IP> ...]
-  balun-discover [--inspect] --approved-range <PRIVATE-CIDR>
-
-No arguments performs ordinary local-interface discovery.
---inspect also fetches bounded device metadata and lineup counts; it never
-starts a stream or allocates a tuner.
---approved-range searches one canonical RFC 1918 subnet, /23 through /32, and
-is this invocation's confirmation of that subnet and its request budget: at
-most 510 addresses, two requests each, 64 requests per second, 30 seconds.
-The system's current routing selects the path. It needs network-change
-observation, stops if the network changes, and is never repeated.
-At most 32 actions and one approved range are accepted per invocation.
---target uses the desktop's unicast address rules and bounded reply budget.";
 
 const MAX_CLI_ACTIONS: usize = 32;
 /// Longest wait for network-change observation to establish its baseline.
@@ -55,57 +38,112 @@ struct Cli {
     inspect: bool,
 }
 
-#[derive(Debug, Error)]
+/// Why an invocation failed. Every variant is reported in the selected
+/// language; the process exit status is 1 for all of them.
+#[derive(Debug)]
 enum CliError {
-    #[error("{0}\n\n{USAGE}")]
-    Usage(String),
-
-    #[error("invalid targeted address {value:?}: {message}")]
-    Target { value: String, message: String },
-
-    #[error("invalid approved range {value:?}: {source}")]
+    Usage(UsageError),
+    Target {
+        value: String,
+        source: InvalidExactDiscoveryTarget,
+    },
     Range {
         value: String,
-        #[source]
         source: InvalidTypedSubnetScope,
     },
-
-    #[error("subnet search needs network-change observation, which is unavailable")]
     ObservationUnavailable,
-
-    #[error("network-change observation did not become ready within {0:?}")]
     ObservationTimeout(Duration),
-
-    #[error("subnet search was cancelled before it started")]
     SubnetCancelled,
-
-    #[error(transparent)]
-    SubnetAdmission(#[from] SubnetAdmissionError),
-
-    #[error(transparent)]
-    SubnetScan(#[from] SubnetScanError),
-
-    #[error("subnet search incomplete: {0}")]
-    SubnetIncomplete(&'static str),
-
-    #[error("could not build the device inspection registry: {0}")]
-    InspectionRegistry(#[from] RegistryError),
-
-    #[error("device inspection was cancelled")]
-    InspectionCancelled,
-
-    #[error("device inspection exceeded its {deadline:?} report deadline")]
-    InspectionDeadline { deadline: Duration },
-
-    #[error("device inspection report has {actual} {field}; maximum is {maximum}")]
-    InspectionReportLimit {
-        field: &'static str,
-        actual: usize,
-        maximum: usize,
+    SubnetAdmission(SubnetAdmissionError),
+    SubnetScan(SubnetScanError),
+    SubnetIncomplete(SubnetScanIncomplete),
+    Discovery(DiscoveryError),
+    Inspection(DeviceInspectionError),
+    InspectionFailed {
+        failed: usize,
+        attempted: usize,
     },
+}
 
-    #[error("inspection failed for {failed} of {attempted} discovered devices")]
-    InspectionFailed { failed: usize, attempted: usize },
+/// A malformed command line, reported together with the usage text.
+#[derive(Debug)]
+enum UsageError {
+    MissingTarget,
+    MissingRange,
+    DuplicateRange,
+    UnknownOption(String),
+    TooManyActions,
+}
+
+impl CliError {
+    /// The complete human-readable report in `locale`.
+    fn message(&self, locale: &str) -> String {
+        let message = match self {
+            Self::Usage(error) => {
+                let problem = match error {
+                    UsageError::MissingTarget => Message::MissingTarget,
+                    UsageError::MissingRange => Message::MissingRange,
+                    UsageError::DuplicateRange => Message::DuplicateRange,
+                    UsageError::UnknownOption(option) => Message::UnknownOption(option),
+                    UsageError::TooManyActions => Message::TooManyActions {
+                        maximum: MAX_CLI_ACTIONS,
+                    },
+                };
+                return format!("{}\n\n{}", problem.render(locale), cli::usage(locale));
+            }
+            Self::Target { value, source } => Message::InvalidTarget {
+                value,
+                error: *source,
+            },
+            Self::Range { value, source } => Message::InvalidRange {
+                value,
+                error: *source,
+            },
+            Self::ObservationUnavailable => Message::ObservationUnavailable,
+            Self::ObservationTimeout(limit) => Message::ObservationTimeout(*limit),
+            Self::SubnetCancelled => Message::SubnetCancelled,
+            Self::SubnetAdmission(error) => Message::SubnetAdmission(*error),
+            Self::SubnetScan(error) => Message::SubnetScan(*error),
+            Self::SubnetIncomplete(reason) => Message::SubnetIncomplete(*reason),
+            Self::Discovery(error) => Message::Discovery(error),
+            Self::Inspection(error) => Message::Inspection(*error),
+            Self::InspectionFailed { failed, attempted } => Message::InspectionFailed {
+                failed: *failed,
+                attempted: *attempted,
+            },
+        };
+        message.render(locale).into_owned()
+    }
+}
+
+impl From<UsageError> for CliError {
+    fn from(error: UsageError) -> Self {
+        Self::Usage(error)
+    }
+}
+
+impl From<SubnetAdmissionError> for CliError {
+    fn from(error: SubnetAdmissionError) -> Self {
+        Self::SubnetAdmission(error)
+    }
+}
+
+impl From<SubnetScanError> for CliError {
+    fn from(error: SubnetScanError) -> Self {
+        Self::SubnetScan(error)
+    }
+}
+
+impl From<DiscoveryError> for CliError {
+    fn from(error: DiscoveryError) -> Self {
+        Self::Discovery(error)
+    }
+}
+
+impl From<DeviceInspectionError> for CliError {
+    fn from(error: DeviceInspectionError) -> Self {
+        Self::Inspection(error)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -138,30 +176,27 @@ impl InspectionOutcome {
     }
 }
 
-impl From<DeviceInspectionError> for CliError {
-    fn from(error: DeviceInspectionError) -> Self {
-        match error {
-            DeviceInspectionError::Registry(error) => Self::InspectionRegistry(error),
-            DeviceInspectionError::Cancelled => Self::InspectionCancelled,
-            DeviceInspectionError::Deadline { deadline } => Self::InspectionDeadline { deadline },
-            DeviceInspectionError::ReportLimit {
-                field,
-                actual,
-                maximum,
-            } => Self::InspectionReportLimit {
-                field,
-                actual,
-                maximum,
-            },
+#[tokio::main]
+async fn main() -> ExitCode {
+    balun::logging::init();
+    // One joined thread prepares the catalog and selects the OS language;
+    // an unsupported language quietly uses English.
+    let Ok(locale) = localization::initialize() else {
+        eprintln!("Error: {}", localization::InitializationError);
+        return ExitCode::FAILURE;
+    };
+    match run(locale).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{}", cli::error_line(locale, &error.message(locale)));
+            ExitCode::FAILURE
         }
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
-    balun::logging::init();
-    let Some(cli) = parse_cli(env::args().skip(1))? else {
-        println!("{USAGE}");
+async fn run(locale: &str) -> Result<(), CliError> {
+    let Some(invocation) = parse_cli(env::args().skip(1))? else {
+        println!("{}", cli::usage(locale));
         return Ok(());
     };
 
@@ -176,10 +211,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let client = DiscoveryClient::default();
     let exact_client = DiscoveryClient::new(ProbeConfig::exact_target());
     let inspector = DeviceInspector::default();
-    let inspect = cli.inspect;
+    let inspect = invocation.inspect;
     let mut inspection = InspectionOutcome::default();
     let mut incomplete = None;
-    for action in cli.actions {
+    for action in invocation.actions {
         // A subnet search prints its own scope and budget once admitted.
         match action {
             Action::Target(_) => print_probe_budget(exact_client.config()),
@@ -195,9 +230,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             Action::ApprovedRange(scope) => {
                 let Some(observation) = network_observation() else {
-                    return Err(CliError::ObservationUnavailable.into());
+                    return Err(CliError::ObservationUnavailable);
                 };
                 let scan = search_subnet(
+                    locale,
                     scope,
                     observation.watch,
                     OBSERVATION_WAIT,
@@ -205,18 +241,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     |permit| balun::discovery::discover_typed_subnet(permit, &cancellation),
                 )
                 .await?;
-                print_subnet_outcome(&scan);
+                print_subnet_outcome(locale, &scan);
                 incomplete = incomplete.or(incomplete_reason(scan.outcome));
                 scan.report
             }
         };
-        print_report(&report);
+        write_report(
+            &mut io::stdout().lock(),
+            &mut io::stderr().lock(),
+            locale,
+            &report,
+        )
+        .expect("write discovery report");
         if inspect {
             let inspected = inspector
                 .inspect_discovery_report(&report, &cancellation)
-                .await
-                .map_err(CliError::from)?;
-            print_inspection_report(&inspected);
+                .await?;
+            print_inspection_report(locale, &inspected);
             inspection.merge(InspectionOutcome::from_report(&inspected));
         }
     }
@@ -225,7 +266,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         inspection.require_success()?;
     }
     if let Some(reason) = incomplete {
-        return Err(CliError::SubnetIncomplete(reason).into());
+        return Err(CliError::SubnetIncomplete(reason));
     }
 
     Ok(())
@@ -293,6 +334,7 @@ async fn wait_for_baseline(
 /// consumed once by admission. `search` runs at most once; a changed
 /// network ends the invocation instead of replaying the argument.
 async fn search_subnet<F, Fut>(
+    locale: &str,
     scope: TypedSubnetScope,
     mut observation: ObservationWatch,
     limit: Duration,
@@ -304,40 +346,26 @@ where
     Fut: Future<Output = Result<SubnetScanReport, SubnetScanError>>,
 {
     let generation = wait_for_baseline(&mut observation, limit, cancellation).await?;
-    let candidates = scope.candidate_count();
-    let requests = scope.maximum_request_attempts();
-    eprintln!(
-        "subnet search: {scope} as entered, {candidates} addresses, at most {requests} \
-         outbound requests; the system's current routing selects the path"
-    );
+    eprintln!("{}", Message::SubnetScope(scope).render(locale));
     let consent = SubnetSearchConsent::confirm(scope, generation);
     let permit = consent.admit(&observation)?;
     Ok(search(permit).await?)
 }
 
-fn incomplete_reason(outcome: SubnetScanOutcome) -> Option<&'static str> {
+fn incomplete_reason(outcome: SubnetScanOutcome) -> Option<SubnetScanIncomplete> {
     match outcome {
         SubnetScanOutcome::Complete => None,
-        SubnetScanOutcome::Incomplete(reason) => Some(match reason {
-            SubnetScanIncomplete::Deadline => "the 30-second deadline expired",
-            SubnetScanIncomplete::DeviceLimit => "the 64-device limit was reached",
-            SubnetScanIncomplete::NetworkChanged => "the network changed",
-            SubnetScanIncomplete::Cancelled => "it was cancelled",
-            SubnetScanIncomplete::Unprobed => "some addresses could not be probed",
-        }),
+        SubnetScanOutcome::Incomplete(reason) => Some(reason),
     }
 }
 
-fn print_subnet_outcome(scan: &SubnetScanReport) {
-    eprintln!(
-        "subnet search: {} outbound requests, {} refused by the system and not retried; {}",
-        scan.requests_attempted,
-        scan.refused_sends,
-        incomplete_reason(scan.outcome).map_or_else(
-            || "complete".to_owned(),
-            |reason| format!("incomplete because {reason}")
-        )
-    );
+fn print_subnet_outcome(locale: &str, scan: &SubnetScanReport) {
+    let outcome = Message::SubnetOutcome {
+        requests: scan.requests_attempted,
+        refused: scan.refused_sends,
+        incomplete: incomplete_reason(scan.outcome),
+    };
+    eprintln!("{}", outcome.render(locale));
 }
 
 fn parse_cli(arguments: impl Iterator<Item = String>) -> Result<Option<Cli>, CliError> {
@@ -357,9 +385,7 @@ fn parse_cli(arguments: impl Iterator<Item = String>) -> Result<Option<Cli>, Cli
             "--inspect" => inspect = true,
             "--local" => actions.push(Action::Local),
             "--target" => {
-                let value = arguments
-                    .next()
-                    .ok_or_else(|| CliError::Usage("--target requires an IP address".to_owned()))?;
+                let value = arguments.next().ok_or(UsageError::MissingTarget)?;
                 actions.push(Action::Target(parse_target(&value)?));
             }
             "--approved-range" => {
@@ -367,25 +393,19 @@ fn parse_cli(arguments: impl Iterator<Item = String>) -> Result<Option<Cli>, Cli
                     .iter()
                     .any(|action| matches!(action, Action::ApprovedRange(_)))
                 {
-                    return Err(CliError::Usage(
-                        "only one approved range is allowed per invocation".to_owned(),
-                    ));
+                    return Err(UsageError::DuplicateRange.into());
                 }
-                let value = arguments.next().ok_or_else(|| {
-                    CliError::Usage("--approved-range requires a private IPv4 CIDR".to_owned())
-                })?;
+                let value = arguments.next().ok_or(UsageError::MissingRange)?;
                 // Validation only: consent is taken once observation is ready.
                 let scope = value
                     .parse::<TypedSubnetScope>()
                     .map_err(|source| CliError::Range { value, source })?;
                 actions.push(Action::ApprovedRange(scope));
             }
-            _ => return Err(CliError::Usage(format!("unknown option {argument:?}"))),
+            _ => return Err(UsageError::UnknownOption(argument).into()),
         }
         if actions.len() > MAX_CLI_ACTIONS {
-            return Err(CliError::Usage(format!(
-                "at most {MAX_CLI_ACTIONS} actions are allowed per invocation"
-            )));
+            return Err(UsageError::TooManyActions.into());
         }
     }
 
@@ -399,15 +419,23 @@ fn parse_cli(arguments: impl Iterator<Item = String>) -> Result<Option<Cli>, Cli
 fn parse_target(value: &str) -> Result<SocketAddr, CliError> {
     ExactDiscoveryTarget::parse(value)
         .map(|target| SocketAddr::new(target.ip_addr(), 0))
-        .map_err(|error| CliError::Target {
+        .map_err(|source| CliError::Target {
             value: value.to_owned(),
-            message: error.to_string(),
+            source,
         })
 }
 
-fn print_report(report: &DiscoveryReport) {
+/// Write one action's report. Its records are `key=value` fields that stay
+/// English in every locale; only the empty-result sentence is translated.
+fn write_report(
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+    locale: &str,
+    report: &DiscoveryReport,
+) -> io::Result<()> {
     for observation in &report.observations {
-        println!(
+        writeln!(
+            stdout,
             "{} source={} method={:?} interface={} tuners={}",
             observation.device_id,
             observation.source,
@@ -416,19 +444,28 @@ fn print_report(report: &DiscoveryReport) {
             observation
                 .tuner_count
                 .map_or_else(|| "unknown".to_owned(), |count| count.to_string())
-        );
+        )?;
         if let Some(url) = &observation.advertised_base_url {
-            println!("  advertised_base_url={}", advertised_url_summary(url));
+            writeln!(
+                stdout,
+                "  advertised_base_url={}",
+                advertised_url_summary(url)
+            )?;
         }
         if let Some(url) = &observation.advertised_lineup_url {
-            println!("  advertised_lineup_url={}", advertised_url_summary(url));
+            writeln!(
+                stdout,
+                "  advertised_lineup_url={}",
+                advertised_url_summary(url)
+            )?;
         }
     }
     if report.observations.is_empty() {
-        println!("no HDHomeRun tuners found");
+        writeln!(stdout, "{}", Message::NoTuners.render(locale))?;
     }
 
-    println!(
+    writeln!(
+        stdout,
         "probes={} sent={} received={} accepted={} rejected={} duplicates={}",
         report.stats.probes_started,
         report.stats.datagrams_sent,
@@ -436,22 +473,25 @@ fn print_report(report: &DiscoveryReport) {
         report.stats.datagrams_accepted,
         report.stats.datagrams_rejected,
         report.stats.duplicate_observations
-    );
+    )?;
     if report.stats.receive_limit_reached || report.stats.device_limit_reached {
-        println!(
+        writeln!(
+            stdout,
             "limits: receive={} devices={}",
             report.stats.receive_limit_reached, report.stats.device_limit_reached
-        );
+        )?;
     }
     for issue in &report.issues {
-        eprintln!(
+        writeln!(
+            stderr,
             "probe issue: {:?} {} class={}: {}",
             issue.endpoint.method,
             issue.endpoint.destination,
             issue.class.name(),
             issue.message
-        );
+        )?;
     }
+    Ok(())
 }
 
 /// The fixed per-probe traffic budget every action below runs under.
@@ -469,11 +509,11 @@ fn advertised_url_summary(_url: &str) -> &'static str {
     "present (untrusted value hidden)"
 }
 
-fn print_inspection_report(report: &DeviceInspectionReport) {
+fn print_inspection_report(locale: &str, report: &DeviceInspectionReport) {
     for device in report.devices() {
         for issue in device.issues() {
             write_inspection_issue(
-                &mut std::io::stderr().lock(),
+                &mut io::stderr().lock(),
                 device.device_id(),
                 issue.source(),
                 issue.kind(),
@@ -500,26 +540,28 @@ fn print_inspection_report(report: &DeviceInspectionReport) {
             );
         } else if device.supported_locator_count() == 0 {
             eprintln!(
-                "inspection issue: {} has no currently supported HTTP locator",
-                device.device_id()
+                "{}",
+                Message::NoSupportedLocator(device.device_id()).render(locale)
             );
         } else {
-            let supported = device.supported_locator_count();
-            eprintln!(
-                "inspection issue: {} failed across all {supported} supported HTTP locators",
-                device.device_id(),
-            );
+            let failed = Message::LocatorsFailed {
+                device: device.device_id(),
+                supported: device.supported_locator_count(),
+            };
+            eprintln!("{}", failed.render(locale));
         }
     }
 }
 
+/// One inspection-route record. Like every `key=value` record, it stays
+/// English in every locale, including its category words.
 fn write_inspection_issue(
-    stderr: &mut impl std::io::Write,
+    stderr: &mut impl Write,
     device_id: DeviceId,
     source: SocketAddr,
     kind: DeviceInspectionIssueKind,
     message: &str,
-) -> std::io::Result<()> {
+) -> io::Result<()> {
     let reason = match kind {
         DeviceInspectionIssueKind::UnsupportedEndpoint => "is unsupported",
         DeviceInspectionIssueKind::SnapshotFailed => "snapshot failed",
@@ -665,9 +707,11 @@ mod tests {
             "fd00::/120",
             "not-a-cidr",
         ] {
-            let error = parse(&["--approved-range", value]).unwrap_err();
+            let error = parse(&["--approved-range", value])
+                .unwrap_err()
+                .message("en");
             assert!(
-                error.to_string().starts_with("invalid approved range"),
+                error.starts_with("invalid approved range"),
                 "{value}: {error}"
             );
         }
@@ -693,6 +737,7 @@ mod tests {
         // Nothing observes: no search, no consent.
         let searches = Cell::new(0);
         let unavailable = search_subnet(
+            "en",
             scope,
             ObservationWatch::unavailable(),
             OBSERVATION_WAIT,
@@ -705,10 +750,17 @@ mod tests {
         .await;
         assert!(matches!(unavailable, Err(CliError::ObservationUnavailable)));
         let gate = ObservationGate::new();
-        let pending = search_subnet(scope, gate.watch(), OBSERVATION_WAIT, &cancellation, |_| {
-            searches.set(searches.get() + 1);
-            async { Ok(scan_report(SubnetScanOutcome::Complete)) }
-        })
+        let pending = search_subnet(
+            "en",
+            scope,
+            gate.watch(),
+            OBSERVATION_WAIT,
+            &cancellation,
+            |_| {
+                searches.set(searches.get() + 1);
+                async { Ok(scan_report(SubnetScanOutcome::Complete)) }
+            },
+        )
         .await;
         assert!(matches!(pending, Err(CliError::ObservationTimeout(_))));
         assert_eq!(searches.get(), 0);
@@ -723,6 +775,7 @@ mod tests {
             }
         };
         let search = search_subnet(
+            "en",
             scope,
             gate.watch(),
             OBSERVATION_WAIT,
@@ -745,14 +798,16 @@ mod tests {
         assert_eq!(searches.get(), 1);
         assert_eq!(
             incomplete_reason(report.outcome),
-            Some("the network changed")
+            Some(SubnetScanIncomplete::NetworkChanged)
+        );
+        assert_eq!(
+            CliError::SubnetIncomplete(SubnetScanIncomplete::NetworkChanged).message("en"),
+            "subnet search incomplete: the network changed"
         );
         assert_eq!(incomplete_reason(SubnetScanOutcome::Complete), None);
         assert_eq!(
-            incomplete_reason(SubnetScanOutcome::Incomplete(
-                SubnetScanIncomplete::Unprobed
-            )),
-            Some("some addresses could not be probed")
+            CliError::SubnetIncomplete(SubnetScanIncomplete::Unprobed).message("en"),
+            "subnet search incomplete: some addresses could not be probed"
         );
 
         // Consent from an earlier generation is refused, even once the
@@ -771,10 +826,17 @@ mod tests {
 
         cancellation.cancel();
         gate.invalidate();
-        let cancelled = search_subnet(scope, gate.watch(), OBSERVATION_WAIT, &cancellation, |_| {
-            searches.set(searches.get() + 1);
-            async { Ok(scan_report(SubnetScanOutcome::Complete)) }
-        })
+        let cancelled = search_subnet(
+            "en",
+            scope,
+            gate.watch(),
+            OBSERVATION_WAIT,
+            &cancellation,
+            |_| {
+                searches.set(searches.get() + 1);
+                async { Ok(scan_report(SubnetScanOutcome::Complete)) }
+            },
+        )
         .await;
         assert!(matches!(cancelled, Err(CliError::SubnetCancelled)));
         assert_eq!(searches.get(), 1);
@@ -790,10 +852,12 @@ mod tests {
         assert!(
             parse(&["--providers"])
                 .unwrap_err()
-                .to_string()
+                .message("en")
                 .starts_with("unknown option \"--providers\"")
         );
-        assert!(!USAGE.contains("--providers"));
+        for locale in localization::SUPPORTED_LOCALES {
+            assert!(!cli::usage(locale).contains("--providers"), "{locale}");
+        }
     }
 
     #[test]
@@ -831,5 +895,109 @@ mod tests {
                 attempted: 2
             }
         ));
+    }
+
+    #[test]
+    fn report_records_stay_english_in_every_locale() {
+        use balun::discovery::{
+            DiscoveryMethod, DiscoveryObservation, DiscoveryStats, ProbeEndpoint,
+            ProbeFailureClass, ProbeIssue,
+        };
+
+        let report = DiscoveryReport {
+            observations: vec![DiscoveryObservation {
+                device_id: DeviceId::new(0x105A_1232).unwrap(),
+                source: "192.0.2.1:65001".parse().unwrap(),
+                method: DiscoveryMethod::Targeted,
+                interface: None,
+                device_types: vec![1],
+                tuner_count: Some(2),
+                advertised_base_url: Some("http://192.0.2.1/".to_owned()),
+                advertised_lineup_url: Some("http://192.0.2.1/lineup.json".to_owned()),
+            }],
+            stats: DiscoveryStats {
+                probes_started: 1,
+                datagrams_sent: 2,
+                datagrams_received: 1,
+                datagrams_accepted: 1,
+                datagrams_rejected: 0,
+                duplicate_observations: 0,
+                receive_limit_reached: false,
+                device_limit_reached: true,
+            },
+            issues: vec![ProbeIssue {
+                endpoint: ProbeEndpoint {
+                    bind: "0.0.0.0:0".parse().unwrap(),
+                    destination: "192.0.2.1:65001".parse().unwrap(),
+                    method: DiscoveryMethod::Targeted,
+                    interface: None,
+                    accepted_source_network: None,
+                },
+                class: ProbeFailureClass::Network,
+                message: "fixed diagnostic".to_owned(),
+            }],
+        };
+        let empty = DiscoveryReport::default();
+        for locale in localization::SUPPORTED_LOCALES {
+            let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+            write_report(&mut stdout, &mut stderr, locale, &report).unwrap();
+            assert_eq!(
+                String::from_utf8(stdout).unwrap(),
+                "105A1232 source=192.0.2.1:65001 method=Targeted interface=- tuners=2\n\
+                 \x20 advertised_base_url=present (untrusted value hidden)\n\
+                 \x20 advertised_lineup_url=present (untrusted value hidden)\n\
+                 probes=1 sent=2 received=1 accepted=1 rejected=0 duplicates=0\n\
+                 limits: receive=false devices=true\n",
+                "{locale}"
+            );
+            assert_eq!(
+                String::from_utf8(stderr).unwrap(),
+                "probe issue: Targeted 192.0.2.1:65001 class=network: fixed diagnostic\n",
+                "{locale}"
+            );
+
+            // Only the sentence for an empty result follows the language.
+            let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+            write_report(&mut stdout, &mut stderr, locale, &empty).unwrap();
+            assert_eq!(
+                String::from_utf8(stdout).unwrap(),
+                format!(
+                    "{}\nprobes=0 sent=0 received=0 accepted=0 rejected=0 duplicates=0\n",
+                    Message::NoTuners.render(locale)
+                ),
+                "{locale}"
+            );
+            assert!(stderr.is_empty());
+        }
+        assert_eq!(Message::NoTuners.render("en"), "no HDHomeRun tuners found");
+        assert_ne!(
+            Message::NoTuners.render("de"),
+            Message::NoTuners.render("en")
+        );
+    }
+
+    #[test]
+    fn usage_errors_are_reported_with_the_usage_in_the_same_language() {
+        let error = parse(&["--bogus"]).unwrap_err();
+        assert_eq!(
+            error.message("en"),
+            format!("unknown option \"--bogus\"\n\n{}", cli::usage("en"))
+        );
+        for locale in localization::SUPPORTED_LOCALES {
+            let message = error.message(locale);
+            assert!(message.contains("\"--bogus\""), "{locale}: {message}");
+            assert!(message.ends_with(&cli::usage(locale)), "{locale}");
+        }
+        assert_ne!(error.message("de"), error.message("en"));
+        assert_eq!(
+            parse(&["--target"]).unwrap_err().message("en"),
+            format!("--target requires an IP address\n\n{}", cli::usage("en"))
+        );
+        assert!(
+            parse(&["--target", "tuner.example"])
+                .unwrap_err()
+                .message("en")
+                .starts_with("invalid targeted address \"tuner.example\": enter an address")
+        );
     }
 }

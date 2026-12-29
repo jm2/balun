@@ -1,6 +1,7 @@
 //! Virtualized channel sidebar for exactly one selected HDHomeRun device.
 
 use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -10,18 +11,58 @@ use balun::controller::{
     SelectedLineupStatus, StreamSelection,
 };
 use balun::domain::{ChannelKey, DeviceId};
+use balun::localization::channel_sidebar::{
+    self, ChannelRowDetails, ChannelSidebarLabels, NoMatch,
+};
+use balun::localization::channel_switching::ChannelSwitchingLabels;
 
 use super::objects::ChannelRowObject;
 use super::plain_text::{description_markup, set_status_description};
 
 const STATUS_PAGE_NAME: &str = "status";
 const CHANNEL_LIST_PAGE_NAME: &str = "channels";
-// Matches the window's `<primary>` search shortcut: Command on macOS.
-const SEARCH_PLACEHOLDER: &str = if cfg!(target_os = "macos") {
-    "Search channels (⌘F)"
-} else {
-    "Search channels (Ctrl+F)"
-};
+
+/// List items the factory built, so a row whose name or flags changed in
+/// place can be redrawn: GTK keeps the bound widget of a retained object.
+type BoundRows = Rc<RefCell<Vec<gtk::glib::WeakRef<gtk::ListItem>>>>;
+
+/// Which way a channel step moves the highlight through the visible lineup.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ChannelStep {
+    /// Down the list, to the next higher channel: channel up.
+    Next,
+    /// Up the list, to the next lower channel: channel down.
+    Previous,
+}
+
+impl ChannelStep {
+    /// The window action, `win.<name>`, that takes this step.
+    pub(crate) const fn action_name(self) -> &'static str {
+        match self {
+            Self::Next => "next-channel",
+            Self::Previous => "previous-channel",
+        }
+    }
+
+    /// GTK accelerators. `<primary>` is Command on macOS. Plain Page Up and
+    /// Page Down keep scrolling the list a page at a time.
+    pub(crate) const fn accelerators(self) -> &'static [&'static str] {
+        match self {
+            Self::Next => &["<primary>Page_Down", "<primary>KP_Page_Down"],
+            Self::Previous => &["<primary>Page_Up", "<primary>KP_Page_Up"],
+        }
+    }
+
+    /// The same shortcut in the accessibility key-shortcut syntax.
+    const fn accessible_shortcut(self) -> &'static str {
+        match (self, cfg!(target_os = "macos")) {
+            (Self::Next, false) => "Control+PageDown",
+            (Self::Previous, false) => "Control+PageUp",
+            (Self::Next, true) => "Meta+PageDown",
+            (Self::Previous, true) => "Meta+PageUp",
+        }
+    }
+}
 
 /// GTK parts for the selected-device channel pane.
 #[derive(Clone)]
@@ -34,6 +75,10 @@ pub(crate) struct ChannelSidebar {
     search: gtk::SearchEntry,
     favorites_toggle: gtk::ToggleButton,
     reload_button: gtk::Button,
+    next_action: gtk::gio::SimpleAction,
+    previous_action: gtk::gio::SimpleAction,
+    bound_rows: BoundRows,
+    row_labels: Rc<ChannelSidebarLabels>,
     presentation: Rc<Cell<LineupPresentation>>,
     selected_device: Rc<Cell<Option<DeviceId>>>,
     /// A highlight the lineup could not show while it was loading, failed
@@ -55,6 +100,7 @@ struct SidebarSyncState {
     spinner: gtk::Spinner,
     status: adw::StatusPage,
     stack: gtk::Stack,
+    step_actions: [gtk::gio::SimpleAction; 2],
 }
 
 impl SidebarSyncState {
@@ -110,6 +156,9 @@ impl SidebarSyncState {
 
         search.set_sensitive(has_channels);
         favorites_toggle.set_sensitive(has_channels);
+        for action in &self.step_actions {
+            action.set_enabled(show_list);
+        }
         self.spinner.set_visible(!show_list && loading);
         self.spinner.set_spinning(!show_list && loading);
         if filtered_out {
@@ -211,6 +260,57 @@ impl ChannelSidebar {
         &self.search
     }
 
+    /// The window action that takes `step`. It is enabled while the list
+    /// shows rows; the window adds it and connects its activation.
+    pub(crate) const fn step_action(&self, step: ChannelStep) -> &gtk::gio::SimpleAction {
+        match step {
+            ChannelStep::Next => &self.next_action,
+            ChannelStep::Previous => &self.previous_action,
+        }
+    }
+
+    /// Move the highlight one activatable row in `step`'s direction through
+    /// the visible lineup, wrapping at either end and skipping protected
+    /// rows, and return that row's URL-free selection for the applied
+    /// generation.
+    ///
+    /// Like any highlight this tunes nothing by itself. The row is scrolled
+    /// into view, and keyboard focus follows it only if it was in the list.
+    pub(crate) fn step_selection(&self, step: ChannelStep) -> Option<StreamSelection> {
+        if self.applying_snapshot.get() {
+            return None;
+        }
+        let generation = self.activation_generation.get()?;
+        let row_at = |position| {
+            self.filtered
+                .item(position)
+                .and_downcast::<ChannelRowObject>()
+        };
+        let selected = self.selection.selected();
+        let position = step_position(
+            self.filtered.n_items(),
+            (selected != gtk::INVALID_LIST_POSITION).then_some(selected),
+            step,
+            |position| {
+                row_at(position)
+                    .is_some_and(|row| activation_selection(&row, Some(generation)).is_some())
+            },
+        )?;
+        let selection = activation_selection(&row_at(position)?, Some(generation))?;
+        self.selection.set_selected(position);
+        let focus = if self
+            .list
+            .state_flags()
+            .contains(gtk::StateFlags::FOCUS_WITHIN)
+        {
+            gtk::ListScrollFlags::FOCUS
+        } else {
+            gtk::ListScrollFlags::NONE
+        };
+        self.list.scroll_to(position, focus, None);
+        Some(selection)
+    }
+
     /// Connect one URL-free activation intent for a row belonging to the
     /// exact complete lineup generation currently applied to this sidebar.
     ///
@@ -277,19 +377,18 @@ impl ChannelSidebar {
             self.search.set_text("");
             self.sync_criteria();
         }
-        // Revoke the old row authority before replacing any model item. If a
-        // nested GTK callback attempts activation during replacement, both
+        // Revoke the old row authority before changing any model item. If a
+        // nested GTK callback attempts activation during the change, both
         // the application guard and the absent generation fail closed.
         self.activation_generation.set(None);
-        // Replacing every row resets the list's scroll position, so a
-        // snapshot that leaves the lineup as it is (a tune, a playback state
-        // change) keeps the rows and the selection untouched.
-        if !rows_match(&self.store, channels) {
-            let rows = channels
-                .iter()
-                .map(ChannelRowObject::from_summary)
-                .collect::<Vec<_>>();
-            self.store.splice(0, self.store.n_items(), &rows);
+        // The keyed diff keeps every row whose channel is still listed, so
+        // the list keeps its scroll position, focus, and selection, and a
+        // snapshot that leaves the lineup as it is changes nothing at all.
+        let refreshed = reconcile_rows(&self.store, channels);
+        redraw_rows(&self.bound_rows, &self.row_labels, &refreshed);
+        if self.selected_activatable_key() != prior_selection {
+            // The highlighted row went away, moved, or became protected, or
+            // a carried highlight is waiting for this lineup.
             self.restore_selection(prior_selection.as_ref());
         }
         // A reload publishes Loading first, which empties the list; the
@@ -315,6 +414,16 @@ impl ChannelSidebar {
             .selected_item()?
             .downcast::<ChannelRowObject>()
             .ok()?
+            .key()
+    }
+
+    /// The highlighted row's key while it can still be activated.
+    fn selected_activatable_key(&self) -> Option<ChannelKey> {
+        self.selection
+            .selected_item()?
+            .downcast::<ChannelRowObject>()
+            .ok()
+            .filter(|row| !row.is_drm())?
             .key()
     }
 
@@ -348,16 +457,183 @@ impl ChannelSidebar {
     }
 }
 
-/// Whether `store` already holds `channels`, row for row.
-fn rows_match(store: &gtk::gio::ListStore, channels: &[ChannelSummary]) -> bool {
-    u32::try_from(channels.len()) == Ok(store.n_items())
-        && channels.iter().enumerate().all(|(position, summary)| {
-            u32::try_from(position)
-                .ok()
-                .and_then(|position| store.item(position))
-                .and_downcast::<ChannelRowObject>()
-                .is_some_and(|row| row.matches(summary))
+/// A model position. Lineups are bounded far below `u32::MAX` rows.
+fn model_position(index: usize) -> u32 {
+    u32::try_from(index).unwrap_or(u32::MAX)
+}
+
+/// Bring `store` to `channels` keyed by ChannelKey, with as few model
+/// changes as the difference needs.
+///
+/// A row whose channel is still listed keeps its object, with its name and
+/// flags updated in place; only the runs of rows that were added, removed or
+/// moved are spliced, so one changed channel in a long lineup emits one
+/// model change. The rows changed in place are returned: GTK keeps their
+/// bound widgets, which must be redrawn.
+fn reconcile_rows(
+    store: &gtk::gio::ListStore,
+    channels: &[ChannelSummary],
+) -> Vec<ChannelRowObject> {
+    let target = channels
+        .iter()
+        .enumerate()
+        .map(|(index, summary)| (summary.key(), index))
+        .collect::<HashMap<_, _>>();
+    let current = (0..store.n_items())
+        .map(|position| store.item(position).and_downcast::<ChannelRowObject>())
+        .collect::<Option<Vec<_>>>();
+    let Some(current) = current.filter(|_| target.len() == channels.len()) else {
+        // Neither happens: the store holds only channel rows and a ready
+        // lineup has unique keys. Replace everything rather than guess.
+        let rows = channels
+            .iter()
+            .map(ChannelRowObject::from_summary)
+            .collect::<Vec<_>>();
+        store.splice(0, store.n_items(), &rows);
+        return Vec::new();
+    };
+
+    // Each current row's place in the new lineup, if it is still listed.
+    let mut seen = HashSet::new();
+    let places = current
+        .iter()
+        .map(|row| {
+            row.key()
+                .and_then(|key| target.get(&key).copied())
+                .filter(|place| seen.insert(*place))
         })
+        .collect::<Vec<_>>();
+    // Rows that stay where they are: the longest run of listed rows already
+    // in the new order. Every other listed row moves.
+    let listed = places
+        .iter()
+        .enumerate()
+        .filter_map(|(position, place)| place.map(|place| (position, place)))
+        .collect::<Vec<_>>();
+    let mut keep = vec![false; current.len()];
+    for index in longest_increasing(&listed.iter().map(|(_, place)| *place).collect::<Vec<_>>()) {
+        keep[listed[index].0] = true;
+    }
+
+    // Remove each run of rows that leave or move, from the end so earlier
+    // positions stay valid. A moving row keeps its object for reinsertion.
+    let mut moving = HashMap::new();
+    let mut end = current.len();
+    while end > 0 {
+        if keep[end - 1] {
+            end -= 1;
+            continue;
+        }
+        let mut start = end;
+        while start > 0 && !keep[start - 1] {
+            start -= 1;
+        }
+        for (row, place) in current[start..end].iter().zip(&places[start..end]) {
+            if let Some(place) = place {
+                moving.insert(*place, row.clone());
+            }
+        }
+        store.splice(
+            model_position(start),
+            model_position(end - start),
+            &[] as &[ChannelRowObject],
+        );
+        end = start;
+    }
+
+    // The store now holds the kept rows in the new order. Walk the lineup,
+    // updating kept rows and inserting each run of new or moving rows.
+    let kept = current
+        .into_iter()
+        .zip(places)
+        .zip(keep)
+        .filter_map(|((row, place), keep)| keep.then_some(row).zip(place))
+        .collect::<Vec<_>>();
+    let mut kept = kept.into_iter().peekable();
+    let mut refreshed = Vec::new();
+    let mut index = 0;
+    while index < channels.len() {
+        if let Some((row, _)) = kept.next_if(|(_, place)| *place == index) {
+            if row.refresh(&channels[index]) {
+                // Re-adding the same object re-runs the filter on this row
+                // alone and keeps its widget, focus and selection.
+                store.splice(model_position(index), 1, std::slice::from_ref(&row));
+                refreshed.push(row);
+            }
+            index += 1;
+            continue;
+        }
+        let run_end = kept.peek().map_or(channels.len(), |(_, place)| *place);
+        let run = (index..run_end)
+            .map(|place| {
+                let summary = &channels[place];
+                moving.remove(&place).map_or_else(
+                    || ChannelRowObject::from_summary(summary),
+                    |row: ChannelRowObject| {
+                        row.refresh(summary);
+                        row
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        store.splice(model_position(index), 0, &run);
+        index = run_end;
+    }
+    refreshed
+}
+
+/// Indices of one longest strictly increasing subsequence of `values`, in
+/// order, in `O(n log n)`.
+fn longest_increasing(values: &[usize]) -> Vec<usize> {
+    let mut tails: Vec<usize> = Vec::new();
+    let mut previous = vec![None; values.len()];
+    for (index, value) in values.iter().enumerate() {
+        let slot = tails.partition_point(|tail| values[*tail] < *value);
+        if slot > 0 {
+            previous[index] = Some(tails[slot - 1]);
+        }
+        if slot == tails.len() {
+            tails.push(index);
+        } else {
+            tails[slot] = index;
+        }
+    }
+    let mut run = Vec::with_capacity(tails.len());
+    let mut cursor = tails.last().copied();
+    while let Some(index) = cursor {
+        run.push(index);
+        cursor = previous[index];
+    }
+    run.reverse();
+    run
+}
+
+/// Redraw the bound rows showing `refreshed`, whose objects changed in place.
+fn redraw_rows(
+    bound_rows: &BoundRows,
+    labels: &ChannelSidebarLabels,
+    refreshed: &[ChannelRowObject],
+) {
+    if refreshed.is_empty() {
+        return;
+    }
+    let list_items = {
+        let mut rows = bound_rows.borrow_mut();
+        rows.retain(|item| item.upgrade().is_some());
+        rows.iter()
+            .filter_map(gtk::glib::WeakRef::upgrade)
+            .collect::<Vec<_>>()
+    };
+    for list_item in list_items {
+        if list_item
+            .item()
+            .and_downcast::<ChannelRowObject>()
+            .is_some_and(|row| refreshed.contains(&row))
+        {
+            reset_channel_list_item(&list_item);
+            present_channel_row(&list_item, labels);
+        }
+    }
 }
 
 /// The highlight to keep for a later snapshot. One this lineup could not
@@ -375,9 +651,66 @@ fn carried_highlight(
     }
 }
 
+/// The row a channel step lands on: the next row `activatable` accepts in
+/// `step`'s direction from `current`, wrapping at either end. With nothing
+/// highlighted, Next starts at the first row and Previous at the last.
+fn step_position(
+    count: u32,
+    current: Option<u32>,
+    step: ChannelStep,
+    activatable: impl Fn(u32) -> bool,
+) -> Option<u32> {
+    let last = count.checked_sub(1)?;
+    let advance = |position: u32| match step {
+        ChannelStep::Next if position >= last => 0,
+        ChannelStep::Next => position + 1,
+        ChannelStep::Previous => position.checked_sub(1).unwrap_or(last),
+    };
+    let mut candidate = match (current.filter(|position| *position <= last), step) {
+        (Some(position), _) => advance(position),
+        (None, ChannelStep::Next) => 0,
+        (None, ChannelStep::Previous) => last,
+    };
+    for _ in 0..count {
+        if activatable(candidate) {
+            return Some(candidate);
+        }
+        candidate = advance(candidate);
+    }
+    None
+}
+
+/// A linked pair of header buttons for the channel step actions.
+fn channel_step_buttons() -> gtk::Box {
+    let labels = ChannelSwitchingLabels::current();
+    let buttons = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .css_classes(["linked"])
+        .build();
+    for (step, icon, label) in [
+        (ChannelStep::Previous, "go-up-symbolic", &labels.previous),
+        (ChannelStep::Next, "go-down-symbolic", &labels.next),
+    ] {
+        let button = gtk::Button::builder()
+            .icon_name(icon)
+            .tooltip_text(&**label)
+            .action_name(format!("win.{}", step.action_name()))
+            .build();
+        button.update_property(&[
+            gtk::accessible::Property::Label(label),
+            gtk::accessible::Property::KeyShortcuts(step.accessible_shortcut()),
+        ]);
+        buttons.append(&button);
+    }
+    buttons
+}
+
 /// Build the channel pane without inventing lineup or guide data.
 #[must_use]
 pub(crate) fn build() -> ChannelSidebar {
+    // The search placeholder matches the window's `<primary>` search
+    // shortcut: Command on macOS.
+    let labels = ChannelSidebarLabels::current();
     let store = gtk::gio::ListStore::new::<ChannelRowObject>();
     let criteria = Rc::new(RefCell::new(ChannelFilter::default()));
     let filter = {
@@ -395,7 +728,9 @@ pub(crate) fn build() -> ChannelSidebar {
     selection.set_autoselect(false);
     selection.set_can_unselect(true);
 
-    let factory = channel_factory();
+    let bound_rows = BoundRows::default();
+    let row_labels = Rc::new(ChannelSidebarLabels::current());
+    let factory = channel_factory(&bound_rows, &row_labels);
     let list = gtk::ListView::builder()
         .model(&selection)
         .factory(&factory)
@@ -404,7 +739,7 @@ pub(crate) fn build() -> ChannelSidebar {
         .accessible_role(gtk::AccessibleRole::List)
         .vexpand(true)
         .build();
-    list.update_property(&[gtk::accessible::Property::Label("Channel lineup")]);
+    list.update_property(&[gtk::accessible::Property::Label(&labels.lineup)]);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&list)
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -416,13 +751,13 @@ pub(crate) fn build() -> ChannelSidebar {
         .visible(false)
         .accessible_role(gtk::AccessibleRole::ProgressBar)
         .build();
-    spinner.update_property(&[gtk::accessible::Property::Label("Loading channel lineup")]);
+    spinner.update_property(&[gtk::accessible::Property::Label(&labels.loading)]);
+    let (unselected_title, unselected_description) =
+        channel_sidebar::lineup_status(SelectedLineupStatus::Unselected);
     let status = adw::StatusPage::builder()
         .icon_name("view-list-symbolic")
-        .title("Select a device")
-        .description(description_markup(
-            "Channels for the selected HDHomeRun device will appear here.",
-        ))
+        .title(&*unselected_title)
+        .description(description_markup(&unselected_description))
         .child(&spinner)
         .vexpand(true)
         .build();
@@ -439,8 +774,8 @@ pub(crate) fn build() -> ChannelSidebar {
 
     let presentation = Rc::new(Cell::new(LineupPresentation::Unselected));
     let search = gtk::SearchEntry::builder()
-        .placeholder_text(SEARCH_PLACEHOLDER)
-        .tooltip_text("Search channels by number or name")
+        .placeholder_text(&*labels.search_placeholder)
+        .tooltip_text(&*labels.search_tooltip)
         .sensitive(false)
         .margin_start(6)
         .margin_end(6)
@@ -448,27 +783,30 @@ pub(crate) fn build() -> ChannelSidebar {
         .margin_bottom(6)
         .build();
     search.update_property(&[
-        gtk::accessible::Property::Label("Search channels"),
+        gtk::accessible::Property::Label(&labels.search),
         gtk::accessible::Property::KeyShortcuts("Control+f"),
     ]);
     let favorites_toggle = gtk::ToggleButton::builder()
         .icon_name("starred-symbolic")
-        .tooltip_text("Show favorite channels only")
+        .tooltip_text(&*labels.favorites_only)
         .sensitive(false)
         .build();
-    favorites_toggle.update_property(&[gtk::accessible::Property::Label(
-        "Show favorite channels only",
-    )]);
+    favorites_toggle.update_property(&[gtk::accessible::Property::Label(&labels.favorites_only)]);
 
     let header = adw::HeaderBar::new();
     let reload_button = gtk::Button::builder()
         .icon_name("view-refresh-symbolic")
-        .tooltip_text("Reload channels")
+        .tooltip_text(&*labels.reload)
         .sensitive(false)
         .build();
-    reload_button.update_property(&[gtk::accessible::Property::Label("Reload channels")]);
+    reload_button.update_property(&[gtk::accessible::Property::Label(&labels.reload)]);
     header.pack_start(&reload_button);
     header.pack_end(&favorites_toggle);
+    header.pack_end(&channel_step_buttons());
+    let next_action = gtk::gio::SimpleAction::new(ChannelStep::Next.action_name(), None);
+    let previous_action = gtk::gio::SimpleAction::new(ChannelStep::Previous.action_name(), None);
+    next_action.set_enabled(false);
+    previous_action.set_enabled(false);
     let root = adw::ToolbarView::new();
     root.add_top_bar(&header);
     root.add_top_bar(&search);
@@ -485,6 +823,7 @@ pub(crate) fn build() -> ChannelSidebar {
         spinner: spinner.clone(),
         status: status.clone(),
         stack: stack.clone(),
+        step_actions: [next_action.clone(), previous_action.clone()],
     });
 
     let sidebar = ChannelSidebar {
@@ -496,6 +835,10 @@ pub(crate) fn build() -> ChannelSidebar {
         search,
         favorites_toggle,
         reload_button,
+        next_action,
+        previous_action,
+        bound_rows,
+        row_labels,
         presentation,
         selected_device: Rc::new(Cell::new(None)),
         carried_highlight: Rc::default(),
@@ -592,9 +935,13 @@ fn single_click_activation(list_item: &gtk::ListItem) -> gtk::GestureClick {
     gesture
 }
 
-fn channel_factory() -> gtk::SignalListItemFactory {
+fn channel_factory(
+    bound_rows: &BoundRows,
+    labels: &Rc<ChannelSidebarLabels>,
+) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, object| {
+    let bound_rows = Rc::clone(bound_rows);
+    factory.connect_setup(move |_, object| {
         let Some(list_item) = object.downcast_ref::<gtk::ListItem>() else {
             return;
         };
@@ -632,59 +979,16 @@ fn channel_factory() -> gtk::SignalListItemFactory {
         list_item.set_child(Some(&row));
         reset_channel_list_item(list_item);
         row.add_controller(single_click_activation(list_item));
+        bound_rows.borrow_mut().push(list_item.downgrade());
     });
-    factory.connect_bind(|_, object| {
+    // Resolved once: rows rebind on every scroll.
+    let labels = Rc::clone(labels);
+    factory.connect_bind(move |_, object| {
         let Some(list_item) = object.downcast_ref::<gtk::ListItem>() else {
             return;
         };
         reset_channel_list_item(list_item);
-
-        let Some(model_row) = list_item.item().and_downcast::<ChannelRowObject>() else {
-            return;
-        };
-        let Some((row, number, name, favorite, drm, hd)) = channel_row_widgets(list_item) else {
-            return;
-        };
-
-        let number_text = model_row.number();
-        let name_text = model_row.name();
-        number.set_text(&number_text);
-        number.set_visible(true);
-        name.set_text(&name_text);
-        name.set_visible(true);
-
-        favorite.set_icon_name(Some("starred-symbolic"));
-        favorite.set_tooltip_text(Some("Favorite channel"));
-        favorite.set_visible(model_row.is_favorite());
-        drm.set_icon_name(Some("changes-prevent-symbolic"));
-        drm.set_tooltip_text(Some("Protected channel"));
-        drm.set_visible(model_row.is_drm());
-        hd.set_text("HD");
-        hd.set_tooltip_text(Some("High definition"));
-        hd.set_visible(model_row.is_hd());
-        if model_row.is_drm() {
-            name.add_css_class("dim-label");
-        }
-
-        let flags = [
-            model_row.is_favorite().then_some("favorite"),
-            model_row.is_drm().then_some("protected"),
-            model_row.is_hd().then_some("high definition"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(", ");
-        let accessible = if flags.is_empty() {
-            format!("{number_text}, {name_text}")
-        } else {
-            format!("{number_text}, {name_text}, {flags}")
-        };
-        row.set_tooltip_text(Some(&accessible));
-        list_item.set_accessible_label(&accessible);
-        let can_activate = !model_row.is_drm() && model_row.key().is_some();
-        list_item.set_selectable(can_activate);
-        list_item.set_activatable(can_activate);
+        present_channel_row(list_item, &labels);
     });
     factory.connect_unbind(|_, object| {
         if let Some(list_item) = object.downcast_ref::<gtk::ListItem>() {
@@ -698,6 +1002,52 @@ fn channel_factory() -> gtk::SignalListItemFactory {
         }
     });
     factory
+}
+
+/// Show the bound row's channel. Every field is set, so this also redraws a
+/// row whose name or flags changed in place.
+fn present_channel_row(list_item: &gtk::ListItem, labels: &ChannelSidebarLabels) {
+    let Some(model_row) = list_item.item().and_downcast::<ChannelRowObject>() else {
+        return;
+    };
+    let Some((row, number, name, favorite, drm, hd)) = channel_row_widgets(list_item) else {
+        return;
+    };
+
+    let number_text = model_row.number();
+    let name_text = model_row.name();
+    number.set_text(&number_text);
+    number.set_visible(true);
+    name.set_text(&name_text);
+    name.set_visible(true);
+
+    favorite.set_icon_name(Some("starred-symbolic"));
+    favorite.set_tooltip_text(Some(&labels.favorite));
+    favorite.set_visible(model_row.is_favorite());
+    drm.set_icon_name(Some("changes-prevent-symbolic"));
+    drm.set_tooltip_text(Some(&labels.protected));
+    drm.set_visible(model_row.is_drm());
+    hd.set_text(&labels.hd_badge);
+    hd.set_tooltip_text(Some(&labels.high_definition));
+    hd.set_visible(model_row.is_hd());
+    if model_row.is_drm() {
+        name.add_css_class("dim-label");
+    }
+
+    let accessible = channel_sidebar::row_label(
+        &number_text,
+        &name_text,
+        ChannelRowDetails {
+            favorite: model_row.is_favorite(),
+            protected: model_row.is_drm(),
+            high_definition: model_row.is_hd(),
+        },
+    );
+    row.set_tooltip_text(Some(&accessible));
+    list_item.set_accessible_label(&accessible);
+    let can_activate = !model_row.is_drm() && model_row.key().is_some();
+    list_item.set_selectable(can_activate);
+    list_item.set_activatable(can_activate);
 }
 
 type ChannelRowWidgets = (
@@ -745,64 +1095,36 @@ fn reset_channel_list_item(list_item: &gtk::ListItem) {
 }
 
 fn apply_empty_presentation(status: &adw::StatusPage, presentation: LineupPresentation) {
-    match presentation {
-        LineupPresentation::Unselected => {
-            status.set_icon_name(Some("view-list-symbolic"));
-            status.set_title("Select a device");
-            set_status_description(
-                status,
-                "Channels for the selected HDHomeRun device will appear here.",
-            );
-        }
-        LineupPresentation::Loading => {
-            status.set_icon_name(Some("view-refresh-symbolic"));
-            status.set_title("Loading channels");
-            set_status_description(status, "Reading the selected device's channel lineup.");
-        }
-        LineupPresentation::Ready { .. } => {
-            status.set_icon_name(Some("view-list-symbolic"));
-            status.set_title("No channels available");
-            set_status_description(
-                status,
-                "The selected device returned an empty channel lineup.",
-            );
-        }
-        LineupPresentation::Failed(failure) => {
-            status.set_icon_name(Some("dialog-error-symbolic"));
-            status.set_title("Channels could not be loaded");
-            set_status_description(status, lineup_failure_description(failure));
-        }
-    }
+    let (icon_name, lineup) = match presentation {
+        LineupPresentation::Unselected => ("view-list-symbolic", SelectedLineupStatus::Unselected),
+        LineupPresentation::Loading => ("view-refresh-symbolic", SelectedLineupStatus::Loading),
+        // Shown only while the ready lineup has no rows.
+        LineupPresentation::Ready { .. } => ("view-list-symbolic", SelectedLineupStatus::Ready),
+        LineupPresentation::Failed(failure) => (
+            "dialog-error-symbolic",
+            SelectedLineupStatus::Failed(failure),
+        ),
+    };
+    let (title, description) = channel_sidebar::lineup_status(lineup);
+    status.set_icon_name(Some(icon_name));
+    status.set_title(&title);
+    set_status_description(status, &description);
 }
 
 fn apply_filtered_out_presentation(status: &adw::StatusPage, criteria: &ChannelFilter) {
+    let (title, description) = channel_sidebar::no_match_status(filtered_out_reason(criteria));
     status.set_icon_name(Some("edit-find-symbolic"));
-    status.set_title("No matching channels");
-    set_status_description(status, filtered_out_description(criteria));
+    status.set_title(&title);
+    set_status_description(status, &description);
 }
 
-const fn filtered_out_description(criteria: &ChannelFilter) -> &'static str {
+const fn filtered_out_reason(criteria: &ChannelFilter) -> NoMatch {
     if criteria.favorites_only && !criteria.query.is_empty() {
-        "No favorite channel matches the search."
+        NoMatch::FavoriteSearch
     } else if criteria.favorites_only {
-        "The selected device has no favorite channels."
+        NoMatch::NoFavorites
     } else {
-        "No channel number or name matches the search."
-    }
-}
-
-fn lineup_failure_description(failure: LineupFailure) -> &'static str {
-    match failure {
-        LineupFailure::NoSupportedLocator => {
-            "The selected device has no supported reachable address."
-        }
-        LineupFailure::Unreachable => "The selected device could not be reached.",
-        LineupFailure::IdentityMismatch => {
-            "The responder did not match the selected HDHomeRun device."
-        }
-        LineupFailure::InvalidMetadata => "The selected device returned invalid metadata.",
-        LineupFailure::InvalidLineup => "The selected device returned an invalid channel lineup.",
-        LineupFailure::Internal => "Channel loading stopped because of an internal error.",
+        NoMatch::Search
     }
 }
 
@@ -911,37 +1233,211 @@ mod tests {
         assert!(activation_selection(&protected, Some(OperationGeneration::new(17))).is_none());
     }
 
-    #[test]
-    fn unchanged_lineups_keep_their_rows_and_changed_ones_do_not() {
-        let (snapshot, _unprotected_key, _protected_key, _generation) = ready_snapshot();
-        let channels = snapshot.selected_lineup().channels();
-        let store = gtk::gio::ListStore::new::<ChannelRowObject>();
-        assert!(
-            !rows_match(&store, channels),
-            "an empty model matches nothing"
-        );
+    const DIFF_DEVICE: u32 = 0x105A_1232;
 
-        let rows = channels
-            .iter()
-            .map(ChannelRowObject::from_summary)
-            .collect::<Vec<_>>();
-        store.splice(0, 0, &rows);
-        assert!(rows_match(&store, channels));
-        assert!(
-            !rows_match(&store, &channels[..1]),
-            "a shorter lineup differs"
-        );
-
-        let mut renamed = channels.to_vec();
-        renamed[0] = ChannelSummary::new(
-            renamed[0].key().clone(),
-            "Renamed".to_owned(),
-            renamed[0].is_favorite(),
-            renamed[0].is_drm(),
-            renamed[0].is_hd(),
+    fn summary(number: &str, name: &str, favorite: bool, drm: bool) -> ChannelSummary {
+        ChannelSummary::new(
+            ChannelKey::new(
+                DeviceId::new(DIFF_DEVICE).unwrap(),
+                GuideNumber::new(number).unwrap(),
+            ),
+            name.to_owned(),
+            favorite,
+            drm,
+            false,
         )
-        .unwrap();
-        assert!(!rows_match(&store, &renamed), "a changed row differs");
+        .unwrap()
+    }
+
+    /// A synthetic lineup of `count` channels, numbered from 1 in order.
+    fn long_lineup(count: usize) -> Vec<ChannelSummary> {
+        (1..=count)
+            .map(|number| {
+                summary(
+                    &number.to_string(),
+                    &format!("Channel {number}"),
+                    false,
+                    false,
+                )
+            })
+            .collect()
+    }
+
+    type ModelChanges = Rc<RefCell<Vec<(u32, u32, u32)>>>;
+
+    fn record_changes(store: &gtk::gio::ListStore) -> ModelChanges {
+        let changes = ModelChanges::default();
+        let recorded = Rc::clone(&changes);
+        store.connect_items_changed(move |_, position, removed, added| {
+            recorded.borrow_mut().push((position, removed, added));
+        });
+        changes
+    }
+
+    fn rows_of(store: &gtk::gio::ListStore) -> Vec<ChannelRowObject> {
+        (0..store.n_items())
+            .map(|position| store.item(position).and_downcast().unwrap())
+            .collect()
+    }
+
+    fn assert_shows(store: &gtk::gio::ListStore, channels: &[ChannelSummary]) {
+        let rows = rows_of(store);
+        assert_eq!(rows.len(), channels.len());
+        for (row, summary) in rows.iter().zip(channels) {
+            assert!(
+                row.matches(summary),
+                "{:?} shows {}",
+                summary.key(),
+                row.name()
+            );
+        }
+    }
+
+    /// Model rows added plus removed by the recorded changes since the last call.
+    fn touched(changes: &ModelChanges) -> u32 {
+        changes
+            .take()
+            .into_iter()
+            .map(|(_, removed, added)| removed + added)
+            .sum()
+    }
+
+    #[test]
+    fn a_400_row_lineup_change_touches_only_the_changed_rows() {
+        let store = gtk::gio::ListStore::new::<ChannelRowObject>();
+        let changes = record_changes(&store);
+        let mut lineup = long_lineup(400);
+
+        assert!(reconcile_rows(&store, &lineup).is_empty());
+        assert_eq!(
+            changes.take(),
+            [(0, 0, 400)],
+            "a first lineup is one insertion"
+        );
+        assert_shows(&store, &lineup);
+        let original = rows_of(&store);
+
+        // An unchanged lineup (a tune, a playback change) emits nothing.
+        assert!(reconcile_rows(&store, &lineup).is_empty());
+        assert!(changes.take().is_empty());
+        assert_eq!(rows_of(&store), original, "every row keeps its object");
+
+        // One renamed channel is updated in place: one change, one row.
+        lineup[136] = summary("137", "Renamed", false, false);
+        let refreshed = reconcile_rows(&store, &lineup);
+        assert_eq!(refreshed, [original[136].clone()]);
+        assert_eq!(changes.take(), [(136, 1, 1)]);
+        assert_eq!(
+            rows_of(&store),
+            original,
+            "the renamed row keeps its object"
+        );
+        assert_shows(&store, &lineup);
+
+        // A favorite or protected flag changes the same way.
+        lineup[9] = summary("10", "Channel 10", true, true);
+        assert_eq!(reconcile_rows(&store, &lineup), [original[9].clone()]);
+        assert_eq!(changes.take(), [(9, 1, 1)]);
+
+        // One inserted channel is one insertion.
+        lineup.insert(137, summary("137.1", "Added", false, false));
+        assert!(reconcile_rows(&store, &lineup).is_empty());
+        assert_eq!(changes.take(), [(137, 0, 1)]);
+        assert_shows(&store, &lineup);
+
+        // One removed channel is one removal; the others keep their objects.
+        lineup.remove(300);
+        assert!(reconcile_rows(&store, &lineup).is_empty());
+        assert_eq!(changes.take(), [(300, 1, 0)]);
+        assert_shows(&store, &lineup);
+        let rows = rows_of(&store);
+        assert_eq!(rows[..137], original[..137]);
+        assert_eq!(rows[138..300], original[137..299]);
+        assert_eq!(rows[300..], original[300..]);
+
+        // Scattered changes touch only those rows.
+        for index in [0, 199, 398] {
+            let number = lineup[index].key().guide_number().as_str().to_owned();
+            lineup[index] = summary(&number, "Scattered", false, false);
+        }
+        assert_eq!(reconcile_rows(&store, &lineup).len(), 3);
+        assert_eq!(changes.take(), [(0, 1, 1), (199, 1, 1), (398, 1, 1)]);
+        assert_shows(&store, &lineup);
+    }
+
+    #[test]
+    fn a_reordered_lineup_moves_only_the_rows_out_of_order() {
+        let store = gtk::gio::ListStore::new::<ChannelRowObject>();
+        let mut lineup = long_lineup(400);
+        reconcile_rows(&store, &lineup);
+        let changes = record_changes(&store);
+        let original = rows_of(&store);
+
+        // One channel moves down the list, renamed on the way.
+        lineup.remove(10);
+        lineup.insert(300, summary("11", "Moved", false, false));
+        assert!(
+            reconcile_rows(&store, &lineup).is_empty(),
+            "a moved row is redrawn on reinsertion"
+        );
+        assert_eq!(touched(&changes), 2, "one removal and one insertion");
+        assert_shows(&store, &lineup);
+        let rows = rows_of(&store);
+        assert_eq!(rows[300], original[10], "the moved row keeps its object");
+        assert_eq!(rows[300].name(), "Moved");
+
+        // Swapping two neighbours moves one of them.
+        lineup.swap(0, 1);
+        reconcile_rows(&store, &lineup);
+        assert_eq!(touched(&changes), 2);
+        assert_shows(&store, &lineup);
+
+        // Reversing the lineup keeps one row and moves every other.
+        lineup.reverse();
+        reconcile_rows(&store, &lineup);
+        assert_eq!(touched(&changes), 2 * 399);
+        assert_shows(&store, &lineup);
+    }
+
+    #[test]
+    fn another_devices_lineup_replaces_every_row_once() {
+        let store = gtk::gio::ListStore::new::<ChannelRowObject>();
+        reconcile_rows(&store, &long_lineup(400));
+        let changes = record_changes(&store);
+        let other = DeviceId::new(0x105A_1243).unwrap();
+        let replacement = (1..=300)
+            .map(|number| {
+                ChannelSummary::new(
+                    ChannelKey::new(other, GuideNumber::new(number.to_string()).unwrap()),
+                    format!("Other {number}"),
+                    false,
+                    false,
+                    false,
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>();
+        reconcile_rows(&store, &replacement);
+        assert_eq!(changes.take(), [(0, 400, 0), (0, 0, 300)]);
+        assert_shows(&store, &replacement);
+
+        // An empty lineup (loading, failed, unselected) is one removal.
+        reconcile_rows(&store, &[]);
+        assert_eq!(changes.take(), [(0, 300, 0)]);
+        reconcile_rows(&store, &[]);
+        assert!(changes.take().is_empty());
+    }
+
+    #[test]
+    fn longest_increasing_finds_one_longest_ordered_run() {
+        assert!(longest_increasing(&[]).is_empty());
+        assert_eq!(longest_increasing(&[0, 1, 2, 3]), [0, 1, 2, 3]);
+        assert_eq!(longest_increasing(&[3, 2, 1, 0]).len(), 1);
+        let values = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15];
+        let run = longest_increasing(&values);
+        assert_eq!(run.len(), 6);
+        assert!(run.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(run.windows(2).all(|pair| values[pair[0]] < values[pair[1]]));
     }
 
     #[test]
@@ -1038,6 +1534,289 @@ mod tests {
         window.close();
     }
 
+    fn lineup_snapshot(revision: u64, channels: Vec<ChannelSummary>) -> ApplicationSnapshot {
+        let device_id = DeviceId::new(DIFF_DEVICE).unwrap();
+        let generation = OperationGeneration::new(23);
+        let device = DeviceSummary::new(
+            device_id,
+            Some("Test tuner".to_owned()),
+            Some("HDHomeRun".to_owned()),
+            Some(2),
+            "192.0.2.10:65001".parse().unwrap(),
+            vec!["192.0.2.10:65001".parse().unwrap()],
+        )
+        .unwrap();
+        ApplicationSnapshot::new(
+            SnapshotRevision::new(revision),
+            OperationGeneration::new(5),
+            generation,
+            DiscoveryState::ready(OperationGeneration::new(5), 0),
+            [device],
+            Some(device_id),
+            SelectedLineupState::ready(device_id, generation, channels).unwrap(),
+        )
+        .unwrap()
+    }
+
+    /// Dispatch pending work and a few frames, so layout and scrolling settle.
+    fn pump(main_context: &gtk::glib::MainContext) {
+        let until = Instant::now() + Duration::from_millis(200);
+        while main_context.pending() || Instant::now() < until {
+            if !main_context.iteration(false) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    /// The name label of the bound row showing `key`, if GTK bound one.
+    fn bound_name(sidebar: &ChannelSidebar, key: &ChannelKey) -> Option<String> {
+        sidebar.bound_rows.borrow().iter().find_map(|item| {
+            let item = item.upgrade()?;
+            let row = item.item().and_downcast::<ChannelRowObject>()?;
+            if row.key().as_ref() != Some(key) {
+                return None;
+            }
+            let (_, _, name, _, _, _) = channel_row_widgets(&item)?;
+            Some(name.text().to_string())
+        })
+    }
+
+    /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
+    /// compile but skip this display-backed ListView contract.
+    #[test]
+    #[ignore = "requires the isolated display supplied by scripts/test-desktop-lifecycle.sh"]
+    fn keyed_lineup_diff_keeps_selection_scroll_and_redraws_changed_rows() {
+        adw::init().expect("initialize libadwaita for the keyed lineup smoke");
+        let main_context = gtk::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire default main context for the keyed lineup smoke");
+        let sidebar = build();
+        let mut lineup = long_lineup(400);
+        sidebar.apply_snapshot(&lineup_snapshot(1, lineup.clone()));
+        let window = gtk::Window::builder()
+            .title("Balun keyed lineup proof")
+            .default_width(320)
+            .default_height(480)
+            .child(sidebar.root())
+            .build();
+        window.present();
+        pump(&main_context);
+
+        // Highlight a channel in the middle of the list and scroll to it.
+        sidebar.selection.set_selected(200);
+        sidebar
+            .list
+            .scroll_to(200, gtk::ListScrollFlags::NONE, None);
+        pump(&main_context);
+        let selected = lineup[200].key().clone();
+        let adjustment = sidebar.list.vadjustment().expect("the list scrolls");
+        let scrolled_to = adjustment.value();
+        assert!(scrolled_to > 0.0, "the list scrolled away from the top");
+        let changes = record_changes(&sidebar.store);
+
+        // Rename the highlighted channel and a far one, and add a channel
+        // below the view: the highlight, scroll and every other row stay.
+        lineup[200] = summary("201", "Renamed highlight", false, false);
+        lineup[5] = summary("6", "Renamed far away", true, false);
+        lineup.insert(390, summary("390.1", "Added", false, false));
+        sidebar.apply_snapshot(&lineup_snapshot(2, lineup.clone()));
+        pump(&main_context);
+        assert_eq!(
+            touched(&changes),
+            5,
+            "two rows updated in place and one added"
+        );
+        assert_eq!(sidebar.selected_channel_key(), Some(selected.clone()));
+        assert_eq!(sidebar.selection.selected(), 200);
+        assert_eq!(adjustment.value(), scrolled_to);
+        assert_eq!(
+            bound_name(&sidebar, &selected).as_deref(),
+            Some("Renamed highlight"),
+            "a row changed in place is redrawn"
+        );
+
+        // A highlighted channel that becomes protected loses the highlight.
+        lineup[200] = summary("201", "Renamed highlight", false, true);
+        sidebar.apply_snapshot(&lineup_snapshot(3, lineup.clone()));
+        pump(&main_context);
+        assert_eq!(sidebar.selection.selected(), gtk::INVALID_LIST_POSITION);
+
+        // A removed highlight is not reselected at another position.
+        sidebar.selection.set_selected(100);
+        let removed = lineup.remove(100);
+        sidebar.apply_snapshot(&lineup_snapshot(4, lineup.clone()));
+        pump(&main_context);
+        assert_eq!(sidebar.selection.selected(), gtk::INVALID_LIST_POSITION);
+        assert!(bound_name(&sidebar, removed.key()).is_none());
+        window.close();
+    }
+
+    #[test]
+    fn channel_steps_wrap_and_skip_rows_that_cannot_be_activated() {
+        let rows = |activatable: &'static [bool]| {
+            move |position: u32| activatable[usize::try_from(position).unwrap()]
+        };
+        let all = rows(&[true, true, true]);
+        assert_eq!(step_position(3, None, ChannelStep::Next, all), Some(0));
+        assert_eq!(step_position(3, Some(0), ChannelStep::Next, all), Some(1));
+        assert_eq!(step_position(3, Some(2), ChannelStep::Next, all), Some(0));
+        assert_eq!(step_position(3, None, ChannelStep::Previous, all), Some(2));
+        assert_eq!(
+            step_position(3, Some(1), ChannelStep::Previous, all),
+            Some(0)
+        );
+        assert_eq!(
+            step_position(3, Some(0), ChannelStep::Previous, all),
+            Some(2)
+        );
+        assert_eq!(
+            step_position(3, Some(7), ChannelStep::Next, all),
+            Some(0),
+            "a stale highlight starts over"
+        );
+
+        let protected_middle = rows(&[true, false, true]);
+        assert_eq!(
+            step_position(3, Some(0), ChannelStep::Next, protected_middle),
+            Some(2)
+        );
+        assert_eq!(
+            step_position(3, Some(2), ChannelStep::Previous, protected_middle),
+            Some(0)
+        );
+        let protected_ends = rows(&[false, true, false]);
+        assert_eq!(
+            step_position(3, None, ChannelStep::Next, protected_ends),
+            Some(1)
+        );
+        assert_eq!(
+            step_position(3, Some(1), ChannelStep::Next, protected_ends),
+            Some(1),
+            "the only activatable row is stepped to again"
+        );
+        assert_eq!(
+            step_position(3, Some(1), ChannelStep::Previous, rows(&[false; 3])),
+            None
+        );
+        assert_eq!(step_position(0, None, ChannelStep::Next, all), None);
+    }
+
+    #[test]
+    fn channel_step_shortcuts_avoid_the_existing_window_shortcuts() {
+        assert_eq!(ChannelStep::Next.action_name(), "next-channel");
+        assert_eq!(ChannelStep::Previous.action_name(), "previous-channel");
+        // F11, Escape, F5, <primary>f, <primary>r and <primary>q are taken;
+        // plain Page Up and Page Down page through the list.
+        assert_eq!(
+            ChannelStep::Next.accelerators(),
+            ["<primary>Page_Down", "<primary>KP_Page_Down"]
+        );
+        assert_eq!(
+            ChannelStep::Previous.accelerators(),
+            ["<primary>Page_Up", "<primary>KP_Page_Up"]
+        );
+        if !cfg!(target_os = "macos") {
+            assert_eq!(ChannelStep::Next.accessible_shortcut(), "Control+PageDown");
+            assert_eq!(
+                ChannelStep::Previous.accessible_shortcut(),
+                "Control+PageUp"
+            );
+        }
+    }
+
+    /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
+    /// compile but skip this display-backed ListView contract.
+    #[test]
+    #[ignore = "requires the isolated display supplied by scripts/test-desktop-lifecycle.sh"]
+    fn channel_steps_move_the_highlight_through_the_visible_lineup() {
+        adw::init().expect("initialize libadwaita for the channel step smoke");
+        let main_context = gtk::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire default main context for the channel step smoke");
+        for step in [ChannelStep::Next, ChannelStep::Previous] {
+            for accelerator in step.accelerators() {
+                let (key, modifiers) =
+                    gtk::accelerator_parse(*accelerator).expect("a valid GTK accelerator");
+                let primary = if cfg!(target_os = "macos") {
+                    gtk::gdk::ModifierType::META_MASK
+                } else {
+                    gtk::gdk::ModifierType::CONTROL_MASK
+                };
+                assert_eq!(modifiers, primary);
+                assert!(
+                    [
+                        gtk::gdk::Key::Page_Up,
+                        gtk::gdk::Key::Page_Down,
+                        gtk::gdk::Key::KP_Page_Up,
+                        gtk::gdk::Key::KP_Page_Down,
+                    ]
+                    .contains(&key)
+                );
+            }
+        }
+        let sidebar = build();
+        assert!(!sidebar.step_action(ChannelStep::Next).is_enabled());
+        assert!(sidebar.step_selection(ChannelStep::Next).is_none());
+
+        let lineup = vec![
+            summary("2.1", "Two", false, false),
+            summary("3.1", "Three", false, true),
+            summary("4.1", "Four", true, false),
+            summary("5.1", "Five", false, false),
+        ];
+        sidebar.apply_snapshot(&lineup_snapshot(1, lineup.clone()));
+        assert!(sidebar.step_action(ChannelStep::Next).is_enabled());
+        assert!(sidebar.step_action(ChannelStep::Previous).is_enabled());
+        let activations = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&activations);
+        sidebar.connect_channel_activated(move |_| counted.set(counted.get() + 1));
+        let window = gtk::Window::builder()
+            .title("Balun channel step proof")
+            .default_width(320)
+            .default_height(480)
+            .child(sidebar.root())
+            .build();
+        window.present();
+        pump(&main_context);
+
+        let generation = OperationGeneration::new(23);
+        let step = |direction| {
+            let selection = sidebar.step_selection(direction).expect("a row to step to");
+            assert_eq!(selection.selection_generation(), generation);
+            assert_eq!(
+                sidebar.selected_channel_key().as_ref(),
+                Some(selection.channel_key())
+            );
+            selection.channel_key().guide_number().as_str().to_owned()
+        };
+        assert_eq!(step(ChannelStep::Next), "2.1");
+        assert_eq!(
+            step(ChannelStep::Next),
+            "4.1",
+            "the protected row is skipped"
+        );
+        assert_eq!(step(ChannelStep::Next), "5.1");
+        assert_eq!(step(ChannelStep::Next), "2.1", "the lineup wraps");
+        assert_eq!(step(ChannelStep::Previous), "5.1");
+        assert_eq!(activations.get(), 0, "a step activates nothing by itself");
+
+        // Steps move through the rows the filter shows.
+        sidebar.favorites_toggle.set_active(true);
+        pump(&main_context);
+        assert_eq!(step(ChannelStep::Next), "4.1");
+        assert_eq!(step(ChannelStep::Next), "4.1");
+
+        // Nothing to step through disables both actions.
+        sidebar.search.set_text("no such channel");
+        sidebar.sync_criteria();
+        assert!(!sidebar.step_action(ChannelStep::Next).is_enabled());
+        assert!(!sidebar.step_action(ChannelStep::Previous).is_enabled());
+        assert!(sidebar.step_selection(ChannelStep::Next).is_none());
+        window.close();
+    }
+
     #[test]
     fn a_single_primary_click_activates_only_activatable_rows() {
         assert!(single_click_activates(1, true));
@@ -1065,22 +1844,6 @@ mod tests {
         ));
         let other = StreamSelection::new(protected, generation);
         assert!(!is_repeat_activation(Some(&last), &other, start));
-    }
-
-    #[test]
-    fn lineup_failures_have_stable_non_endpoint_descriptions() {
-        assert_eq!(
-            lineup_failure_description(LineupFailure::NoSupportedLocator),
-            "The selected device has no supported reachable address."
-        );
-        assert_eq!(
-            lineup_failure_description(LineupFailure::IdentityMismatch),
-            "The responder did not match the selected HDHomeRun device."
-        );
-        assert_eq!(
-            lineup_failure_description(LineupFailure::InvalidLineup),
-            "The selected device returned an invalid channel lineup."
-        );
     }
 
     #[test]
@@ -1117,21 +1880,12 @@ mod tests {
         assert!(filter.set_query("news"));
         assert!(filter.matches("7.1", "Synthetic News", true));
         assert!(!filter.matches("7.1", "Weather", true));
-        assert_eq!(
-            filtered_out_description(&filter),
-            "No favorite channel matches the search."
-        );
+        assert_eq!(filtered_out_reason(&filter), NoMatch::FavoriteSearch);
         assert!(filter.set_query(""));
-        assert_eq!(
-            filtered_out_description(&filter),
-            "The selected device has no favorite channels."
-        );
+        assert_eq!(filtered_out_reason(&filter), NoMatch::NoFavorites);
         assert!(filter.set_favorites_only(false));
         assert!(filter.set_query("x"));
-        assert_eq!(
-            filtered_out_description(&filter),
-            "No channel number or name matches the search."
-        );
+        assert_eq!(filtered_out_reason(&filter), NoMatch::Search);
     }
 
     #[test]

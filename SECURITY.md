@@ -8,8 +8,8 @@ Report vulnerabilities in `main` and the latest published release.
 | Version | Supported |
 | --- | --- |
 | `main` | ✅ |
-| `0.2.x` | ✅ |
-| `0.1.x` | ❌ Upgrade to 0.2 |
+| `0.3.x` | ✅ |
+| `0.2.x` and earlier | ❌ Upgrade to 0.3 |
 
 ## Reporting a vulnerability
 
@@ -47,8 +47,10 @@ value is not.
 The macOS, Windows, and Android packages do ship GStreamer, FFmpeg, GLib, and GTK, from Homebrew,
 MSYS2, and pinned source releases, so a fix in those libraries reaches their users only with a
 Balun release. The daily [Bundled libraries](.github/workflows/bundled-libraries.yml) workflow
-opens an issue when the macOS and Windows versions recorded at the last release move; the Android
-sources are [checked by hand](android/README.md#build) before each release.
+opens an issue when the macOS and Windows versions recorded at the last release move, or when
+upstream releases a newer GStreamer, FFmpeg, GLib, GTK, Pango, HarfBuzz, or FreeType for the
+Android package; the other Android sources are [checked by hand](android/README.md#layout) before
+each release.
 
 ## What to expect
 

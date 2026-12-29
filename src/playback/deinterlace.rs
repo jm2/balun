@@ -118,6 +118,39 @@ pub(super) fn describe_decoder(pipeline: &gst::Element) -> &'static str {
         .unwrap_or("none")
 }
 
+/// Whether frames leave the filter progressive, and in which memory. In
+/// `mode=auto` the filter passes interlaced caps it cannot map, such as a
+/// hardware decoder's DMABuf, through unchanged: the output stays interlaced.
+fn output_label(caps: &gst::CapsRef) -> (&'static str, &'static str) {
+    let interlacing = match caps
+        .structure(0)
+        .and_then(|structure| structure.get::<&str>("interlace-mode").ok())
+    {
+        None | Some("progressive") => "progressive",
+        Some("interleaved" | "mixed" | "fields" | "alternate") => "interlaced",
+        Some(_) => "other",
+    };
+    // Caps without a memory feature, including meta-only features, are in
+    // system memory.
+    let memory = caps
+        .features(0)
+        .and_then(|features| {
+            features
+                .iter()
+                .find(|feature| feature.as_str().starts_with("memory:"))
+        })
+        .map_or("system", |feature| match feature.as_str() {
+            "memory:SystemMemory" => "system",
+            "memory:DMABuf" => "dmabuf",
+            "memory:VAMemory" => "va",
+            "memory:GLMemory" => "gl",
+            "memory:D3D11Memory" => "d3d11",
+            "memory:D3D12Memory" => "d3d12",
+            _ => "other",
+        });
+    (interlacing, memory)
+}
+
 /// Inspect the actual filter and its negotiated output, without arbitrary
 /// caps text or element names entering diagnostics. The rate is what the caps
 /// promise: frames not flagged as interlaced still pass through one for one.
@@ -140,12 +173,20 @@ pub(super) fn describe(pipeline: &gst::Element) -> String {
             } else {
                 "other"
             };
-            let rate = element
-                .static_pad("src")
-                .and_then(|pad| pad.current_caps())
+            let caps = element.static_pad("src").and_then(|pad| pad.current_caps());
+            let rate = caps
+                .as_ref()
                 .and_then(|caps| caps.structure(0)?.get::<gst::Fraction>("framerate").ok())
                 .map_or("not negotiated", framerate_label);
-            format!("deinterlace method={method} negotiated-framerate={rate}")
+            let (output, memory) = caps
+                .as_ref()
+                .map_or(("not negotiated", "not negotiated"), |caps| {
+                    output_label(caps)
+                });
+            format!(
+                "deinterlace method={method} negotiated-framerate={rate} \
+                 output={output} memory={memory}"
+            )
         })
         .collect::<Vec<_>>();
     if filters.is_empty() {
@@ -393,24 +434,11 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "V2.5/#78 transition acceptance reproducer; fails on GStreamer 1.28.7"]
-    fn mixed_stream_switches_between_progressive_and_interlaced_buffers() {
-        let layouts = [
-            None,
-            None,
-            Some(true),
-            Some(true),
-            None,
-            None,
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-        ];
-        let inputs: Vec<_> = layouts
+    /// Frames for a cadence fixture: `None` is progressive, `Some(top_first)`
+    /// interlaced. Input `i` has level `32 + 8i`; an interlaced input's later
+    /// field is 4 brighter, so every field has its own level at row 20.
+    fn cadence_inputs(layouts: &[Option<bool>]) -> Vec<(Vec<u8>, gst::BufferFlags)> {
+        layouts
             .iter()
             .enumerate()
             .map(|(index, layout)| {
@@ -426,7 +454,16 @@ mod tests {
                     layout.map_or_else(gst::BufferFlags::empty, interlaced_flags),
                 )
             })
-            .collect();
+            .collect()
+    }
+
+    /// Require one output per display interval: each progressive input once,
+    /// with its own pixels and timing, and each interlaced input as its two
+    /// fields in order at half-frame timing.
+    fn assert_cadence(layouts: &[Option<bool>]) {
+        let frame = 1_001_000_000 / 30;
+        let field = 1_001_000_000 / 60;
+        let inputs = cadence_inputs(layouts);
         let output = render_inputs(528, 480, "mixed", "yadif", inputs.clone());
         let levels: Vec<_> = output
             .frames
@@ -438,30 +475,168 @@ mod tests {
             gst::version_string(),
             output.timings
         );
+        let mut expected = Vec::new();
         for (index, layout) in layouts.iter().enumerate() {
-            if layout.is_none() {
-                let matching: Vec<_> = output
-                    .frames
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, frame)| **frame == inputs[index].0)
-                    .collect();
-                assert_eq!(
-                    matching.len(),
-                    1,
-                    "progressive frame {index} must pass once"
-                );
-                assert_eq!(
-                    output.timings[matching[0].0],
-                    (
-                        Some(gst::ClockTime::from_nseconds(
-                            u64::try_from(index).unwrap() * 1_001_000_000 / 30
-                        )),
-                        Some(gst::ClockTime::from_nseconds(1_001_000_000 / 30)),
-                    )
-                );
+            let start = u64::try_from(index).unwrap() * 1_001_000_000 / 30;
+            let level = 32 + u8::try_from(index).unwrap() * 8;
+            if layout.is_some() {
+                expected.push((level, start, field));
+                expected.push((level + 4, start + field, field));
+            } else {
+                expected.push((level, start, frame));
             }
         }
+        let timings: Vec<_> = expected
+            .iter()
+            .map(|&(_, start, duration)| {
+                (
+                    Some(gst::ClockTime::from_nseconds(start)),
+                    Some(gst::ClockTime::from_nseconds(duration)),
+                )
+            })
+            .collect();
+        assert_eq!(output.timings, timings, "one output per display interval");
+        // Interpolated rows may differ slightly from the woven value; fields
+        // are 4 levels apart, so 2 still identifies the field shown.
+        for (index, (level, (expected, _, _))) in levels.iter().zip(&expected).enumerate() {
+            assert!(
+                level.abs_diff(*expected) <= 2,
+                "output {index} shows level {level}, expected {expected}"
+            );
+        }
+        for (index, layout) in layouts.iter().enumerate() {
+            if layout.is_none() {
+                let matching = output
+                    .frames
+                    .iter()
+                    .filter(|frame| **frame == inputs[index].0)
+                    .count();
+                assert_eq!(matching, 1, "progressive frame {index} must pass once");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "V2.5/#78: upstream deinterlace bug at progressive/interlaced \
+                transitions (GStreamer 1.28.2 to 1.28.7); see docs/deinterlace-evidence.md"]
+    fn mixed_stream_switches_between_progressive_and_interlaced_buffers() {
+        assert_cadence(&[
+            None,
+            None,
+            Some(true),
+            Some(true),
+            None,
+            None,
+            Some(false),
+            Some(false),
+            None,
+            None,
+            None,
+            None,
+        ]);
+    }
+
+    #[test]
+    #[ignore = "V2.5/#78: upstream deinterlace bug in the first and last fields of \
+                an interlaced run (GStreamer 1.28.2 to 1.28.7); see docs/deinterlace-evidence.md"]
+    fn interlaced_run_keeps_field_timing_at_start_and_end() {
+        assert_cadence(&[Some(true); 12]);
+    }
+
+    fn describe_after_eos(caps: gst::Caps, flags: gst::BufferFlags) -> String {
+        gst::init().unwrap();
+        let pipeline = gst::Pipeline::new();
+        let source = gst::ElementFactory::make("appsrc")
+            .property("format", gst::Format::Time)
+            .property("caps", &caps)
+            .build()
+            .unwrap();
+        let filter = gst::ElementFactory::make("deinterlace").build().unwrap();
+        configure(&filter).unwrap();
+        let sink = gst::ElementFactory::make("fakesink")
+            .property("sync", false)
+            .build()
+            .unwrap();
+        pipeline.add_many([&source, &filter, &sink]).unwrap();
+        gst::Element::link_many([&source, &filter, &sink]).unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        for index in 0..6_u64 {
+            let mut buffer = gst::Buffer::from_mut_slice(vec![128_u8; 64 * 48 * 3 / 2]);
+            let data = buffer.get_mut().unwrap();
+            data.set_pts(gst::ClockTime::from_nseconds(index * 1_001_000_000 / 30));
+            data.set_duration(gst::ClockTime::from_nseconds(1_001_000_000 / 30));
+            data.set_flags(flags);
+            assert_eq!(
+                source.emit_by_name::<gst::FlowReturn>("push-buffer", &[&buffer]),
+                gst::FlowReturn::Ok
+            );
+        }
+        assert_eq!(
+            source.emit_by_name::<gst::FlowReturn>("end-of-stream", &[]),
+            gst::FlowReturn::Ok
+        );
+        let terminal = pipeline.bus().unwrap().timed_pop_filtered(
+            gst::ClockTime::from_seconds(10),
+            &[gst::MessageType::Eos, gst::MessageType::Error],
+        );
+        let report = describe(pipeline.upcast_ref());
+        pipeline.set_state(gst::State::Null).unwrap();
+        assert!(
+            matches!(
+                terminal.as_ref().map(|m| m.view()),
+                Some(gst::MessageView::Eos(_))
+            ),
+            "{terminal:?}"
+        );
+        report
+    }
+
+    #[test]
+    fn diagnostics_report_interlaced_frames_the_filter_passes_through() {
+        gst::init().unwrap();
+        let caps = |memory: Option<&str>, mode: &str| {
+            let mut caps = gst::Caps::builder("video/x-raw")
+                .field("format", "I420")
+                .field("width", 64)
+                .field("height", 48)
+                .field("framerate", gst::Fraction::new(30_000, 1_001))
+                .field("interlace-mode", mode)
+                .build();
+            if let Some(feature) = memory {
+                caps.get_mut()
+                    .unwrap()
+                    .set_features(0, Some(gst::CapsFeatures::new([feature])));
+            }
+            caps
+        };
+        assert_eq!(
+            describe_after_eos(caps(None, "mixed"), interlaced_flags(true)),
+            "deinterlace method=yadif negotiated-framerate=60000/1001 \
+             output=progressive memory=system"
+        );
+        assert_eq!(
+            describe_after_eos(caps(None, "progressive"), gst::BufferFlags::empty()),
+            "deinterlace method=yadif negotiated-framerate=30000/1001 \
+             output=progressive memory=system"
+        );
+        // Software YADIF cannot map memory such as a hardware decoder's
+        // DMABuf, so mode=auto forwards the interlaced frames unchanged.
+        assert_eq!(
+            describe_after_eos(caps(Some("memory:DMABuf"), "mixed"), interlaced_flags(true)),
+            "deinterlace method=yadif negotiated-framerate=30000/1001 \
+             output=interlaced memory=dmabuf"
+        );
+        for (memory, label) in [
+            (Some("meta:GstVideoOverlayComposition"), "system"),
+            (Some("memory:GLMemory"), "gl"),
+            (Some("memory:VendorMemory"), "other"),
+        ] {
+            assert_eq!(
+                output_label(&caps(memory, "interleaved")),
+                ("interlaced", label)
+            );
+        }
+        assert_eq!(output_label(&caps(None, "unknown")), ("other", "system"));
     }
 
     #[test]

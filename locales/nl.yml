@@ -5,6 +5,108 @@ app:
   main_menu: "Hoofdmenu"
   description: "Een lichte, platformonafhankelijke speler voor live-tv via HDHomeRun"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "Gebruik:"
+  usage: |-
+    Zonder argumenten wordt de gewone zoekopdracht via lokale interfaces uitgevoerd.
+    --inspect haalt ook begrensde apparaatmetadata en zenderaantallen op; het start
+    nooit een stream en bezet nooit een tuner.
+    --approved-range doorzoekt één canoniek RFC 1918-subnet, van /23 tot en met
+    /32, en is de bevestiging van deze aanroep voor dat subnet en zijn
+    verzoekbudget: hoogstens 510 adressen, elk twee verzoeken, 64 verzoeken per
+    seconde, 30 seconden. De huidige routering van het systeem kiest het pad. Het
+    vereist dat netwerkwijzigingen worden gevolgd, stopt als het netwerk wijzigt en
+    wordt nooit herhaald.
+    Per aanroep worden hoogstens 32 acties en één goedgekeurd bereik geaccepteerd.
+    --target gebruikt de unicast-adresregels en het begrensde antwoordbudget van
+    de desktop-app.
+  error: "Fout: %{message}"
+  missing_target: "--target vereist een IP-adres"
+  missing_range: "--approved-range vereist een privé-IPv4-CIDR"
+  duplicate_range: "per aanroep is slechts één goedgekeurd bereik toegestaan"
+  unknown_option: "onbekende optie %{option}"
+  too_many_actions:
+    one: "te veel acties; per aanroep wordt hoogstens %{count} actie geaccepteerd"
+    other: "te veel acties; per aanroep worden hoogstens %{count} acties geaccepteerd"
+  invalid_target: "ongeldig doeladres %{value}: %{reason}"
+  target_empty: "voer een numeriek IPv4- of IPv6-adres in"
+  target_too_long:
+    one: "het adres is te lang; het mag hoogstens %{count} byte zijn"
+    other: "het adres is te lang; het mag hoogstens %{count} bytes zijn"
+  target_control_character: "het adres bevat een niet-toegestaan stuurteken"
+  target_syntax: "voer een adres in zonder hostnaam, URL, CIDR-bereik of poort"
+  target_unicast: "het adres moet een bruikbaar unicast-adres zijn"
+  target_ipv4_mapped: "IPv4-mapped IPv6-adressen worden niet ondersteund; voer het IPv4-adres rechtstreeks in"
+  target_link_local: >-
+    link-local IPv6 vereist apparaattoegang met een zone-ID, wat nog niet wordt ondersteund; gebruik IPv4 of IPv6 zonder
+    zone-ID
+  target_scoped: >-
+    apparaattoegang via IPv6 met een zone-ID wordt nog niet ondersteund; gebruik IPv4 of IPv6 zonder zone-ID
+  invalid_range: "ongeldig goedgekeurd bereik %{value}: %{reason}"
+  range_syntax: "voer één canoniek IPv4-subnet in CIDR-notatie in"
+  range_noncanonical: "voer het netwerkadres in zonder hostbits of alternatieve schrijfwijze"
+  range_too_wide: "voer een subnet van /23 tot en met /32 in"
+  range_not_private: "voer een subnet in dat volledig binnen de privé-adresruimte van RFC 1918 valt"
+  observation_unavailable: "zoeken in een subnet vereist het volgen van netwerkwijzigingen, wat niet beschikbaar is"
+  observation_timeout: "het volgen van netwerkwijzigingen was niet binnen %{limit} gereed"
+  subnet_cancelled: "de subnetzoekopdracht is geannuleerd voordat deze begon"
+  subnet_stale: "het netwerk is gewijzigd nadat de subnetzoekopdracht was bevestigd"
+  subnet_busy: "in dit proces loopt al een andere subnetzoekopdracht"
+  subnet_request: "het zoekverzoek kon niet worden gecodeerd"
+  subnet_interfaces: >-
+    de lokale netwerkinterfaces konden niet worden gelezen, dus broadcastadressen kunnen niet worden uitgesloten
+  subnet_scope: >-
+    subnetzoekopdracht: %{subnet} zoals ingevoerd; adressen: %{candidates}; budget voor uitgaande verzoeken: %{budget};
+    de huidige routering van het systeem kiest het pad
+  subnet_complete: "subnetzoekopdracht voltooid; %{sent}; %{refused}"
+  subnet_stopped: "subnetzoekopdracht onvolledig: %{reason}; %{sent}; %{refused}"
+  requests_sent:
+    one: "%{count} uitgaand verzoek verzonden"
+    other: "%{count} uitgaande verzoeken verzonden"
+  requests_refused:
+    one: "%{count} verzoek door het systeem geweigerd en niet opnieuw geprobeerd"
+    other: "%{count} verzoeken door het systeem geweigerd en niet opnieuw geprobeerd"
+  subnet_incomplete: "subnetzoekopdracht onvolledig: %{reason}"
+  incomplete_deadline: "de termijn van 30 seconden is verstreken"
+  incomplete_device_limit: "de limiet van 64 apparaten is bereikt"
+  incomplete_network_changed: "het netwerk is gewijzigd"
+  incomplete_cancelled: "deze is geannuleerd"
+  incomplete_unprobed: "sommige adressen konden niet worden bevraagd"
+  discovery_failed: "zoeken naar apparaten mislukt: %{error}"
+  discovery_cancelled: "het zoeken naar apparaten is geannuleerd"
+  inspection_registry: "het apparaatregister voor inspectie kon niet worden opgebouwd: %{error}"
+  inspection_cancelled: "de apparaatinspectie is geannuleerd"
+  inspection_deadline: "de apparaatinspectie heeft de rapporttermijn van %{deadline} overschreden"
+  inspection_report_limit: "het inspectierapport overschrijdt de limiet voor %{field}: %{actual}, maximaal %{maximum}"
+  inspection_failed: "inspectie mislukt voor %{failed} %{devices}"
+  of_discovered_devices:
+    one: "van %{count} gevonden apparaat"
+    other: "van %{count} gevonden apparaten"
+  no_tuners: "geen HDHomeRun-tuners gevonden"
+  inspection_no_locator: "inspectieprobleem: %{device} heeft geen momenteel ondersteunde HTTP-locator"
+  inspection_locators_failed: "inspectieprobleem: %{device} is mislukt op elke ondersteunde HTTP-locator; %{tried}"
+  locators_tried:
+    one: "%{count} locator geprobeerd"
+    other: "%{count} locators geprobeerd"
+
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Live-tv-speler"
+  summary: "Een lichte, platformonafhankelijke speler voor live-tv via HDHomeRun"
+  keywords: "HDHomeRun;TV;Televisie;Tuner;Antenne;ATSC;Live-tv;"
+  description: >-
+    Balun vindt de HDHomeRun-tuners in uw netwerk, houdt de zenderlijst van elk apparaat gescheiden en speelt
+    onbeveiligde zenders af met GStreamer. Het is een speler, geen videorecorder: er is geen opname, timeshift of
+    tunerbeheer.
+  feature_discovery: "Vindt tuners in het lokale netwerk en onthoudt tuners die u via hun adres toevoegt"
+  feature_lineups: "Toont één zenderlijst per apparaat, met labels voor favoriet, HD en beveiligd"
+  feature_playback: "Speelt live-tv af met bediening voor stoppen, volume, dempen en volledig scherm"
+  feature_privacy: "Communiceert alleen met uw tuners: geen zoeken via de cloud, geen accounts, geen telemetrie"
+
 navigation:
   devices: "Apparaten"
   channels: "Kanalen"
@@ -77,6 +179,20 @@ device_dialogs:
   remembered: "Apparaat onthouden."
   remembered_session: "Apparaat alleen voor deze sessie onthouden; de instellingen zijn alleen-lezen."
   remember_unavailable: "Het adres van dit apparaat kan niet worden onthouden."
+  find_searching: "Het ingevoerde adres wordt doorzocht op een HDHomeRun-apparaat."
+  find_busy_address: "Balun is bezig; probeer het apparaatadres zo opnieuw."
+  find_busy_name: "Balun is bezig; probeer de apparaatnaam zo opnieuw."
+  find_found: "HDHomeRun-apparaat gevonden."
+  find_replaced: "Apparaat zoeken op adres is vervangen voordat het klaar was."
+  find_no_reply: "Er is geen geldig HDHomeRun-antwoord van het ingevoerde adres ontvangen."
+  find_address_limit: "De limiet voor apparaatadressen in deze sessie is bereikt."
+  find_failed: "Apparaat zoeken op adres is mislukt."
+  find_stopped: "Apparaat zoeken op adres is gestopt."
+  resolution_busy: "Naamomzetting is bezet. Gebruik een IP-adres of probeer het later opnieuw."
+  resolution_timeout: "Het omzetten van de apparaatnaam duurde te lang."
+  resolution_failed: "De apparaatnaam kon niet worden omgezet."
+  resolution_no_address: "De apparaatnaam heeft geen bruikbaar unicastadres."
+  shutting_down: "Balun wordt afgesloten."
 
 subnet_search:
   button: "Een subnet doorzoeken"
@@ -96,9 +212,12 @@ subnet_search:
   forget: "Subnet vergeten"
   confirm_heading: "%{subnet} doorzoeken?"
   confirm_body: >-
-    U hebt %{subnet} ingevoerd. Adressen: %{candidates}. Budget voor uitgaande verzoeken: hoogstens %{requests}
-    verzoeken, 64 per seconde, gedurende maximaal 30 seconden. De huidige netwerkroutering van uw systeem kiest het pad.
-    Het budget beperkt wat Balun verstuurt, niet wat routers afleveren.
+    U hebt %{subnet} ingevoerd. Adressen: %{candidates}. Budget voor uitgaande verzoeken: %{budget}, 64 per seconde,
+    gedurende maximaal 30 seconden. De huidige netwerkroutering van uw systeem kiest het pad. Het budget beperkt wat
+    Balun verstuurt, niet wat routers afleveren.
+  at_most_requests:
+    one: "hoogstens %{count} verzoek"
+    other: "hoogstens %{count} verzoeken"
   search: "Zoeken"
   searching: "Het bevestigde subnet wordt doorzocht op HDHomeRun-apparaten."
   busy: "Balun is bezig; probeer het subnet zo meteen opnieuw te doorzoeken."
@@ -134,6 +253,95 @@ subnet_search:
   banner_unavailable: "Subnet zoeken is nu niet beschikbaar."
   banner_failed: "Subnetzoekopdracht mislukt."
 
+channel_sidebar:
+  lineup: "Zenderlijst"
+  loading: "Zenderlijst laden"
+  search_placeholder: "Zenders zoeken (%{shortcut})"
+  search_shortcut: "Ctrl+F"
+  search_tooltip: "Zenders zoeken op nummer of naam"
+  search: "Zenders zoeken"
+  favorites_only: "Alleen favoriete zenders tonen"
+  reload: "Zenders opnieuw laden"
+  favorite: "Favoriete zender"
+  protected: "Beveiligde zender"
+  hd_badge: "HD"
+  high_definition: "Hoge definitie"
+  row: "%{number}, %{name}"
+  row_with_details: "%{number}, %{name}, %{details}"
+  detail_separator: ", "
+  favorite_detail: "favoriet"
+  protected_detail: "beveiligd"
+  high_definition_detail: "hoge definitie"
+  unselected_title: "Selecteer een apparaat"
+  unselected: "De zenders van het geselecteerde HDHomeRun-apparaat verschijnen hier."
+  loading_title: "Zenders laden"
+  loading_status: "De zenderlijst van het geselecteerde apparaat wordt gelezen."
+  empty_title: "Geen zenders beschikbaar"
+  empty: "Het geselecteerde apparaat gaf een lege zenderlijst terug."
+  failed_title: "Zenders konden niet worden geladen"
+  no_locator: "Het geselecteerde apparaat heeft geen ondersteund bereikbaar adres."
+  unreachable: "Het geselecteerde apparaat kon niet worden bereikt."
+  identity_mismatch: "Het apparaat dat antwoordde, komt niet overeen met het geselecteerde HDHomeRun-apparaat."
+  invalid_metadata: "Het geselecteerde apparaat gaf ongeldige metagegevens terug."
+  invalid_lineup: "Het geselecteerde apparaat gaf een ongeldige zenderlijst terug."
+  internal: "Het laden van de zenders is gestopt door een interne fout."
+  no_match_title: "Geen overeenkomende zenders"
+  no_favorite_match: "Geen favoriete zender komt overeen met de zoekopdracht."
+  no_favorites: "Het geselecteerde apparaat heeft geen favoriete zenders."
+  no_match: "Geen zendernummer of -naam komt overeen met de zoekopdracht."
+
+channel_switching:
+  next: "Volgende zender"
+  previous: "Vorige zender"
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} tuner"
+    other: "%{count} tuners"
+  address_count:
+    one: "%{count} adres"
+    other: "%{count} adressen"
+  devices: "HDHomeRun-apparaten"
+  discovering: "Apparaten zoeken"
+  refresh_tooltip: "Apparaten vernieuwen (%{shortcut})"
+  refresh: "Apparaten vernieuwen"
+  stop: "Apparaten zoeken stoppen"
+  device: "HDHomeRun-apparaat"
+  detail_separator: " · "
+  row_with_details: "%{title}, %{details}"
+  banner_exact_reply: "Antwoord van HDHomeRun-apparaat ontvangen."
+  banner_exact_none: "Er is geen geldig HDHomeRun-antwoord ontvangen."
+  banner_address_limit: "Limiet voor apparaatadressen in deze sessie bereikt."
+  banner_exact_failed: "Apparaat zoeken op adres is mislukt."
+  banner_local_none: "Er zijn geen geldige HDHomeRun-antwoorden ontvangen."
+  banner_local_failed: "Lokaal apparaten zoeken is mislukt."
+  banner_devices_removed: "Netwerk gewijzigd; apparaten die al hun adressen kwijt zijn, zijn verwijderd."
+  banner_addresses_dropped: "Netwerk gewijzigd; verouderde apparaatadressen zijn verwijderd."
+  exact_stopped_title: "Apparaat zoeken gestopt"
+  exact_stopped: "Er loopt geen zoekverzoek naar een adres."
+  exact_searching_title: "HDHomeRun-apparaat zoeken"
+  exact_searching: "Wachten op een antwoord van het ingevoerde adres."
+  exact_ready_title: "Antwoord van apparaat ontvangen"
+  exact_ready: "Het zoekverzoek naar het adres is voltooid."
+  exact_none_title: "Geen geldig HDHomeRun-antwoord ontvangen"
+  exact_none: "Controleer of het ingevoerde adres bereikbaar is en probeer het opnieuw."
+  local_searching_title: "HDHomeRun-apparaten zoeken"
+  local_searching: "Wachten op antwoorden uit dit lokale netwerk."
+  local_none_title: "Geen HDHomeRun-apparaten gevonden"
+  local_none: "Controleer of een tuner bereikbaar is en vernieuw opnieuw."
+  local_ignored: "Er is geen bruikbare tuner gevonden; een of meer antwoorden zijn genegeerd."
+  local_no_reply_title: "Geen geldige HDHomeRun-antwoorden ontvangen"
+  exact_failed_title: "Zoeken op adres mislukt"
+  failed_title: "Apparaten zoeken mislukt"
+  idle_title: "Geen HDHomeRun-apparaten"
+  idle: "Kies Apparaten vernieuwen om uw lokale netwerk te doorzoeken."
+  interfaces: "Balun kon de netwerkinterfaces van deze computer niet controleren."
+  exact_interfaces: "Apparaat zoeken op adres kon niet worden voltooid."
+  local_network: "Het lokaal zoeken kon niet worden voltooid."
+  exact_network: "Het zoekverzoek naar het adres kon niet worden voltooid."
+  address_limit: "Deze sessie heeft de limiet voor verschillende apparaatadressen bereikt."
+  internal: "Apparaten zoeken is gestopt door een interne fout."
+
 failure:
   busy_title: "Geen tuner beschikbaar"
   busy_description: >-
@@ -164,6 +372,11 @@ failure:
   protected_description: >-
     %{channel} op %{device} is beveiligd en kan niet worden afgespeeld. Apparaten zoeken en de zenderlijst
     bekijken blijven beschikbaar.
+  no_media_title: "Geen beeld of geluid ontvangen"
+  no_media_description: >-
+    %{device} heeft gegevens voor %{channel} verzonden, maar er kon geen beeld of geluid uit worden
+    gedecodeerd. Het signaal is mogelijk te zwak, of de zender is niet in de lucht. Apparaten zoeken en de
+    zenderlijst bekijken blijven beschikbaar.
   internal_title: "Afspelen mislukt"
   internal_description: >-
     Het afspelen van %{channel} op %{device} is gestopt door een interne fout. Apparaten zoeken en de

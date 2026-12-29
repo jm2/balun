@@ -5,6 +5,112 @@ app:
   main_menu: "Hauptmenü"
   description: "Ein schlanker, plattformübergreifender HDHomeRun-Player für Live-TV"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "Verwendung:"
+  usage: |-
+    Ohne Argumente wird die gewöhnliche Suche über lokale Schnittstellen ausgeführt.
+    --inspect ruft zusätzlich begrenzte Gerätemetadaten und Kanalzahlen ab; es
+    startet nie einen Stream und belegt nie einen Tuner.
+    --approved-range durchsucht ein kanonisches RFC-1918-Subnetz von /23 bis /32
+    und ist die Bestätigung dieses Aufrufs für dieses Subnetz und sein
+    Anfragebudget: höchstens 510 Adressen, je zwei Anfragen, 64 Anfragen pro
+    Sekunde, 30 Sekunden. Das aktuelle Routing des Systems wählt den Weg. Die Suche
+    erfordert die Überwachung von Netzwerkänderungen, stoppt, wenn sich das
+    Netzwerk ändert, und wird nie wiederholt.
+    Pro Aufruf werden höchstens 32 Aktionen und ein genehmigter Bereich akzeptiert.
+    --target verwendet die Unicast-Adressregeln und das begrenzte Antwortbudget der
+    Desktop-App.
+  error: "Fehler: %{message}"
+  missing_target: "--target erfordert eine IP-Adresse"
+  missing_range: "--approved-range erfordert ein privates IPv4-CIDR"
+  duplicate_range: "pro Aufruf ist nur ein genehmigter Bereich erlaubt"
+  unknown_option: "unbekannte Option %{option}"
+  too_many_actions:
+    one: "zu viele Aktionen; pro Aufruf ist höchstens %{count} Aktion zulässig"
+    other: "zu viele Aktionen; pro Aufruf sind höchstens %{count} Aktionen zulässig"
+  invalid_target: "ungültige Zieladresse %{value}: %{reason}"
+  target_empty: "geben Sie eine numerische IPv4- oder IPv6-Adresse ein"
+  target_too_long:
+    one: "die Adresse ist zu lang; erlaubt ist höchstens %{count} Byte"
+    other: "die Adresse ist zu lang; erlaubt sind höchstens %{count} Byte"
+  target_control_character: "die Adresse enthält ein unzulässiges Steuerzeichen"
+  target_syntax: "geben Sie eine Adresse ohne Hostnamen, URL, CIDR-Bereich oder Port ein"
+  target_unicast: "die Adresse muss eine verwendbare Unicast-Adresse sein"
+  target_ipv4_mapped: "IPv4-gemappte IPv6-Adressen werden nicht unterstützt; geben Sie die IPv4-Adresse direkt ein"
+  target_link_local: >-
+    link-lokales IPv6 erfordert Gerätezugriff mit Bereichskennung, der noch nicht unterstützt wird; verwenden Sie IPv4
+    oder IPv6 ohne Bereichskennung
+  target_scoped: >-
+    Gerätezugriff über IPv6 mit Bereichskennung wird noch nicht unterstützt; verwenden Sie IPv4 oder IPv6 ohne
+    Bereichskennung
+  invalid_range: "ungültiger genehmigter Bereich %{value}: %{reason}"
+  range_syntax: "geben Sie ein kanonisches IPv4-Subnetz in CIDR-Schreibweise ein"
+  range_noncanonical: "geben Sie die Netzwerkadresse ohne Host-Bits und ohne alternative Schreibweise ein"
+  range_too_wide: "geben Sie ein Subnetz von /23 bis /32 ein"
+  range_not_private: "geben Sie ein Subnetz ein, das vollständig im privaten Adressbereich nach RFC 1918 liegt"
+  observation_unavailable: "die Subnetzsuche erfordert die Überwachung von Netzwerkänderungen, die nicht verfügbar ist"
+  observation_timeout: "die Überwachung von Netzwerkänderungen war nicht innerhalb von %{limit} bereit"
+  subnet_cancelled: "die Subnetzsuche wurde vor dem Start abgebrochen"
+  subnet_stale: "das Netzwerk hat sich nach der Bestätigung der Subnetzsuche geändert"
+  subnet_busy: "in diesem Prozess läuft bereits eine andere Subnetzsuche"
+  subnet_request: "die Suchanfrage konnte nicht codiert werden"
+  subnet_interfaces: >-
+    die lokalen Netzwerkschnittstellen konnten nicht gelesen werden, daher lassen sich Broadcast-Adressen nicht
+    ausschließen
+  subnet_scope: >-
+    Subnetzsuche: %{subnet} wie eingegeben; Adressen: %{candidates}; Budget für ausgehende Anfragen: %{budget}; das
+    aktuelle Routing des Systems wählt den Weg
+  subnet_complete: "Subnetzsuche abgeschlossen; %{sent}; %{refused}"
+  subnet_stopped: "Subnetzsuche unvollständig: %{reason}; %{sent}; %{refused}"
+  requests_sent:
+    one: "%{count} ausgehende Anfrage gesendet"
+    other: "%{count} ausgehende Anfragen gesendet"
+  requests_refused:
+    one: "%{count} Anfrage vom System abgelehnt und nicht wiederholt"
+    other: "%{count} Anfragen vom System abgelehnt und nicht wiederholt"
+  subnet_incomplete: "Subnetzsuche unvollständig: %{reason}"
+  incomplete_deadline: "die 30-Sekunden-Frist ist abgelaufen"
+  incomplete_device_limit: "das Limit von 64 Geräten wurde erreicht"
+  incomplete_network_changed: "das Netzwerk hat sich geändert"
+  incomplete_cancelled: "sie wurde abgebrochen"
+  incomplete_unprobed: "einige Adressen konnten nicht abgefragt werden"
+  discovery_failed: "Gerätesuche fehlgeschlagen: %{error}"
+  discovery_cancelled: "die Gerätesuche wurde abgebrochen"
+  inspection_registry: "das Geräteregister für die Inspektion konnte nicht erstellt werden: %{error}"
+  inspection_cancelled: "die Geräteinspektion wurde abgebrochen"
+  inspection_deadline: "die Geräteinspektion hat ihre Berichtsfrist von %{deadline} überschritten"
+  inspection_report_limit: >-
+    der Inspektionsbericht überschreitet sein Limit für %{field}: %{actual}, höchstens %{maximum}
+  inspection_failed: "die Inspektion ist für %{failed} %{devices} fehlgeschlagen"
+  of_discovered_devices:
+    one: "von %{count} gefundenen Gerät"
+    other: "von %{count} gefundenen Geräten"
+  no_tuners: "keine HDHomeRun-Tuner gefunden"
+  inspection_no_locator: "Inspektionsproblem: %{device} hat keinen derzeit unterstützten HTTP-Locator"
+  inspection_locators_failed: >-
+    Inspektionsproblem: %{device} ist auf jedem unterstützten HTTP-Locator fehlgeschlagen; %{tried}
+  locators_tried:
+    one: "%{count} Locator versucht"
+    other: "%{count} Locatoren versucht"
+
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Live-TV-Player"
+  summary: "Ein schlanker, plattformübergreifender HDHomeRun-Player für Live-TV"
+  keywords: "HDHomeRun;TV;Fernsehen;Tuner;Antenne;ATSC;Live-TV;"
+  description: >-
+    Balun findet die HDHomeRun-Tuner in Ihrem Netzwerk, hält die Kanalliste jedes Geräts getrennt und spielt
+    ungeschützte Kanäle mit GStreamer ab. Es ist ein Player, kein Videorekorder: Es gibt keine Aufnahme, kein Timeshift
+    und keine Tuner-Verwaltung.
+  feature_discovery: "Findet Tuner im lokalen Netzwerk und merkt sich Tuner, die Sie über ihre Adresse hinzufügen"
+  feature_lineups: "Zeigt eine Kanalliste pro Gerät, mit Markierungen für Favoriten, HD und geschützte Kanäle"
+  feature_playback: "Spielt Live-TV mit Stopp, Lautstärke, Stummschaltung und Vollbild ab"
+  feature_privacy: "Kommuniziert nur mit Ihren Tunern: keine Cloud-Suche, keine Konten, keine Telemetrie"
+
 navigation:
   devices: "Geräte"
   channels: "Sender"
@@ -78,6 +184,21 @@ device_dialogs:
   remembered: "Gerät gespeichert."
   remembered_session: "Gerät nur für diese Sitzung gespeichert; die Einstellungen sind schreibgeschützt."
   remember_unavailable: "Die Adresse dieses Geräts kann nicht gespeichert werden."
+  find_searching: "Die eingegebene Adresse wird nach einem HDHomeRun-Gerät durchsucht."
+  find_busy_address: "Balun ist beschäftigt; versuchen Sie die Geräteadresse gleich noch einmal."
+  find_busy_name: "Balun ist beschäftigt; versuchen Sie den Gerätenamen gleich noch einmal."
+  find_found: "HDHomeRun-Gerät gefunden."
+  find_replaced: "Die Gerätesuche über die Adresse wurde vor ihrem Abschluss ersetzt."
+  find_no_reply: "Von der eingegebenen Adresse kam keine gültige HDHomeRun-Antwort."
+  find_address_limit: "Das Adresslimit für Geräte wurde in dieser Sitzung erreicht."
+  find_failed: "Die Gerätesuche über die Adresse ist fehlgeschlagen."
+  find_stopped: "Die Gerätesuche über die Adresse wurde gestoppt."
+  resolution_busy: >-
+    Die Namensauflösung ist ausgelastet. Verwenden Sie eine IP-Adresse oder versuchen Sie es später erneut.
+  resolution_timeout: "Die Auflösung des Gerätenamens hat zu lange gedauert."
+  resolution_failed: "Der Gerätename konnte nicht aufgelöst werden."
+  resolution_no_address: "Der Gerätename hat keine verwendbare Unicast-Adresse."
+  shutting_down: "Balun wird beendet."
 
 subnet_search:
   button: "Subnetz durchsuchen"
@@ -97,9 +218,12 @@ subnet_search:
   forget: "Subnetz vergessen"
   confirm_heading: "%{subnet} durchsuchen?"
   confirm_body: >-
-    Sie haben %{subnet} eingegeben. Adressen: %{candidates}. Budget für ausgehende Anfragen: höchstens %{requests}
-    Anfragen, 64 pro Sekunde, bis zu 30 Sekunden lang. Das aktuelle Netzwerk-Routing Ihres Systems wählt den Weg. Das
-    Budget begrenzt, was Balun sendet, nicht was Router zustellen.
+    Sie haben %{subnet} eingegeben. Adressen: %{candidates}. Budget für ausgehende Anfragen: %{budget}, 64 pro
+    Sekunde, bis zu 30 Sekunden lang. Das aktuelle Netzwerk-Routing Ihres Systems wählt den Weg. Das Budget
+    begrenzt, was Balun sendet, nicht was Router zustellen.
+  at_most_requests:
+    one: "höchstens %{count} Anfrage"
+    other: "höchstens %{count} Anfragen"
   search: "Suchen"
   searching: "Das bestätigte Subnetz wird nach HDHomeRun-Geräten durchsucht."
   busy: "Balun ist beschäftigt; versuchen Sie die Subnetzsuche gleich noch einmal."
@@ -135,6 +259,95 @@ subnet_search:
   banner_unavailable: "Die Subnetzsuche ist gerade nicht verfügbar."
   banner_failed: "Subnetzsuche fehlgeschlagen."
 
+channel_sidebar:
+  lineup: "Kanalliste"
+  loading: "Kanalliste wird geladen"
+  search_placeholder: "Kanäle suchen (%{shortcut})"
+  search_shortcut: "Strg+F"
+  search_tooltip: "Kanäle nach Nummer oder Name suchen"
+  search: "Kanäle suchen"
+  favorites_only: "Nur Favoritenkanäle anzeigen"
+  reload: "Kanäle neu laden"
+  favorite: "Favoritenkanal"
+  protected: "Geschützter Kanal"
+  hd_badge: "HD"
+  high_definition: "Hochauflösend"
+  row: "%{number}, %{name}"
+  row_with_details: "%{number}, %{name}, %{details}"
+  detail_separator: ", "
+  favorite_detail: "Favorit"
+  protected_detail: "geschützt"
+  high_definition_detail: "hochauflösend"
+  unselected_title: "Gerät auswählen"
+  unselected: "Die Kanäle des ausgewählten HDHomeRun-Geräts werden hier angezeigt."
+  loading_title: "Kanäle werden geladen"
+  loading_status: "Die Kanalliste des ausgewählten Geräts wird gelesen."
+  empty_title: "Keine Kanäle verfügbar"
+  empty: "Das ausgewählte Gerät hat eine leere Kanalliste geliefert."
+  failed_title: "Kanäle konnten nicht geladen werden"
+  no_locator: "Das ausgewählte Gerät hat keine unterstützte erreichbare Adresse."
+  unreachable: "Das ausgewählte Gerät war nicht erreichbar."
+  identity_mismatch: "Das antwortende Gerät entsprach nicht dem ausgewählten HDHomeRun-Gerät."
+  invalid_metadata: "Das ausgewählte Gerät hat ungültige Metadaten geliefert."
+  invalid_lineup: "Das ausgewählte Gerät hat eine ungültige Kanalliste geliefert."
+  internal: "Das Laden der Kanäle wurde wegen eines internen Fehlers beendet."
+  no_match_title: "Keine passenden Kanäle"
+  no_favorite_match: "Kein Favoritenkanal passt zur Suche."
+  no_favorites: "Das ausgewählte Gerät hat keine Favoritenkanäle."
+  no_match: "Keine Kanalnummer und kein Kanalname passt zur Suche."
+
+channel_switching:
+  next: "Nächster Kanal"
+  previous: "Vorheriger Kanal"
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} Tuner"
+    other: "%{count} Tuner"
+  address_count:
+    one: "%{count} Adresse"
+    other: "%{count} Adressen"
+  devices: "HDHomeRun-Geräte"
+  discovering: "Geräte werden gesucht"
+  refresh_tooltip: "Geräte aktualisieren (%{shortcut})"
+  refresh: "Geräte aktualisieren"
+  stop: "Gerätesuche stoppen"
+  device: "HDHomeRun-Gerät"
+  detail_separator: " · "
+  row_with_details: "%{title}, %{details}"
+  banner_exact_reply: "Antwort vom HDHomeRun-Gerät erhalten."
+  banner_exact_none: "Es kam keine gültige HDHomeRun-Antwort."
+  banner_address_limit: "Adresslimit für Geräte in dieser Sitzung erreicht."
+  banner_exact_failed: "Gerätesuche über die Adresse fehlgeschlagen."
+  banner_local_none: "Es kamen keine gültigen HDHomeRun-Antworten."
+  banner_local_failed: "Lokale Gerätesuche fehlgeschlagen."
+  banner_devices_removed: "Netzwerk geändert; Geräte, die alle Adressen verloren haben, wurden entfernt."
+  banner_addresses_dropped: "Netzwerk geändert; veraltete Geräteadressen wurden verworfen."
+  exact_stopped_title: "Gerätesuche gestoppt"
+  exact_stopped: "Es läuft keine Suchanfrage an eine Adresse."
+  exact_searching_title: "HDHomeRun-Gerät wird gesucht"
+  exact_searching: "Warten auf eine Antwort von der eingegebenen Adresse."
+  exact_ready_title: "Antwort vom Gerät erhalten"
+  exact_ready: "Die Suchanfrage an die Adresse wurde abgeschlossen."
+  exact_none_title: "Keine gültige HDHomeRun-Antwort erhalten"
+  exact_none: "Prüfen Sie, ob die eingegebene Adresse erreichbar ist, und versuchen Sie es erneut."
+  local_searching_title: "HDHomeRun-Geräte werden gesucht"
+  local_searching: "Warten auf Antworten aus diesem lokalen Netzwerk."
+  local_none_title: "Keine HDHomeRun-Geräte gefunden"
+  local_none: "Prüfen Sie, ob ein Tuner erreichbar ist, und aktualisieren Sie dann erneut."
+  local_ignored: "Es wurde kein verwendbarer Tuner gefunden; mindestens eine Antwort wurde ignoriert."
+  local_no_reply_title: "Keine gültigen HDHomeRun-Antworten erhalten"
+  exact_failed_title: "Gerätesuche über Adresse fehlgeschlagen"
+  failed_title: "Gerätesuche fehlgeschlagen"
+  idle_title: "Keine HDHomeRun-Geräte"
+  idle: "Wählen Sie „Geräte aktualisieren“, um Ihr lokales Netzwerk zu durchsuchen."
+  interfaces: "Balun konnte die Netzwerkschnittstellen dieses Computers nicht prüfen."
+  exact_interfaces: "Die Gerätesuche über die Adresse konnte nicht abgeschlossen werden."
+  local_network: "Die lokale Gerätesuche konnte nicht abgeschlossen werden."
+  exact_network: "Die Suchanfrage an die Adresse konnte nicht abgeschlossen werden."
+  address_limit: "Diese Sitzung hat ihr Limit für verschiedene Geräteadressen erreicht."
+  internal: "Die Gerätesuche wurde wegen eines internen Fehlers beendet."
+
 failure:
   busy_title: "Kein Tuner verfügbar"
   busy_description: "Alle Tuner auf %{device} sind belegt. Gerätesuche und Kanallistenansicht bleiben verfügbar."
@@ -164,6 +377,11 @@ failure:
   protected_description: >-
     %{channel} auf %{device} ist geschützt und kann nicht wiedergegeben werden. Gerätesuche und
     Kanallistenansicht bleiben verfügbar.
+  no_media_title: "Kein Bild und kein Ton empfangen"
+  no_media_description: >-
+    %{device} hat Daten für %{channel} gesendet, aber daraus ließ sich weder Bild noch Ton dekodieren. Das
+    Signal ist vielleicht zu schwach, oder der Kanal sendet gerade nicht. Gerätesuche und Kanallistenansicht
+    bleiben verfügbar.
   internal_title: "Wiedergabe fehlgeschlagen"
   internal_description: >-
     Die Wiedergabe von %{channel} auf %{device} wurde wegen eines internen Fehlers beendet. Gerätesuche und

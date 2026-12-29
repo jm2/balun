@@ -5,6 +5,102 @@ app:
   main_menu: "Main menu"
   description: "A lightweight cross-platform HDHomeRun live TV viewer"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "Usage:"
+  usage: |-
+    No arguments performs ordinary local-interface discovery.
+    --inspect also fetches bounded device metadata and lineup counts; it never
+    starts a stream or allocates a tuner.
+    --approved-range searches one canonical RFC 1918 subnet, /23 through /32, and
+    is this invocation's confirmation of that subnet and its request budget: at
+    most 510 addresses, two requests each, 64 requests per second, 30 seconds.
+    The system's current routing selects the path. It needs network-change
+    observation, stops if the network changes, and is never repeated.
+    At most 32 actions and one approved range are accepted per invocation.
+    --target uses the desktop's unicast address rules and bounded reply budget.
+  error: "Error: %{message}"
+  missing_target: "--target requires an IP address"
+  missing_range: "--approved-range requires a private IPv4 CIDR"
+  duplicate_range: "only one approved range is allowed per invocation"
+  unknown_option: "unknown option %{option}"
+  too_many_actions:
+    one: "too many actions; at most %{count} action is accepted per invocation"
+    other: "too many actions; at most %{count} actions are accepted per invocation"
+  invalid_target: "invalid targeted address %{value}: %{reason}"
+  target_empty: "enter a numeric IPv4 or IPv6 address"
+  target_too_long:
+    one: "the address is too long; it can be at most %{count} byte"
+    other: "the address is too long; it can be at most %{count} bytes"
+  target_control_character: "the address contains a forbidden control character"
+  target_syntax: "enter an address without a hostname, URL, CIDR range, or port"
+  target_unicast: "the address must be a usable unicast address"
+  target_ipv4_mapped: "IPv4-mapped IPv6 addresses are not supported; enter the IPv4 address directly"
+  target_link_local: >-
+    link-local IPv6 requires scoped device access, which is not supported yet; use IPv4 or unscoped IPv6
+  target_scoped: "scoped IPv6 device access is not supported yet; use IPv4 or unscoped IPv6"
+  invalid_range: "invalid approved range %{value}: %{reason}"
+  range_syntax: "enter one canonical IPv4 CIDR subnet"
+  range_noncanonical: "enter the network address without host bits or alternate spelling"
+  range_too_wide: "enter a subnet from /23 through /32"
+  range_not_private: "enter a subnet wholly within RFC 1918 private address space"
+  observation_unavailable: "subnet search needs network-change observation, which is unavailable"
+  observation_timeout: "network-change observation did not become ready within %{limit}"
+  subnet_cancelled: "subnet search was cancelled before it started"
+  subnet_stale: "the network changed after the subnet search was confirmed"
+  subnet_busy: "another subnet search is already running in this process"
+  subnet_request: "the discovery request could not be encoded"
+  subnet_interfaces: "local network interfaces could not be read, so broadcast addresses cannot be excluded"
+  subnet_scope: >-
+    subnet search: %{subnet} as entered; addresses: %{candidates}; outbound request budget: %{budget}; the system's
+    current routing selects the path
+  subnet_complete: "subnet search complete; %{sent}; %{refused}"
+  subnet_stopped: "subnet search incomplete: %{reason}; %{sent}; %{refused}"
+  requests_sent:
+    one: "%{count} outbound request sent"
+    other: "%{count} outbound requests sent"
+  requests_refused:
+    one: "%{count} request refused by the system and not retried"
+    other: "%{count} requests refused by the system and not retried"
+  subnet_incomplete: "subnet search incomplete: %{reason}"
+  incomplete_deadline: "the 30-second deadline expired"
+  incomplete_device_limit: "the 64-device limit was reached"
+  incomplete_network_changed: "the network changed"
+  incomplete_cancelled: "it was cancelled"
+  incomplete_unprobed: "some addresses could not be probed"
+  discovery_failed: "discovery failed: %{error}"
+  discovery_cancelled: "discovery was cancelled"
+  inspection_registry: "could not build the device inspection registry: %{error}"
+  inspection_cancelled: "device inspection was cancelled"
+  inspection_deadline: "device inspection exceeded its report deadline of %{deadline}"
+  inspection_report_limit: "device inspection report exceeds its limit for %{field}: %{actual}, maximum %{maximum}"
+  inspection_failed: "inspection failed for %{failed} %{devices}"
+  of_discovered_devices:
+    one: "of %{count} discovered device"
+    other: "of %{count} discovered devices"
+  no_tuners: "no HDHomeRun tuners found"
+  inspection_no_locator: "inspection issue: %{device} has no currently supported HTTP locator"
+  inspection_locators_failed: "inspection issue: %{device} failed on every supported HTTP locator; %{tried}"
+  locators_tried:
+    one: "%{count} locator tried"
+    other: "%{count} locators tried"
+
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Live TV Viewer"
+  summary: "A lightweight cross-platform HDHomeRun live TV viewer"
+  keywords: "HDHomeRun;TV;Television;Tuner;Antenna;ATSC;Live;"
+  description: >-
+    Balun finds the HDHomeRun tuners on your network, keeps each device's channel lineup separate, and plays unprotected
+    channels with GStreamer. It is a viewer, not a DVR: there is no recording, timeshift, or tuner administration.
+  feature_discovery: "Discovers tuners on the local network and remembers tuners you add by address"
+  feature_lineups: "Shows one channel lineup per device, with favorite, HD, and protected badges"
+  feature_playback: "Plays live TV with stop, volume, mute, and fullscreen controls"
+  feature_privacy: "Talks only to your tuners: no cloud discovery, accounts, or telemetry"
+
 navigation:
   devices: "Devices"
   channels: "Channels"
@@ -77,6 +173,20 @@ device_dialogs:
   remembered: "Device remembered."
   remembered_session: "Device remembered for this session only; settings are read-only."
   remember_unavailable: "This device's address cannot be remembered."
+  find_searching: "Searching the entered address for an HDHomeRun device."
+  find_busy_address: "Balun is busy; try the device address again in a moment."
+  find_busy_name: "Balun is busy; try the device name again in a moment."
+  find_found: "HDHomeRun device found."
+  find_replaced: "The exact-address device search was replaced before it completed."
+  find_no_reply: "No valid HDHomeRun reply was received from the entered address."
+  find_address_limit: "The device address limit was reached for this session."
+  find_failed: "The exact-address device search failed."
+  find_stopped: "The exact-address device search was stopped."
+  resolution_busy: "Name resolution is busy. Try an IP address or retry later."
+  resolution_timeout: "Resolving the device name timed out."
+  resolution_failed: "The device name could not be resolved."
+  resolution_no_address: "The device name has no usable unicast address."
+  shutting_down: "Balun is shutting down."
 
 subnet_search:
   button: "Search a subnet"
@@ -96,9 +206,12 @@ subnet_search:
   forget: "Forget subnet"
   confirm_heading: "Search %{subnet}?"
   confirm_body: >-
-    You entered %{subnet}. Addresses: %{candidates}. Outbound request budget: at most %{requests} requests, 64
-    per second, for up to 30 seconds. Your system's current network routing selects the path. The budget limits
-    what Balun sends, not what routers deliver.
+    You entered %{subnet}. Addresses: %{candidates}. Outbound request budget: %{budget}, 64 per second, for up to 30
+    seconds. Your system's current network routing selects the path. The budget limits what Balun sends, not what
+    routers deliver.
+  at_most_requests:
+    one: "at most %{count} request"
+    other: "at most %{count} requests"
   search: "Search"
   searching: "Searching the confirmed subnet for HDHomeRun devices."
   busy: "Balun is busy; try the subnet search again in a moment."
@@ -134,6 +247,99 @@ subnet_search:
   banner_unavailable: "Subnet search is unavailable right now."
   banner_failed: "Subnet search failed."
 
+# The search placeholder names ⌘F on macOS and search_shortcut elsewhere. A row's
+# accessible name lists its shown details, joined by detail_separator.
+channel_sidebar:
+  lineup: "Channel lineup"
+  loading: "Loading channel lineup"
+  search_placeholder: "Search channels (%{shortcut})"
+  search_shortcut: "Ctrl+F"
+  search_tooltip: "Search channels by number or name"
+  search: "Search channels"
+  favorites_only: "Show favorite channels only"
+  reload: "Reload channels"
+  favorite: "Favorite channel"
+  protected: "Protected channel"
+  hd_badge: "HD"
+  high_definition: "High definition"
+  row: "%{number}, %{name}"
+  row_with_details: "%{number}, %{name}, %{details}"
+  detail_separator: ", "
+  favorite_detail: "favorite"
+  protected_detail: "protected"
+  high_definition_detail: "high definition"
+  unselected_title: "Select a device"
+  unselected: "Channels for the selected HDHomeRun device will appear here."
+  loading_title: "Loading channels"
+  loading_status: "Reading the selected device's channel lineup."
+  empty_title: "No channels available"
+  empty: "The selected device returned an empty channel lineup."
+  failed_title: "Channels could not be loaded"
+  no_locator: "The selected device has no supported reachable address."
+  unreachable: "The selected device could not be reached."
+  identity_mismatch: "The responder did not match the selected HDHomeRun device."
+  invalid_metadata: "The selected device returned invalid metadata."
+  invalid_lineup: "The selected device returned an invalid channel lineup."
+  internal: "Channel loading stopped because of an internal error."
+  no_match_title: "No matching channels"
+  no_favorite_match: "No favorite channel matches the search."
+  no_favorites: "The selected device has no favorite channels."
+  no_match: "No channel number or name matches the search."
+
+channel_switching:
+  next: "Next channel"
+  previous: "Previous channel"
+
+# A counted message has one form per CLDR plural category its language uses. A row's
+# title and subtitle join their parts with detail_separator; %{shortcut} is F5.
+device_sidebar:
+  tuner_count:
+    one: "%{count} tuner"
+    other: "%{count} tuners"
+  address_count:
+    one: "%{count} address"
+    other: "%{count} addresses"
+  devices: "HDHomeRun devices"
+  discovering: "Discovering devices"
+  refresh_tooltip: "Refresh devices (%{shortcut})"
+  refresh: "Refresh devices"
+  stop: "Stop device discovery"
+  device: "HDHomeRun device"
+  detail_separator: " · "
+  row_with_details: "%{title}, %{details}"
+  banner_exact_reply: "HDHomeRun device reply received."
+  banner_exact_none: "No valid HDHomeRun reply was received."
+  banner_address_limit: "Device address limit reached for this session."
+  banner_exact_failed: "Exact-address device search failed."
+  banner_local_none: "No valid HDHomeRun replies were received."
+  banner_local_failed: "Local device discovery failed."
+  banner_devices_removed: "Network changed; devices that lost every address were removed."
+  banner_addresses_dropped: "Network changed; stale device addresses were dropped."
+  exact_stopped_title: "Device search stopped"
+  exact_stopped: "No exact-address discovery request is running."
+  exact_searching_title: "Finding HDHomeRun device"
+  exact_searching: "Waiting for a reply from the entered address."
+  exact_ready_title: "Device reply received"
+  exact_ready: "The exact-address discovery request completed."
+  exact_none_title: "No valid HDHomeRun reply received"
+  exact_none: "Check that the entered address is reachable, then try again."
+  local_searching_title: "Searching for HDHomeRun devices"
+  local_searching: "Waiting for replies from this local network."
+  local_none_title: "No HDHomeRun devices found"
+  local_none: "Check that a tuner is reachable, then refresh again."
+  local_ignored: "No usable tuner was found; one or more replies were ignored."
+  local_no_reply_title: "No valid HDHomeRun replies received"
+  exact_failed_title: "Device search failed"
+  failed_title: "Device discovery failed"
+  idle_title: "No HDHomeRun devices"
+  idle: "Choose Refresh to search your local network."
+  interfaces: "Balun could not inspect this computer's network interfaces."
+  exact_interfaces: "The exact-address device search could not be completed."
+  local_network: "The local discovery scan could not be completed."
+  exact_network: "The exact-address discovery request could not be completed."
+  address_limit: "This session has reached its limit for distinct device addresses."
+  internal: "Device discovery stopped because of an internal error."
+
 failure:
   busy_title: "No tuner available"
   busy_description: "All tuners on %{device} are busy. Device discovery and lineup inspection remain available."
@@ -162,6 +368,10 @@ failure:
   protected_description: >-
     %{channel} on %{device} is protected and cannot be played. Device discovery and lineup inspection remain
     available.
+  no_media_title: "No picture or sound received"
+  no_media_description: >-
+    %{device} sent data for %{channel}, but no picture or sound could be decoded from it. The signal may be
+    too weak, or the channel may be off the air. Device discovery and lineup inspection remain available.
   internal_title: "Playback failed"
   internal_description: >-
     Playback of %{channel} on %{device} stopped because of an internal error. Device discovery and lineup

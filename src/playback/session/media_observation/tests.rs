@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use super::*;
+use crate::playback::test_support::require_gst_factories;
 
 #[test]
 fn first_offsets_are_once_only_generation_local_and_close_rejects_late_work() {
@@ -41,7 +42,7 @@ fn concurrent_callbacks_publish_only_one_wakeup_per_phase_without_native_text() 
         }
     });
     let bus = pipeline.bus().unwrap();
-    for _ in 0..4 {
+    for _ in 0..PHASES.len() {
         let message = bus.pop().expect("one wakeup for each fixed slot");
         assert_eq!(message.src(), Some(pipeline.upcast_ref()));
         let gst::MessageView::Application(application) = message.view() else {
@@ -63,10 +64,29 @@ struct PadFixture {
 }
 
 impl PadFixture {
+    /// `element` owns the receiving `sink` pad, like a media sink.
     fn new() -> Self {
+        Self::build(false)
+    }
+
+    /// `element` owns the pushing `src` pad, like a decoder's output.
+    fn decoder() -> Self {
+        Self::build(true)
+    }
+
+    fn build(decoder: bool) -> Self {
         gst::init().unwrap();
         let element = gst::Bin::new();
-        let source = gst::Pad::builder(gst::PadDirection::Src).build();
+        let source_template = gst::PadTemplate::new(
+            "src",
+            gst::PadDirection::Src,
+            gst::PadPresence::Always,
+            &gst::Caps::new_any(),
+        )
+        .unwrap();
+        let source = gst::Pad::builder_from_template(&source_template)
+            .name("src")
+            .build();
         let sink_template = gst::PadTemplate::new(
             "sink",
             gst::PadDirection::Sink,
@@ -80,7 +100,9 @@ impl PadFixture {
             .chain_function(|_, _, _| Ok(gst::FlowSuccess::Ok))
             .chain_list_function(|_, _, _| Ok(gst::FlowSuccess::Ok))
             .build();
-        element.add_pad(&sink).unwrap();
+        element
+            .add_pad(if decoder { &source } else { &sink })
+            .unwrap();
         source.link(&sink).unwrap();
         sink.set_active(true).unwrap();
         source.set_active(true).unwrap();
@@ -160,6 +182,113 @@ fn sink_probes_require_nonempty_raw_media_and_ignore_gap_corrupt_decode_only_buf
 }
 
 #[test]
+fn decoder_probes_watch_the_output_pad_for_nonempty_raw_media() {
+    for (phase, expected) in [
+        (MediaPhase::VideoDecoderOutput, "video/x-raw"),
+        (MediaPhase::AudioDecoderOutput, "audio/x-raw"),
+    ] {
+        let fixture = PadFixture::decoder();
+        let pipeline = gst::Pipeline::new();
+        let watches = watches(&pipeline);
+        watches.attach(fixture.element.upcast_ref(), phase);
+        assert_eq!(
+            watches.pads.lock().unwrap().len(),
+            1,
+            "the src pad is watched"
+        );
+        fixture.caps("video/mpeg");
+        fixture.push(gst::Buffer::from_slice([1_u8; 4]));
+        assert!(
+            !watches.timing.observed(phase),
+            "compressed data is not output"
+        );
+        fixture.caps(expected);
+        fixture.push(gst::Buffer::new());
+        let mut gap = gst::Buffer::from_slice([1_u8; 4]);
+        gap.get_mut().unwrap().set_flags(gst::BufferFlags::GAP);
+        fixture.push(gap);
+        assert!(!watches.timing.observed(phase));
+        fixture.push(gst::Buffer::from_slice([1_u8; 4]));
+        assert!(watches.timing.observed(phase));
+        for other in PHASES.into_iter().filter(|other| *other != phase) {
+            assert!(!watches.timing.observed(other), "{other:?}");
+        }
+        assert!(pipeline.bus().unwrap().pop().is_some());
+        assert!(pipeline.bus().unwrap().pop().is_none());
+        watches.retire();
+    }
+    // A decoder without a static output pad cannot be watched.
+    let sink_only = PadFixture::new();
+    let pipeline = gst::Pipeline::new();
+    let watches = watches(&pipeline);
+    watches.attach(
+        sink_only.element.upcast_ref(),
+        MediaPhase::VideoDecoderOutput,
+    );
+    assert!(watches.pads.lock().unwrap().is_empty());
+    assert!(watches.timing.observed(MediaPhase::ObserverIncomplete));
+    watches.retire();
+}
+
+#[test]
+fn decoders_are_classified_by_factory_class_alone() {
+    for (class, expected) in [
+        ("Codec/Decoder/Video", Some(MediaPhase::VideoDecoderOutput)),
+        (
+            "Codec/Decoder/Video/Hardware",
+            Some(MediaPhase::VideoDecoderOutput),
+        ),
+        ("Codec/Decoder/Audio", Some(MediaPhase::AudioDecoderOutput)),
+        ("Decoder/Audio", Some(MediaPhase::AudioDecoderOutput)),
+        ("Codec/Decoder/Subtitle", None),
+        ("Codec/Decoder/Image", None),
+        ("Codec/Parser/Video", None),
+        ("Codec/Demuxer", None),
+        ("Filter/Effect/Video/Deinterlace", None),
+        ("Sink/Audio", None),
+        ("Codec/VideoDecoder", None),
+        ("", None),
+    ] {
+        assert_eq!(decoder_class_phase(class), expected, "{class}");
+    }
+    gst::init().unwrap();
+    assert_eq!(decoder_output_phase(gst::Bin::new().upcast_ref()), None);
+}
+
+#[test]
+fn decoder_and_sink_probes_have_separate_bounded_budgets() {
+    gst::init().unwrap();
+    let pipeline = gst::Pipeline::new();
+    let watches = watches(&pipeline);
+    let decoders: Vec<_> = (0..MAX_DECODER_PROBES + 1)
+        .map(|_| PadFixture::decoder())
+        .collect();
+    for (index, fixture) in decoders.iter().enumerate() {
+        let phase = if index % 2 == 0 {
+            MediaPhase::VideoDecoderOutput
+        } else {
+            MediaPhase::AudioDecoderOutput
+        };
+        for _ in 0..2 {
+            watches.attach(fixture.element.upcast_ref(), phase);
+        }
+    }
+    assert_eq!(watches.pads.lock().unwrap().len(), MAX_DECODER_PROBES);
+    assert!(watches.timing.observed(MediaPhase::ObserverIncomplete));
+    // A full decoder budget leaves the sink budget untouched.
+    let sinks: Vec<_> = (0..MAX_SINK_PROBES).map(|_| PadFixture::new()).collect();
+    for fixture in &sinks {
+        watches.attach(fixture.element.upcast_ref(), MediaPhase::AudioSinkBuffer);
+    }
+    assert_eq!(
+        watches.pads.lock().unwrap().len(),
+        MAX_DECODER_PROBES + MAX_SINK_PROBES
+    );
+    watches.retire();
+    assert!(watches.pads.lock().unwrap().is_empty());
+}
+
+#[test]
 fn buffer_lists_are_observed_and_retired_probes_leave_no_late_work() {
     let fixture = PadFixture::new();
     let pipeline = gst::Pipeline::new();
@@ -205,7 +334,8 @@ fn probe_count_is_bounded_duplicates_are_ignored_and_generic_sinks_are_excluded(
     assert!(pipeline.bus().unwrap().pop().is_some());
     assert!(pipeline.bus().unwrap().pop().is_none());
     assert!(!concrete_audio_sink(fixtures[0].element.upcast_ref()));
-    if let Ok(fake) = gst::ElementFactory::make("fakesink").build() {
+    if require_gst_factories(&["fakesink"]) {
+        let fake = gst::ElementFactory::make("fakesink").build().unwrap();
         assert!(!concrete_audio_sink(&fake));
     }
     watches.retire();
@@ -227,7 +357,7 @@ fn paintable_invalidation_requires_prior_video_and_positive_size_and_hooks_drop_
         let observer = MediaObserver::install(
             &pipeline,
             fixture.element.upcast_ref(),
-            &paintable,
+            Some(&paintable),
             Arc::clone(&timing),
         );
         // Emit the signal directly on an empty paintable; no display/frame is
@@ -249,4 +379,28 @@ fn paintable_invalidation_requires_prior_video_and_positive_size_and_hooks_drop_
         paintable.emit_by_name::<()>("invalidate-contents", &[]);
         fixture.push(gst::Buffer::from_slice([1_u8; 4]));
     }
+}
+
+/// A display-free video sink has no paintable: its buffers are still timed,
+/// no paintable phase can be recorded, and the hooks still drop cleanly.
+#[test]
+fn a_video_sink_without_a_paintable_is_timed_and_drops_cleanly() {
+    let fixture = PadFixture::new();
+    let pipeline = gst::Pipeline::new();
+    let timing = Arc::new(MediaTiming::new(Instant::now()));
+    let weak_timing = Arc::downgrade(&timing);
+    let observer = MediaObserver::install(
+        &pipeline,
+        fixture.element.upcast_ref(),
+        None,
+        Arc::clone(&timing),
+    );
+    fixture.caps("video/x-raw");
+    fixture.push(gst::Buffer::from_slice([1_u8; 4]));
+    assert!(timing.observed(MediaPhase::VideoSinkBuffer));
+    assert!(!timing.observed(MediaPhase::PaintableInvalidated));
+    drop(observer);
+    drop(timing);
+    assert!(weak_timing.upgrade().is_none());
+    fixture.push(gst::Buffer::from_slice([1_u8; 4]));
 }

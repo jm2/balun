@@ -2,13 +2,15 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
+use super::frame_hold::FramePresenter;
 use super::idle_inhibitor::PlaybackInhibitor;
 use super::plain_text::description_markup;
 use adw::prelude::*;
 use balun::controller::{
-    ApplicationSnapshot, ControllerCommandError, ControllerHandle, StreamHandoff,
-    StreamHandoffError, StreamSelection,
+    ApplicationSnapshot, CHANNEL_STEP_SETTLE, ChannelStepper, ControllerCommandError,
+    ControllerHandle, StreamHandoff, StreamHandoffError, StreamSelection,
 };
 use balun::domain::ChannelKey;
 use balun::localization::controls::PlayerLabels;
@@ -29,6 +31,10 @@ use balun::playback::{
 pub(crate) struct PlayerView {
     root: adw::ToolbarView,
     header: adw::HeaderBar,
+    /// Owns what the picture and status page show, including a held frame.
+    frames: FramePresenter,
+    /// The picture `frames` presents, for display smokes.
+    #[cfg(test)]
     picture: gtk::Picture,
     status: adw::StatusPage,
     volume_adjustment: gtk::Adjustment,
@@ -43,6 +49,12 @@ pub(crate) struct PlayerView {
     tune_context: RefCell<Option<TuneContext>>,
     updating_audio_controls: Cell<bool>,
     pending_response: RefCell<Option<gtk::glib::JoinHandle<()>>>,
+    /// Channel up/down steps waiting for the settle window, and its wait.
+    stepper: ChannelStepper<(StreamSelection, TuneContext)>,
+    pending_step: RefCell<Option<gtk::glib::JoinHandle<()>>>,
+    /// The header names a pending step's channel over the playing one.
+    stepped_channel: RefCell<Option<String>>,
+    step_settled: RefCell<Option<Rc<dyn Fn()>>>,
     idle_inhibitor: RefCell<Option<PlaybackInhibitor>>,
     /// Test-only observation of `stop` invocations for release-wiring smokes.
     #[cfg(test)]
@@ -342,6 +354,87 @@ impl PlayerView {
         drop(task);
     }
 
+    /// Run `settled` once channel steps settle, just before the channel
+    /// stepped to is tuned or kept, as a click on its row would present the
+    /// player.
+    pub(crate) fn connect_channel_step_settled(&self, settled: impl Fn() + 'static) {
+        self.step_settled.replace(Some(Rc::new(settled)));
+    }
+
+    /// Queue the channel a channel up/down step landed on.
+    ///
+    /// The header names it at once. It is tuned only once steps pause for the
+    /// settle window, so a burst of steps allocates one tuner, for the
+    /// channel the user stops on; the playing channel keeps playing until
+    /// then. Stop, a direct activation, a new lineup, and shutdown drop it.
+    pub(crate) fn step_channel(
+        self: &Rc<Self>,
+        controller: &ControllerHandle,
+        selection: StreamSelection,
+        context: TuneContext,
+    ) {
+        self.playback_status.set_label(context.channel());
+        self.stepped_channel
+            .replace(Some(context.channel().to_owned()));
+        let Some(wait) = self
+            .stepper
+            .step((selection, context), Instant::now, |remaining| {
+                gtk::glib::timeout_future(whole_milliseconds(remaining))
+            })
+        else {
+            return;
+        };
+        let player_view = Rc::downgrade(self);
+        let controller = controller.clone();
+        let task = gtk::glib::MainContext::default().spawn_local(async move {
+            let Some((selection, context)) = wait.await else {
+                return;
+            };
+            let Some(player_view) = player_view.upgrade() else {
+                return;
+            };
+            // This task is finishing: let go of its handle instead of
+            // aborting it from inside.
+            drop(player_view.pending_step.take());
+            player_view.stepped_channel.take();
+            player_view.tune_stepped_channel(&controller, selection, context);
+        });
+        self.pending_step.replace(Some(task));
+    }
+
+    fn tune_stepped_channel(
+        self: &Rc<Self>,
+        controller: &ControllerHandle,
+        selection: StreamSelection,
+        context: TuneContext,
+    ) {
+        let settled = self.step_settled.borrow().clone();
+        if let Some(settled) = settled {
+            settled();
+        }
+        // Stepping away and back to the channel already playing, or still
+        // starting, keeps it instead of tuning it again.
+        if let Some(state) = self
+            .session
+            .as_ref()
+            .and_then(|session| session.state().ok())
+            .filter(|state| plays_channel(state, selection.channel_key()))
+        {
+            self.apply_session_state(&state);
+            return;
+        }
+        self.activate_channel(controller, selection, context);
+    }
+
+    /// Drop a queued channel step and its wait.
+    fn cancel_step(&self) {
+        if let Some(task) = self.pending_step.take() {
+            task.abort();
+        }
+        self.stepped_channel.take();
+        self.stepper.cancel();
+    }
+
     /// Start one URL-free channel intent and consume the actor-private response
     /// only through the generation-owned playback session.
     pub(crate) fn activate_channel(
@@ -350,26 +443,35 @@ impl PlayerView {
         selection: StreamSelection,
         context: TuneContext,
     ) {
+        self.cancel_step();
         self.inhibit_idle(false);
         self.abort_pending_response();
         self.tune_context.replace(Some(context));
 
+        // Copy the playing channel's last frame and take its live paintable
+        // out of the picture before begin_tune tears the pipeline down.
+        let holding = self.frames.hold();
         let request = self
             .session
             .as_ref()
             .ok_or(PlaybackSessionFailure::ComponentsUnavailable)
             .and_then(|session| session.begin_tune(selection));
-        // Even failed predecessor teardown must never leave its old frame in
-        // the production picture.
-        self.apply_paintable(None);
+        // The predecessor's live paintable never stays in the production
+        // picture past its teardown, even a failed one. Only the detached
+        // copy may, while the successor starts: its first frame replaces the
+        // copy, and failure, Stop, shutdown, or the hold bound clear it.
         let request = match request {
             Ok(request) => request,
             Err(failure) => {
+                self.apply_paintable(None);
                 self.stop_button.set_sensitive(false);
                 self.show_session_failure(failure);
                 return;
             }
         };
+        if !holding {
+            self.apply_paintable(None);
+        }
         self.stop_button.set_sensitive(true);
         self.show_connecting();
 
@@ -384,10 +486,12 @@ impl PlayerView {
                         }
                     };
                     let _ = session.complete_tune(request, Err(handoff_failure));
+                    self.apply_paintable(None);
                     self.stop_button.set_sensitive(false);
                     self.show_session_failure(PlaybackSessionFailure::Handoff(handoff_failure));
                     return;
                 }
+                self.apply_paintable(None);
                 self.stop_button.set_sensitive(false);
                 self.show_playback_failure();
                 return;
@@ -412,6 +516,7 @@ impl PlayerView {
         #[cfg(test)]
         self.stop_calls.set(self.stop_calls.get() + 1);
         self.stop_button.set_sensitive(false);
+        self.cancel_step();
         self.abort_pending_response();
         self.apply_paintable(None);
         let result = match self.session.as_ref() {
@@ -420,6 +525,10 @@ impl PlayerView {
         };
         match result {
             Ok(()) => {
+                // A dropped step named its channel in the header, and an
+                // already stopped session publishes no new state.
+                self.playback_status
+                    .set_label(&ProgressLabels::current().stopped);
                 self.show_idle();
                 Ok(())
             }
@@ -435,6 +544,7 @@ impl PlayerView {
         self.inhibit_idle(false);
         self.stop_button.set_sensitive(false);
         self.set_audio_controls_sensitive(false);
+        self.cancel_step();
         self.abort_pending_response();
         self.apply_paintable(None);
         match self.session.as_ref() {
@@ -443,12 +553,10 @@ impl PlayerView {
         }
     }
 
+    /// Show `paintable`, behind any held frame until it has one of its own,
+    /// or clear the picture and any held frame.
     fn apply_paintable(&self, paintable: Option<&gtk::gdk::Paintable>) -> bool {
-        self.picture.set_paintable(paintable);
-        let has_video = paintable.is_some();
-        self.picture.set_visible(has_video);
-        self.status.set_visible(!has_video);
-        has_video
+        self.frames.present(paintable)
     }
 
     fn apply_session_state(&self, state: &PlaybackSessionState) {
@@ -498,6 +606,9 @@ impl PlayerView {
                 self.show_playback_failure();
             }
         }
+        if let Some(channel) = self.stepped_channel.borrow().as_deref() {
+            self.playback_status.set_label(channel);
+        }
     }
 
     fn finish_tune(
@@ -507,13 +618,19 @@ impl PlayerView {
     ) {
         let Some(session) = self.session.as_ref() else {
             drop(response);
+            self.apply_paintable(None);
             self.stop_button.set_sensitive(false);
             self.show_playback_failure();
             return;
         };
         match session.complete_tune(request, response) {
             Ok(TuneCompletion::Applied) => match self.sync_paintable() {
-                Ok(true) => {}
+                Ok(true) => {
+                    // Time the first paint of this tune's video, whether it
+                    // shows at once or after a held frame. Timing is
+                    // observational, so a failure to watch changes nothing.
+                    let _ = session.observe_presentation(self.frames.picture());
+                }
                 Ok(false) | Err(_) => {
                     self.apply_paintable(None);
                     self.stop_button.set_sensitive(false);
@@ -664,8 +781,28 @@ impl PlayerView {
 
 impl Drop for PlayerView {
     fn drop(&mut self) {
+        self.cancel_step();
         self.abort_pending_response();
     }
+}
+
+/// Whether `state` is playing, or starting to play, `key`.
+fn plays_channel(state: &PlaybackSessionState, key: &ChannelKey) -> bool {
+    match state {
+        PlaybackSessionState::Resolving { channel_key, .. }
+        | PlaybackSessionState::Connecting { channel_key, .. }
+        | PlaybackSessionState::Playing { channel_key, .. }
+        | PlaybackSessionState::Buffering { channel_key, .. } => channel_key == key,
+        _ => false,
+    }
+}
+
+/// GLib timeouts count whole milliseconds; round up so a wait never wakes
+/// before its deadline.
+fn whole_milliseconds(duration: Duration) -> Duration {
+    Duration::from_millis(
+        u64::try_from(duration.as_nanos().div_ceil(1_000_000)).unwrap_or(u64::MAX),
+    )
 }
 
 /// Build the player pane and inert session without creating a media pipeline.
@@ -778,6 +915,8 @@ pub(crate) fn build(runtime: Result<PlaybackRuntime, PlaybackInitializationError
     let view = PlayerView {
         root: toolbar,
         header,
+        frames: FramePresenter::new(picture.clone(), empty_state.clone()),
+        #[cfg(test)]
         picture,
         status: empty_state,
         volume_adjustment,
@@ -792,6 +931,10 @@ pub(crate) fn build(runtime: Result<PlaybackRuntime, PlaybackInitializationError
         tune_context: RefCell::new(None),
         updating_audio_controls: Cell::new(false),
         pending_response: RefCell::new(None),
+        stepper: ChannelStepper::new(CHANNEL_STEP_SETTLE),
+        pending_step: RefCell::new(None),
+        stepped_channel: RefCell::new(None),
+        step_settled: RefCell::new(None),
         idle_inhibitor: RefCell::new(None),
         #[cfg(test)]
         stop_calls: Cell::new(0),
@@ -868,6 +1011,7 @@ mod tests {
             PlaybackPipelineFailure::Offline,
             PlaybackPipelineFailure::MissingCodecOrPlugin(MissingMedia::Unknown),
             PlaybackPipelineFailure::Protected,
+            PlaybackPipelineFailure::NoUsableMedia,
             PlaybackPipelineFailure::Internal,
         ] {
             let copy = pipeline_failure_copy(failure, &context);
@@ -903,6 +1047,449 @@ mod tests {
             device: "Living room (192.0.2.44)".to_owned(),
             channel: "7.1 Synthetic News".to_owned(),
         }
+    }
+
+    /// A paintable that, like the sink's, has no size until its first frame.
+    mod late_frame {
+        use std::cell::RefCell;
+
+        use gtk::gdk;
+        use gtk::gdk::subclass::prelude::*;
+        use gtk::glib;
+        use gtk::prelude::*;
+
+        #[derive(Default)]
+        pub(super) struct Imp {
+            frame: RefCell<Option<gdk::Texture>>,
+        }
+
+        #[glib::object_subclass]
+        impl ObjectSubclass for Imp {
+            const NAME: &'static str = "BalunTestLateFramePaintable";
+            type Type = LateFrame;
+            type Interfaces = (gdk::Paintable,);
+        }
+
+        impl ObjectImpl for Imp {}
+
+        impl PaintableImpl for Imp {
+            fn intrinsic_width(&self) -> i32 {
+                self.frame.borrow().as_ref().map_or(0, TextureExt::width)
+            }
+
+            fn intrinsic_height(&self) -> i32 {
+                self.frame.borrow().as_ref().map_or(0, TextureExt::height)
+            }
+
+            fn snapshot(&self, snapshot: &gdk::Snapshot, width: f64, height: f64) {
+                if let Some(frame) = self.frame.borrow().as_ref() {
+                    frame.snapshot(snapshot, width, height);
+                }
+            }
+        }
+
+        glib::wrapper! {
+            pub(super) struct LateFrame(ObjectSubclass<Imp>) @implements gdk::Paintable;
+        }
+
+        impl LateFrame {
+            pub(super) fn new() -> Self {
+                glib::Object::new()
+            }
+
+            pub(super) fn show(&self, frame: &gdk::Texture) {
+                self.imp().frame.replace(Some(frame.clone()));
+                self.invalidate_size();
+                self.invalidate_contents();
+            }
+        }
+    }
+
+    /// An opaque test pattern: every pixel differs.
+    fn pattern(width: i32, height: i32, seed: u8) -> gtk::gdk::Texture {
+        let mut pixels = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let (x, y) = (u8::try_from(x).unwrap(), u8::try_from(y).unwrap());
+                pixels.extend([x.wrapping_mul(31) ^ seed, y.wrapping_mul(17), seed, 255]);
+            }
+        }
+        gtk::gdk::MemoryTexture::new(
+            width,
+            height,
+            gtk::gdk::MemoryFormat::R8g8b8a8Premultiplied,
+            &gtk::glib::Bytes::from_owned(pixels),
+            usize::try_from(width * 4).unwrap(),
+        )
+        .upcast()
+    }
+
+    fn pixels(texture: &gtk::gdk::Texture) -> Vec<u8> {
+        let mut downloader = gtk::gdk::TextureDownloader::new(texture);
+        downloader.set_format(gtk::gdk::MemoryFormat::R8g8b8a8Premultiplied);
+        let (bytes, stride) = downloader.download_bytes();
+        let row = usize::try_from(texture.width() * 4).unwrap();
+        bytes
+            .chunks(stride)
+            .take(usize::try_from(texture.height()).unwrap())
+            .flat_map(|line| line[..row].to_vec())
+            .collect()
+    }
+
+    /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
+    /// compile but skip this display-backed contract.
+    #[test]
+    #[ignore = "requires the isolated display supplied by scripts/test-desktop-lifecycle.sh"]
+    fn a_switch_holds_a_detached_copy_of_the_last_frame_until_the_next_one() {
+        adw::init().expect("initialize libadwaita for the held-frame smoke");
+        let main_context = gtk::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire default main context for the held-frame smoke");
+        let controller = balun::controller::ControllerRuntime::start(NoDiscovery)
+            .expect("start a packet-free controller");
+        let view = Rc::new(build(Err(
+            PlaybackInitializationError::InitializationFailed,
+        )));
+        let window = gtk::Window::builder()
+            .title("Balun held-frame proof")
+            .default_width(480)
+            .default_height(360)
+            .child(view.root())
+            .build();
+        window.present();
+        pump_for(&main_context, Duration::from_millis(200));
+        let channel_key = ChannelKey::new(
+            DeviceId::new(0x105A_1232).unwrap(),
+            GuideNumber::new("7.1").unwrap(),
+        );
+        let shown = || view.picture.paintable();
+
+        // Nothing is held without a frame to hold.
+        assert!(!view.frames.hold());
+        let empty = late_frame::LateFrame::new();
+        view.apply_paintable(Some(empty.upcast_ref()));
+        assert!(
+            !view.frames.hold(),
+            "a paintable without a frame holds nothing"
+        );
+
+        // The held image is a detached memory copy of the live frame, and
+        // the live paintable leaves the picture.
+        let source = pattern(32, 18, 7);
+        let expected = pixels(&source);
+        let live = late_frame::LateFrame::new();
+        live.show(&source);
+        view.apply_paintable(Some(live.upcast_ref()));
+        let live_weak = live.downgrade();
+        drop(live);
+        assert!(view.frames.hold());
+        let held = view.frames.held_texture().expect("a held frame");
+        assert!(
+            held.is::<gtk::gdk::MemoryTexture>(),
+            "the copy owns its pixels"
+        );
+        assert_ne!(held, source, "the copy is not the source frame");
+        assert_eq!((held.width(), held.height()), (32, 18));
+        assert_eq!(pixels(&held), expected, "the copy shows the last frame");
+        assert_eq!(shown().as_ref(), Some(held.upcast_ref()));
+        assert!(
+            live_weak.upgrade().is_none(),
+            "nothing keeps the predecessor's paintable alive"
+        );
+        assert!(view.picture.is_visible());
+
+        // A successor without a frame waits behind the copy, and its first
+        // frame replaces it.
+        let successor = late_frame::LateFrame::new();
+        assert!(view.apply_paintable(Some(successor.upcast_ref())));
+        assert_eq!(shown().as_ref(), Some(held.upcast_ref()));
+        assert!(view.picture.is_visible());
+        successor.show(&pattern(16, 9, 1));
+        assert_eq!(shown().as_ref(), Some(successor.upcast_ref()));
+        assert!(view.frames.held_texture().is_none());
+
+        // A second switch before the successor shows a frame keeps the copy.
+        assert!(view.frames.hold());
+        let first_copy = view.frames.held_texture().unwrap();
+        let slow = late_frame::LateFrame::new();
+        view.apply_paintable(Some(slow.upcast_ref()));
+        assert!(view.frames.hold());
+        assert_eq!(view.frames.held_texture().as_ref(), Some(&first_copy));
+        slow.show(&pattern(16, 9, 2));
+        assert_eq!(
+            shown().as_ref(),
+            Some(first_copy.upcast_ref()),
+            "a superseded successor never replaces the copy"
+        );
+
+        // Failure clears the copy.
+        view.apply_session_state(&PlaybackSessionState::Failed {
+            generation: TuneGeneration::default(),
+            channel_key: channel_key.clone(),
+            failure: PlaybackSessionFailure::Pipeline(PlaybackPipelineFailure::Internal),
+        });
+        assert!(shown().is_none());
+        assert!(view.frames.held_texture().is_none());
+        assert!(!view.picture.is_visible());
+        assert!(view.status.is_visible());
+
+        // So does Stop.
+        view.apply_paintable(Some(source.upcast_ref()));
+        assert!(view.frames.hold());
+        assert!(view.stop().is_ok());
+        assert!(shown().is_none());
+        assert!(view.frames.held_texture().is_none());
+
+        // And a tune that cannot begin.
+        view.apply_paintable(Some(source.upcast_ref()));
+        assert!(view.frames.hold());
+        view.activate_channel(
+            &controller.handle(),
+            StreamSelection::new(channel_key, balun::controller::OperationGeneration::new(3)),
+            fixture_context(),
+        );
+        assert!(shown().is_none());
+        assert!(view.frames.held_texture().is_none());
+
+        // A successor that shows nothing within the bound replaces the copy
+        // with itself, or with the status page if it has not arrived.
+        view.frames.set_hold_bound(Duration::from_millis(100));
+        view.apply_paintable(Some(source.upcast_ref()));
+        assert!(view.frames.hold());
+        let stalled = late_frame::LateFrame::new();
+        view.apply_paintable(Some(stalled.upcast_ref()));
+        pump_for(&main_context, Duration::from_millis(300));
+        assert_eq!(shown().as_ref(), Some(stalled.upcast_ref()));
+        assert!(view.frames.held_texture().is_none());
+        stalled.show(&pattern(16, 9, 3));
+        assert_eq!(shown().as_ref(), Some(stalled.upcast_ref()));
+
+        view.apply_paintable(Some(source.upcast_ref()));
+        assert!(view.frames.hold());
+        pump_for(&main_context, Duration::from_millis(300));
+        assert!(shown().is_none());
+        assert!(!view.picture.is_visible());
+        assert!(view.status.is_visible());
+
+        assert!(view.shut_down().is_ok());
+        window.close();
+        controller.shutdown().expect("join the controller");
+    }
+
+    struct NoDiscovery;
+
+    impl balun::controller::DiscoveryService for NoDiscovery {
+        fn discover_local(
+            &self,
+            _: tokio_util::sync::CancellationToken,
+        ) -> balun::controller::DiscoveryFuture {
+            Box::pin(std::future::ready(Ok(Default::default())))
+        }
+
+        fn discover_exact(
+            &self,
+            _: balun::discovery::ExactDiscoveryTarget,
+            _: Option<DeviceId>,
+            _: tokio_util::sync::CancellationToken,
+        ) -> balun::controller::DiscoveryFuture {
+            Box::pin(std::future::ready(Ok(Default::default())))
+        }
+
+        fn discover_subnet(
+            &self,
+            _: balun::discovery::SubnetScanPermit,
+            _: tokio_util::sync::CancellationToken,
+        ) -> balun::controller::SubnetDiscoveryFuture {
+            Box::pin(std::future::ready(Err(
+                balun::controller::DiscoveryFailure::SubnetUnavailable,
+            )))
+        }
+    }
+
+    fn pump_for(main_context: &gtk::glib::MainContext, duration: Duration) {
+        let until = Instant::now() + duration;
+        while Instant::now() < until {
+            while main_context.pending() {
+                main_context.iteration(false);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
+    /// compile but skip this display-backed contract.
+    #[test]
+    #[ignore = "requires the isolated display supplied by scripts/test-desktop-lifecycle.sh"]
+    fn channel_steps_name_each_channel_and_tune_only_the_last() {
+        adw::init().expect("initialize libadwaita for the channel step smoke");
+        let main_context = gtk::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire default main context for the channel step smoke");
+        let controller = balun::controller::ControllerRuntime::start(NoDiscovery)
+            .expect("start a packet-free controller");
+        let handle = controller.handle();
+        // Without playback components every tune fails at once, which shows
+        // when, and for which channel, the player tuned.
+        let view = Rc::new(build(Err(
+            PlaybackInitializationError::InitializationFailed,
+        )));
+        // With no session nothing is kept, so every settled step tunes.
+        let tunings = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&tunings);
+        view.connect_channel_step_settled(move || counted.set(counted.get() + 1));
+        let idle_title = view.status.title();
+        let step = |number: usize| {
+            let guide_number = format!("{number}.1");
+            let selection = StreamSelection::new(
+                ChannelKey::new(
+                    DeviceId::new(0x105A_1232).unwrap(),
+                    GuideNumber::new(&guide_number).unwrap(),
+                ),
+                balun::controller::OperationGeneration::new(3),
+            );
+            let context = TuneContext {
+                device: "Synthetic tuner (192.0.2.44)".to_owned(),
+                channel: format!("{guide_number} Synthetic {number}"),
+            };
+            view.step_channel(&handle, selection, context);
+            assert_eq!(
+                view.playback_status.label(),
+                format!("{guide_number} Synthetic {number}"),
+                "the header names each step's channel at once"
+            );
+        };
+
+        for number in 2..12 {
+            step(number);
+            pump_for(&main_context, Duration::from_millis(90));
+            assert_eq!(tunings.get(), 0, "no step tunes while the steps continue");
+            assert_eq!(view.status.title(), idle_title);
+        }
+        pump_for(
+            &main_context,
+            CHANNEL_STEP_SETTLE + Duration::from_millis(400),
+        );
+        assert_eq!(tunings.get(), 1, "ten steps within a second tune once");
+        let failure = session_failure_copy(
+            PlaybackSessionFailure::ComponentsUnavailable,
+            &TuneContext {
+                device: "Synthetic tuner (192.0.2.44)".to_owned(),
+                channel: "11.1 Synthetic 11".to_owned(),
+            },
+        )
+        .expect("missing components have failure copy");
+        assert_eq!(view.status.title(), failure.title.as_ref());
+        assert_literal_markup(
+            view.status.description().as_deref().unwrap(),
+            &failure.description,
+        );
+        assert_eq!(
+            view.playback_status.label(),
+            failure.title.as_ref(),
+            "the header reports the tune once it starts"
+        );
+
+        // Stop drops a pending step, and the header stops naming it.
+        step(4);
+        assert!(view.stop().is_ok());
+        assert_eq!(
+            view.playback_status.label(),
+            ProgressLabels::current().stopped.as_ref()
+        );
+        pump_for(
+            &main_context,
+            CHANNEL_STEP_SETTLE + Duration::from_millis(400),
+        );
+        assert_eq!(tunings.get(), 1, "a stopped step is never tuned");
+
+        // A direct activation supersedes a pending step.
+        step(5);
+        view.activate_channel(
+            &handle,
+            StreamSelection::new(
+                ChannelKey::new(
+                    DeviceId::new(0x105A_1232).unwrap(),
+                    GuideNumber::new("6.1").unwrap(),
+                ),
+                balun::controller::OperationGeneration::new(3),
+            ),
+            fixture_context(),
+        );
+        pump_for(
+            &main_context,
+            CHANNEL_STEP_SETTLE + Duration::from_millis(400),
+        );
+        assert_eq!(tunings.get(), 1, "an activated channel replaces the step");
+        assert!(view.shut_down().is_ok());
+        drop(handle);
+        controller.shutdown().expect("join the controller");
+    }
+
+    /// Run through `scripts/test-desktop-lifecycle.sh`; ordinary unit jobs
+    /// compile but skip this display- and runtime-dependent contract.
+    #[test]
+    #[ignore = "requires the isolated display and playback runtime supplied by scripts/test-desktop-lifecycle.sh"]
+    fn a_step_back_to_the_starting_channel_presents_it_without_tuning_again() {
+        adw::init().expect("initialize libadwaita for the kept-step smoke");
+        let main_context = gtk::glib::MainContext::default();
+        let _owner = main_context
+            .acquire()
+            .expect("acquire default main context for the kept-step smoke");
+        let controller = balun::controller::ControllerRuntime::start(NoDiscovery)
+            .expect("start a packet-free controller");
+        let handle = controller.handle();
+        let runtime =
+            PlaybackRuntime::initialize().expect("initialize production playback runtime");
+        let view = Rc::new(build(Ok(runtime)));
+        let settled = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&settled);
+        view.connect_channel_step_settled(move || counted.set(counted.get() + 1));
+        let selection = |guide_number: &str| {
+            StreamSelection::new(
+                ChannelKey::new(
+                    DeviceId::new(0x105A_1232).unwrap(),
+                    GuideNumber::new(guide_number).unwrap(),
+                ),
+                balun::controller::OperationGeneration::new(3),
+            )
+        };
+        let context = |channel: &str| TuneContext {
+            device: "Synthetic tuner (192.0.2.44)".to_owned(),
+            channel: channel.to_owned(),
+        };
+        // Channel 3.1 is still starting when the steps go to 4.1 and back.
+        let session = view.session.as_ref().expect("a session with components");
+        let starting = session
+            .begin_tune(selection("3.1"))
+            .expect("begin the starting channel's tune");
+        let generation = starting.generation();
+
+        view.step_channel(&handle, selection("4.1"), context("4.1 Synthetic 4"));
+        view.step_channel(&handle, selection("3.1"), context("3.1 Synthetic 3"));
+        pump_for(
+            &main_context,
+            CHANNEL_STEP_SETTLE + Duration::from_millis(400),
+        );
+
+        assert_eq!(
+            settled.get(),
+            1,
+            "a kept channel is presented as a tuned one is"
+        );
+        assert!(
+            matches!(
+                session.state(),
+                Ok(PlaybackSessionState::Resolving { generation: kept, .. }) if kept == generation
+            ),
+            "the starting channel is kept, not tuned again: {:?}",
+            session.state()
+        );
+        drop(starting);
+        assert!(view.shut_down().is_ok());
+        drop(handle);
+        controller.shutdown().expect("join the controller");
     }
 
     /// Copy may name the device and channel (ADR-0002) but never a stream
@@ -1357,6 +1944,10 @@ mod tests {
             (
                 PlaybackPipelineFailure::Protected,
                 "Protected channel unsupported",
+            ),
+            (
+                PlaybackPipelineFailure::NoUsableMedia,
+                "No picture or sound received",
             ),
             (PlaybackPipelineFailure::Internal, "Playback failed"),
         ];

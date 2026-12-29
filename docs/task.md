@@ -1,6 +1,7 @@
 # Balun implementation backlog
 
-Last audited: 2026-09-17; see the [reassessment](archive/backlog-review-2026-09-17.md).
+Last audited: 2026-12-27; see the [burndown](backlog-review-2026-12-27.md) and the earlier
+[reassessment](archive/backlog-review-2026-09-17.md).
 
 This is the executable work ledger for v0.1.x hardening and the v0.2 roadmap,
 including the historical v0.1.0 records. Existing architecture and safety
@@ -49,13 +50,22 @@ dependency ledger, not an effort estimate.
 
 ## Current focus
 
-The 2026-09-23 holistic review filed issues #145–#188
-([list](https://github.com/jm2/balun/issues?q=is%3Aissue+created%3A2026-09-23)); its
-user-facing fixes shipped in v0.2.0 on 2026-09-25. The maintainer
-accepted the published v0.1.1 packages on Linux, macOS, and Windows (P4.1); the
-IPv6 discovery defect fixed in v0.2.0 surfaced later in review. H0 is complete. By
-maintainer direction on 2026-09-24, H1.4, the rest of H2.2, and H2.4 are deferred;
-landed slices stay. H4.3 accessibility evidence and the V2.1 timing re-take remain open.
+The [2026-12-27 burndown](backlog-review-2026-12-27.md) checks every open issue against
+`main` after v0.3.0 (2026-12-23) and orders the remaining work: release confidence
+(#177, #174), playback tests that fail visibly (#163), the rest of V2.6, V2.1 and V2.2
+for tuning and switching, V2.11 for Android, and V2.5 for deinterlacing. One packaged
+evidence session then covers H4.3, V2.1, V2.2, V2.5, V2.6, and V2.10.
+
+At 2026-12-28 that code, H3.4's refresh and H2.3's mismatch test are in pull request
+[#307](https://github.com/jm2/balun/pull/307), not yet on `main`; the plan's
+[progress section](backlog-review-2026-12-27.md#progress-at-2026-12-28) lists what each wave
+left and the open decisions. Next come the merge, the packaged evidence session
+([checklist](packaged-evidence-session.md)), and those decisions.
+
+H0 is complete. By maintainer direction on 2026-09-24, H1.4, the rest of H2.2, and H2.4
+were deferred until after P4.1; landed slices stay. P4.1 closed on 2026-10-24, so
+resuming them is the maintainer's decision. H2.1 and H2.3 resumed on 2026-12-12 for
+tag-run releases and build provenance; tag signing stays paused.
 
 P4.5 records publication of "Balun v0.1.0 Alpha" on 2026-09-05 with the
 12-artifact inventory and `SHA256SUMS.txt`. The initial tag was unsigned by
@@ -132,8 +142,10 @@ H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays pause
   builder/input identity to final artifact digests, publish verifiable
   attestations, and test mismatched source or payload rejection.
   Landed 2026-12-12: every release file has a GitHub attestation naming `release.yml`, the tag,
-  its commit, and a GitHub-hosted runner, verified as users verify it before the draft. Open:
-  native build input identity (H2.2) and an automated mismatch test.
+  its commit, and a GitHub-hosted runner, verified as users verify it before the draft.
+  Landed 2026-12-27: `scripts/test-verify-release-provenance.sh` verifies v0.3.0's committed
+  attestation offline and requires that another commit, tag, repository, or payload, or an
+  unattested file, is refused. Open: native build input identity (H2.2).
 
 - [ ] **H2.4 — Contain native archive inspection.** After [member preflight](linux-archive-snapshots.md),
   add native parser isolation and extraction/header-query budgets. Retain the
@@ -156,6 +168,8 @@ H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays pause
 - [ ] **H3.4 — Refresh the security evidence.** After relevant H0/H1/H3 fixes,
   consolidate current guarantees, threat boundaries, exceptions, and test links
   at one commit; reconcile stale security, playback, release, and support prose.
+  Landed 2026-12-27: the [review](security-review-v0.1.md) is pinned to `297baed`, with each
+  area's guarantees, boundary, accepted exceptions, and tests, and only open follow-ups.
 
 - [x] **H3.5 — Decide the native media failure boundary.** The maintainer accepted
   [in-process native-call and media-progress limits](native-media-failure-boundary.md);
@@ -180,10 +194,22 @@ H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays pause
 - [ ] **V2.1 — Instrument tune and media progress ([#63]).** After H0.2/H0.3,
   measure each tune phase and usable-media deadlines, then retake package
   first-frame, switching, and release budgets before optimization.
+  Landed 2026-12-27: tune timing records the first output of the video and audio decoders and
+  the first paint of the tune's picture; a tune whose bytes give no decoded picture, or no
+  decoded sound without video, eight seconds after its first bytes fails with its own message
+  and releases the tuner, proven against a trickling fake-device channel. Open: continuing media
+  progress, and the packaged first-frame, switch, and release budgets, re-taken in wave 4 on
+  one CONNECT or FLEX and one PRIME.
 
 - [ ] **V2.2 — Improve rapid switching and large lineups ([#63]).** After
   V2.1, coalesce activations, preserve a safe last frame, and diff lineup rows;
   prove one-stream ownership and measured responsiveness at 400-plus rows.
+  Landed 2026-12-27: the channel list applies each lineup by ChannelKey, so a one-channel change
+  in 400 rows touches one row; channel up and down move the highlight at once and tune only after
+  steps pause for 500 ms, which a fake-device test shows is one stream for ten steps; and a
+  switch holds a detached copy of the last frame until the successor's first frame, for up to
+  three seconds. Open: ten presses within a second against a PRIME with no 503, and a 400-channel
+  lineup scrolling and searching smoothly on real hardware.
 
 - [ ] **V2.3 — Decide and validate pipeline reuse ([#63]).** After V2.1 and
   H3.5, compare a reuse prototype with the baseline and retain teardown proofs;
@@ -197,10 +223,18 @@ H2.1 and H2.3 for tag-run releases and build provenance; tag signing stays pause
 - [ ] **V2.5 — Complete deinterlacing quality evidence ([#78]).** Retain the
   implemented YADIF policy and diagnostics; measure mixed fields and CPU use,
   decide remaining GPU/film work from evidence rather than an obsolete default.
+  Landed 2026-12-27: the mixed-cadence failure is traced to the upstream element, with a report
+  draft in [deinterlace-evidence.md](deinterlace-evidence.md), and the log shows when interlaced
+  video bypasses the deinterlacer. Open: filing upstream, the interlaced H.264 path on Linux
+  (a wave 4 experiment), captures, CPU use, and film cadence.
 
 - [ ] **V2.6 — Localize the interface ([#74]).** Extend the [foundation](localization.md)
   with complete interface/CLI translation, pluralization, and accessibility copy;
   verify catalog keys and long-string layouts across all supported locales.
+  Landed 2026-12-27: the channel and device sidebars, the device-search notices, CLDR plural
+  forms, `balun-discover` (its `key=value` records stay English), and the desktop and AppStream
+  metadata are translated in all 13 locales ([localization](localization.md)). The non-English
+  text is machine-written; native review and long-string layout remain for the packaged session.
 
 - [ ] **V2.7 — Prove mobile/TV prerequisites ([#64]).** After H0 and V2.1,
   validate GTK-free playback, sink/network boundaries, and each platform's
@@ -223,6 +257,10 @@ Maintainer direction on 2026-12-11: Android ships the GTK app through GTK's Andr
 
 - [ ] **V2.11 — Observe network changes on Android ([#64]).** Give Android V2.8's change
   semantics, so stale addresses expire and subnet search becomes available.
+  Landed 2026-12-27: Android polls the interface inventory once a second through V2.8's
+  debouncer, so stale addresses expire. Polling cannot see a route-only change, so the source
+  offers no readiness and subnet search stays off. Open: a route signal or an accepted gap, and a
+  device run.
 
 ## Historical v0.1.0 records
 

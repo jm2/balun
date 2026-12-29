@@ -44,6 +44,8 @@ const USER_AGENT: &str = concat!("Balun/", env!("CARGO_PKG_VERSION"));
 const READER_THREAD_NAME: &str = "balun-stream-reader";
 const FEEDER_THREAD_NAME: &str = "balun-stream-feeder";
 const FEED_QUEUE_CAPACITY: usize = 8;
+/// How often a feeder waiting for its source to reach `PLAYING` looks again.
+const PLAYING_POLL_INTERVAL: Duration = Duration::from_millis(1);
 const RUNTIME_SHUTDOWN_BOUND: Duration = Duration::from_secs(1);
 
 /// Bounded deadlines for one live stream request.
@@ -159,12 +161,14 @@ impl StreamTransport {
         };
         let started_sink = failure_sink.clone();
         let feeder_timing = timing.clone();
+        let feeder_cancellation = cancellation.clone();
         let feeder = WorkerHandle::spawn(FEEDER_THREAD_NAME, move || {
             run_feeder(
                 &source,
                 feed_receiver,
                 &started_sink,
                 feeder_timing.as_deref(),
+                &feeder_cancellation,
             );
         })?;
         let reader_cancellation = cancellation.clone();
@@ -531,16 +535,32 @@ async fn send_feed(
     }
 }
 
+/// Push the body into `appsrc`. The first buffer is pushed during the
+/// session's PAUSED hold, and its stream-started notice is what asks for
+/// PLAYING. Every later buffer waits until the source itself has reached
+/// PLAYING. On the way there the pipeline hands every element its clock
+/// before it hands out the new base time, sources last, and `appsrc` stamps
+/// a buffer pushed in between with the clock's absolute time rather than a
+/// running time. The sinks would then hold that buffer, and everything after
+/// it including the end of the stream, for as long as the machine has been up.
 fn run_feeder(
     source: &gst::Element,
     mut feed: mpsc::Receiver<FeedItem>,
     started: &FailureSink,
     timing: Option<&TransportTiming>,
+    cancellation: &CancellationToken,
 ) {
     let mut announced = false;
+    let mut running = false;
     while let Some(item) = feed.blocking_recv() {
         match item {
             FeedItem::Data(buffer) => {
+                if announced && !running {
+                    if !wait_until_playing(source, cancellation) {
+                        return;
+                    }
+                    running = true;
+                }
                 let flow = source.emit_by_name::<gst::FlowReturn>(PUSH_BUFFER_SIGNAL, &[&buffer]);
                 if flow != gst::FlowReturn::Ok {
                     return;
@@ -558,6 +578,20 @@ fn run_feeder(
                 return;
             }
         }
+    }
+}
+
+/// Wait until `source` is PLAYING, which it reaches only after the pipeline
+/// set its base time. Return `false` if the transport was cancelled first.
+fn wait_until_playing(source: &gst::Element, cancellation: &CancellationToken) -> bool {
+    loop {
+        if cancellation.is_cancelled() {
+            return false;
+        }
+        if source.current_state() == gst::State::Playing {
+            return true;
+        }
+        thread::sleep(PLAYING_POLL_INTERVAL);
     }
 }
 
@@ -585,7 +619,8 @@ mod tests {
     use crate::playback::source_policy;
     use crate::playback::test_support::{
         ConnectionTrap, FIXTURE_BYTES, FixtureStreamServer, StreamBehavior, closed_port_address,
-        fixture_response, http_response, open_ended_response_head,
+        fixture_response, http_response, open_ended_response_head, rendered_buffers,
+        require_gst_factories,
     };
 
     const PROXY_TRAP_CHILD_ENV: &str = "BALUN_PLAYBACK_PROXY_TRAP_CHILD";
@@ -610,16 +645,19 @@ mod tests {
 
     impl FeedFixture {
         /// A bare `appsrc ! fakesink` pipeline configured exactly as the
-        /// production source policy configures the accepted element.
+        /// production source policy configures the accepted element, or
+        /// `None` once [`require_gst_factories`] has skipped the test.
         fn new() -> Option<Self> {
-            gst::init().ok()?;
+            if !require_gst_factories(&["appsrc", "fakesink"]) {
+                return None;
+            }
             let pipeline = gst::Pipeline::new();
-            let source = gst::ElementFactory::make("appsrc").build().ok()?;
-            let sink = gst::ElementFactory::make("fakesink").build().ok()?;
+            let source = gst::ElementFactory::make("appsrc").build().unwrap();
+            let sink = gst::ElementFactory::make("fakesink").build().unwrap();
             assert!(source_policy::configure_and_verify(&source));
-            pipeline.add_many([&source, &sink]).ok()?;
-            source.link(&sink).ok()?;
-            let bus = pipeline.bus()?;
+            pipeline.add_many([&source, &sink]).unwrap();
+            source.link(&sink).unwrap();
+            let bus = pipeline.bus().unwrap();
             Some(Self {
                 pipeline,
                 source,
@@ -664,6 +702,35 @@ mod tests {
             }
         }
 
+        /// Wait for the first push's stream-started notice, as the session's
+        /// PAUSED hold does before it asks for PLAYING.
+        fn wait_for_stream_started(&self, timeout: Duration) {
+            let message = self
+                .bus
+                .timed_pop_filtered(
+                    gst::ClockTime::from_nseconds(timeout.as_nanos() as u64),
+                    &[
+                        gst::MessageType::Eos,
+                        gst::MessageType::Error,
+                        gst::MessageType::Application,
+                    ],
+                )
+                .expect("the first push must announce the stream within the bound");
+            let started = matches!(
+                message.view(),
+                gst::MessageView::Application(application)
+                    if application
+                        .structure()
+                        .is_some_and(|structure| structure.name() == STREAM_STARTED_MESSAGE)
+            );
+            assert!(
+                started,
+                "the stream must start before it ends or fails: {:?}",
+                self.terminal_of(&message)
+            );
+            self.started.set(self.started.get() + 1);
+        }
+
         fn terminal_of(&self, message: &gst::Message) -> Terminal {
             match message.view() {
                 gst::MessageView::Eos(_) => Terminal::Eos,
@@ -698,11 +765,22 @@ mod tests {
             transport.join(Instant::now() + Duration::from_secs(5))
         }
 
-        fn rendered_buffers(&self) -> u64 {
+        /// Hold every buffer at the sink's pad and set PLAYING, so the live
+        /// `appsrc` can release nothing downstream while the feeder, past its
+        /// first push, keeps filling it.
+        fn play_with_blocked_sink(&self) {
             self.sink
-                .property::<gst::Structure>("stats")
-                .get::<u64>("rendered")
-                .unwrap_or(0)
+                .static_pad("sink")
+                .expect("fakesink has a sink pad")
+                .add_probe(gst::PadProbeType::BLOCK_DOWNSTREAM, |_, _| {
+                    gst::PadProbeReturn::Ok
+                })
+                .expect("block the sink pad");
+            self.pipeline.set_state(gst::State::Playing).unwrap();
+        }
+
+        fn rendered_buffers(&self) -> u64 {
+            rendered_buffers(&self.sink)
         }
     }
 
@@ -1075,6 +1153,148 @@ mod tests {
         );
     }
 
+    /// Regression for the finite-stream hang (#306). `PAUSED` to `PLAYING`
+    /// hands every element the pipeline clock before it hands out the new
+    /// base time, sources last. A buffer pushed into `appsrc` in that window
+    /// is stamped with the clock's absolute time instead of a running time,
+    /// so the sinks wait (in effect forever) to present it. The bus sync
+    /// handler holds that window open deterministically: `NEW_CLOCK` is
+    /// posted on the transitioning thread after the clock is distributed and
+    /// before any base time is. Every buffer leaving `appsrc` must still carry
+    /// an arrival time no later than the running time at which it leaves.
+    #[test]
+    fn pushes_wait_out_the_clock_distribution_window_of_the_paused_hold() {
+        let Some(fixture) = FeedFixture::new() else {
+            return;
+        };
+        let server = FixtureStreamServer::start(
+            open_ended_response_head(),
+            StreamBehavior::Repeat(FIXTURE_BYTES.to_vec()),
+        );
+        let stamps = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let probe_stamps = Arc::clone(&stamps);
+        fixture
+            .source
+            .static_pad("src")
+            .expect("appsrc has a source pad")
+            .add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+                if let (Some(buffer), Some(source)) = (info.buffer(), pad.parent_element())
+                    && let Some(clock) = source.clock()
+                    && let Some(base_time) = source.base_time()
+                {
+                    let running_time = clock.time().saturating_sub(base_time);
+                    let stamp = buffer.dts().or_else(|| buffer.pts());
+                    probe_stamps.lock().unwrap().push((stamp, running_time));
+                }
+                gst::PadProbeReturn::Ok
+            })
+            .expect("observe buffers leaving appsrc");
+        fixture.bus.set_sync_handler(|_, message| {
+            if matches!(message.view(), gst::MessageView::NewClock(_)) {
+                thread::sleep(Duration::from_millis(300));
+            }
+            gst::BusSyncReply::Pass
+        });
+
+        fixture.pipeline.set_state(gst::State::Paused).unwrap();
+        let transport = fixture.start(handoff(&server.stream_url()), TransportConfig::PRODUCTION);
+        fixture.wait_for_stream_started(Duration::from_secs(5));
+        // The open window lets an unrestricted feeder push several buffers.
+        fixture.pipeline.set_state(gst::State::Playing).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while stamps.lock().unwrap().len() < 16 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(fixture.stop(transport), Ok(()));
+
+        let stamps = stamps.lock().unwrap();
+        assert!(stamps.len() >= 16, "{stamps:?}");
+        let slack = gst::ClockTime::from_mseconds(500);
+        for (stamp, running_time) in stamps.iter() {
+            let stamp = stamp.expect("every live buffer leaves appsrc with an arrival time");
+            assert!(
+                stamp <= *running_time + slack,
+                "a buffer left appsrc stamped {stamp} at running time {running_time}"
+            );
+        }
+    }
+
+    /// After its first push the feeder holds every later buffer until
+    /// `appsrc` plays, and a tune stopped during the PAUSED hold still
+    /// releases it: cancellation ends the wait, so the transport joins.
+    #[test]
+    fn a_tune_stopped_during_the_paused_hold_releases_the_waiting_feeder() {
+        let Some(fixture) = FeedFixture::new() else {
+            return;
+        };
+        let server = FixtureStreamServer::start(
+            open_ended_response_head(),
+            StreamBehavior::Repeat(FIXTURE_BYTES.to_vec()),
+        );
+        fixture.pipeline.set_state(gst::State::Paused).unwrap();
+        let transport = fixture.start(handoff(&server.stream_url()), TransportConfig::PRODUCTION);
+        fixture.wait_for_stream_started(Duration::from_secs(5));
+
+        // The endless body keeps the reader supplying chunks, but only the
+        // first may reach the paused source.
+        thread::sleep(Duration::from_millis(200));
+        let queued = fixture.source.property::<u64>("current-level-bytes");
+        assert!(
+            (1..=MAX_PUSH_BYTES as u64).contains(&queued),
+            "only the first push may reach the paused source: {queued} bytes queued"
+        );
+        let stopped_at = Instant::now();
+        assert_eq!(fixture.stop(transport), Ok(()));
+        assert!(stopped_at.elapsed() < Duration::from_secs(4));
+        assert!(server.client_disconnected_within(Duration::from_secs(3)));
+    }
+
+    /// The user-visible face of the same window: a finite body whose tail
+    /// arrives while the pipeline distributes its clock must still end. A
+    /// sink that synchronizes to the clock never reached the end before.
+    /// The tail is sent only once the clock is being distributed, after the
+    /// head was pushed, so the two always reach the sink as separate buffers.
+    #[test]
+    fn a_finite_body_whose_tail_arrives_during_clock_distribution_still_ends() {
+        let Some(fixture) = FeedFixture::new() else {
+            return;
+        };
+        fixture.sink.set_property("sync", true);
+        let (head, tail) = FIXTURE_BYTES.split_at(4 * 188);
+        let (send_tail, tail_signal) = std::sync::mpsc::channel();
+        let server = FixtureStreamServer::start(
+            http_response(
+                "200 OK",
+                &[
+                    ("Content-Type", "video/mpeg".to_owned()),
+                    ("Content-Length", FIXTURE_BYTES.len().to_string()),
+                ],
+                head,
+            ),
+            StreamBehavior::TailOnSignal(tail_signal, tail.to_vec()),
+        );
+        fixture.bus.set_sync_handler(move |_, message| {
+            if matches!(message.view(), gst::MessageView::NewClock(_)) {
+                // The tail arrives while this distribution is held up.
+                let _ = send_tail.send(());
+                thread::sleep(Duration::from_millis(400));
+            }
+            gst::BusSyncReply::Pass
+        });
+
+        fixture.pipeline.set_state(gst::State::Paused).unwrap();
+        let transport = fixture.start(handoff(&server.stream_url()), TransportConfig::PRODUCTION);
+        fixture.wait_for_stream_started(Duration::from_secs(5));
+        fixture.pipeline.set_state(gst::State::Playing).unwrap();
+        assert_eq!(fixture.wait_terminal(Duration::from_secs(5)), Terminal::Eos);
+        assert!(
+            fixture.rendered_buffers() >= 2,
+            "the head and the tail must both reach the synchronized sink"
+        );
+        assert!(server.request(Duration::from_secs(3)).is_some());
+        assert_eq!(fixture.stop(transport), Ok(()));
+    }
+
     #[test]
     fn queue_growth_is_bounded_and_teardown_unblocks_a_blocked_push() {
         let Some(fixture) = FeedFixture::new() else {
@@ -1084,9 +1304,10 @@ mod tests {
             open_ended_response_head(),
             StreamBehavior::Repeat(vec![0x47_u8; 32 * 1_024]),
         );
-        // A live appsrc under a paused sink accepts nothing downstream, so the
-        // feeder must block on the byte limit instead of growing memory.
-        fixture.pipeline.set_state(gst::State::Paused).unwrap();
+        // A live appsrc whose sink holds every buffer releases nothing
+        // downstream, so the feeder must block on the byte limit instead of
+        // growing memory.
+        fixture.play_with_blocked_sink();
         let generous = TransportConfig::new(
             Duration::from_secs(5),
             Duration::from_secs(5),
@@ -1160,7 +1381,7 @@ mod tests {
             open_ended_response_head(),
             StreamBehavior::Repeat(vec![0x47_u8; 8 * 1_024 * 1_024]),
         );
-        fixture.pipeline.set_state(gst::State::Paused).unwrap();
+        fixture.play_with_blocked_sink();
         let generous = TransportConfig::new(
             Duration::from_secs(5),
             Duration::from_secs(5),

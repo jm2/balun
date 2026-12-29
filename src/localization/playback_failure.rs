@@ -69,6 +69,15 @@ fn pipeline_in(
                 device = device
             ),
         ),
+        PlaybackPipelineFailure::NoUsableMedia => (
+            rust_i18n::t!("failure.no_media_title", locale = locale),
+            rust_i18n::t!(
+                "failure.no_media_description",
+                locale = locale,
+                channel = channel,
+                device = device
+            ),
+        ),
         PlaybackPipelineFailure::Internal => (
             rust_i18n::t!("failure.internal_title", locale = locale),
             rust_i18n::t!(

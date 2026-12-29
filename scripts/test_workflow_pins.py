@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rejection paths of check_workflow_pins.py, the repository's own workflows,
+"""Rejection paths of check_workflow_pins.py, the repository's own workflows and local actions,
 and release.yml's Android signing step with a stand-in for apksigner."""
 
 import os
@@ -83,6 +83,65 @@ class WorkflowPinsTests(unittest.TestCase):
         found, count = policy.check()
         self.assertEqual(found, [])
         self.assertGreater(count, 0)
+
+    def test_the_repository_local_actions_pass(self):
+        found, count = policy.check_actions()
+        self.assertEqual(found, [])
+        self.assertGreater(count, 0)
+
+
+def composite(*steps):
+    """A local composite action running STEPS."""
+    return {"name": "a", "runs": {"using": "composite", "steps": list(steps)}}
+
+
+class LocalActionPinsTests(unittest.TestCase):
+    def assert_refused(self, parsed, reason):
+        found = policy.action_problems("a/action.yml", parsed)
+        self.assertTrue(any(reason in line for line in found), found)
+
+    def test_pinned_composite_steps_pass(self):
+        parsed = composite(checkout(**{"persist-credentials": False}),
+                           {"uses": f"msys2/setup-msys2@{SHA}", "with": {"update": True}},
+                           {"uses": "./.github/actions/other"},
+                           {"run": "true", "shell": "bash"})
+        self.assertEqual(policy.action_problems("a/action.yml", parsed), [])
+
+    def test_a_composite_step_must_be_pinned_and_drop_its_token(self):
+        for uses in ("msys2/setup-msys2@v2", f"msys2/setup-msys2@{SHA[:12]}",
+                     f"docker://alpine@sha256:{'1' * 64}"):
+            with self.subTest(uses=uses):
+                self.assert_refused(composite({"uses": uses}), "not pinned to a full commit")
+        self.assert_refused(composite(checkout()), "persist-credentials: false")
+
+    def test_only_composite_actions_are_allowed(self):
+        for runs in ({"using": "node24", "main": "index.js"},
+                     {"using": "docker", "image": "docker://alpine:latest"}, None):
+            with self.subTest(runs=runs):
+                self.assert_refused({"name": "a", "runs": runs}, "not a composite action")
+        for parsed in (None, [], {"name": "a"}):
+            with self.subTest(parsed=parsed):
+                self.assert_refused(parsed, "not a composite action")
+        for steps in (None, [], "run: true"):
+            with self.subTest(steps=steps):
+                self.assert_refused({"runs": {"using": "composite", "steps": steps}}, "no steps")
+
+    def test_every_local_action_file_is_read(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            self.assertEqual(policy.check_actions(directory), ([], 0))
+            for name, text in (("good/action.yml", f"runs:\n  using: composite\n  steps:\n"
+                                                   f"    - uses: o/r@{SHA}\n"),
+                               ("bad/action.yaml", "runs:\n  using: composite\n  steps:\n"
+                                                   "    - uses: o/r@main\n"),
+                               ("broken/action.yml", "runs: [\n")):
+                (directory / name).parent.mkdir(parents=True)
+                (directory / name).write_text(text, encoding="utf-8")
+            found, count = policy.check_actions(directory)
+            self.assertEqual(count, 3)
+            self.assertEqual(len(found), 2, found)
+            for start in ("bad/action.yaml: step 1: o/r@main", "broken/action.yml: not YAML"):
+                self.assertTrue(any(line.startswith(start) for line in found), found)
 
 
 def run_script(text, name):

@@ -7,9 +7,10 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use balun::controller::{
-    ApplicationSnapshot, DeviceSummary, DiscoveryFailure, DiscoveryKind, DiscoveryStatus,
-    NetworkChangeSummary, OperationGeneration,
+    ApplicationSnapshot, DeviceSummary, DiscoveryKind, DiscoveryStatus, NetworkChangeSummary,
+    OperationGeneration,
 };
+use balun::localization::device_sidebar::{self, DeviceSidebarLabels};
 use balun::localization::subnet_search::{self, SubnetEntryLabels};
 
 use super::objects::DeviceRowObject;
@@ -237,7 +238,7 @@ impl DeviceSidebar {
         if self.network_sequence.replace(network.sequence()) != network.sequence()
             && let Some(title) = network_change_banner_title(network)
         {
-            self.reveal_banner(title);
+            self.reveal_banner(&title);
         }
         self.spinner.set_visible(show_status && refreshing);
         self.spinner.set_spinning(show_status && refreshing);
@@ -284,6 +285,7 @@ fn reconcile_rows(
 /// Build the device pane without starting discovery or any other network work.
 #[must_use]
 pub(crate) fn build() -> DeviceSidebar {
+    let labels = DeviceSidebarLabels::current();
     let store = gtk::gio::ListStore::new::<DeviceRowObject>();
     let selection = gtk::SingleSelection::new(Some(store.clone()));
     selection.set_autoselect(false);
@@ -300,7 +302,7 @@ pub(crate) fn build() -> DeviceSidebar {
         .accessible_role(gtk::AccessibleRole::List)
         .vexpand(true)
         .build();
-    list.update_property(&[gtk::accessible::Property::Label("HDHomeRun devices")]);
+    list.update_property(&[gtk::accessible::Property::Label(&labels.devices)]);
     list.add_controller(context_shortcut(&list, &bound_rows, &device_context));
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&list)
@@ -313,13 +315,12 @@ pub(crate) fn build() -> DeviceSidebar {
         .visible(false)
         .accessible_role(gtk::AccessibleRole::ProgressBar)
         .build();
-    spinner.update_property(&[gtk::accessible::Property::Label("Discovering devices")]);
+    spinner.update_property(&[gtk::accessible::Property::Label(&labels.discovering)]);
+    let idle = discovery_presentation(DiscoveryKind::Local, DiscoveryStatus::Idle, 0);
     let status = adw::StatusPage::builder()
-        .icon_name("network-wired-symbolic")
-        .title("No HDHomeRun devices")
-        .description(description_markup(
-            "Choose Refresh to search your local network.",
-        ))
+        .icon_name(idle.icon_name)
+        .title(&*idle.title)
+        .description(description_markup(&idle.description))
         .child(&spinner)
         .vexpand(true)
         .build();
@@ -353,22 +354,21 @@ pub(crate) fn build() -> DeviceSidebar {
         .update_property(&[gtk::accessible::Property::Label(&subnet_labels.button)]);
     let refresh_button = gtk::Button::builder()
         .icon_name("view-refresh-symbolic")
-        .tooltip_text("Refresh devices (F5)")
+        .tooltip_text(&*labels.refresh_tooltip)
         .css_classes(["flat"])
         .build();
     refresh_button.update_property(&[
-        gtk::accessible::Property::Label("Refresh devices"),
+        gtk::accessible::Property::Label(&labels.refresh),
         gtk::accessible::Property::KeyShortcuts("F5 Control+r"),
     ]);
     let cancel_discovery_button = gtk::Button::builder()
         .icon_name("process-stop-symbolic")
-        .tooltip_text("Stop device discovery")
+        .tooltip_text(&*labels.stop)
         .css_classes(["flat"])
         .sensitive(false)
         .visible(false)
         .build();
-    cancel_discovery_button
-        .update_property(&[gtk::accessible::Property::Label("Stop device discovery")]);
+    cancel_discovery_button.update_property(&[gtk::accessible::Property::Label(&labels.stop)]);
     let discovery_actions = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     discovery_actions.append(&exact_discovery_button);
     discovery_actions.append(&subnet_search_button);
@@ -654,18 +654,13 @@ fn present_device_row(list_item: &gtk::ListItem) {
     let subtitle_text = model_row.subtitle();
     icon.set_icon_name(Some("network-server-symbolic"));
     icon.set_visible(true);
-    icon.set_tooltip_text(Some("HDHomeRun device"));
+    icon.set_tooltip_text(Some(&DeviceSidebarLabels::current().device));
     title.set_text(&title_text);
     title.set_visible(true);
     subtitle.set_text(&subtitle_text);
     subtitle.set_visible(!subtitle_text.is_empty());
     row.set_tooltip_text(Some(&format!("{title_text}\n{subtitle_text}")));
-    let label = if subtitle_text.is_empty() {
-        title_text.clone()
-    } else {
-        format!("{title_text}, {subtitle_text}")
-    };
-    list_item.set_accessible_label(&label);
+    list_item.set_accessible_label(&device_sidebar::row_label(&title_text, &subtitle_text));
     list_item.set_selectable(true);
     list_item.set_activatable(true);
 }
@@ -792,48 +787,13 @@ fn terminal_banner_title(
     if !has_device_rows {
         return None;
     }
-    if kind == DiscoveryKind::Subnet || matches!(status, DiscoveryStatus::Incomplete(_)) {
-        return subnet_search::banner(status);
-    }
-
-    let title = match (kind, status) {
-        (DiscoveryKind::Exact, DiscoveryStatus::Ready) => Some("HDHomeRun device reply received."),
-        (DiscoveryKind::Exact, DiscoveryStatus::NoResponse) => {
-            Some("No valid HDHomeRun reply was received.")
-        }
-        (
-            DiscoveryKind::Exact,
-            DiscoveryStatus::Failed(DiscoveryFailure::ExactTargetLimitReached),
-        ) => Some("Device address limit reached for this session."),
-        (DiscoveryKind::Exact, DiscoveryStatus::Failed(_)) => {
-            Some("Exact-address device search failed.")
-        }
-        (DiscoveryKind::Local, DiscoveryStatus::NoResponse) => {
-            Some("No valid HDHomeRun replies were received.")
-        }
-        (DiscoveryKind::Local, DiscoveryStatus::Failed(_)) => {
-            Some("Local device discovery failed.")
-        }
-        (_, DiscoveryStatus::Idle | DiscoveryStatus::Refreshing | DiscoveryStatus::Ready)
-        | (DiscoveryKind::Subnet, _)
-        | (_, DiscoveryStatus::Incomplete(_)) => None,
-    };
-    title.map(Cow::Borrowed)
+    device_sidebar::discovery_banner(kind, status)
 }
 
 /// A brief notice for the snapshot that reconciled a network change, shown
 /// only when it retired evidence. The summary carries counts and nothing else.
-fn network_change_banner_title(network: NetworkChangeSummary) -> Option<&'static str> {
-    if network.sequence() == 0 {
-        return None;
-    }
-    if network.removed_devices() > 0 {
-        Some("Network changed; devices that lost every address were removed.")
-    } else if network.expired_locators() > 0 {
-        Some("Network changed; stale device addresses were dropped.")
-    } else {
-        None
-    }
+fn network_change_banner_title(network: NetworkChangeSummary) -> Option<Cow<'static, str>> {
+    device_sidebar::network_change_banner(network)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -920,95 +880,20 @@ fn discovery_presentation(
     if kind == DiscoveryKind::Subnet || matches!(status, DiscoveryStatus::Incomplete(_)) {
         return subnet_presentation(status);
     }
-    let fixed = |icon_name, title, description| DiscoveryPresentation {
-        icon_name,
-        title: Cow::Borrowed(title),
-        description: Cow::Borrowed(description),
-    };
-    match (kind, status) {
-        (DiscoveryKind::Exact, DiscoveryStatus::Idle) => fixed(
-            "process-stop-symbolic",
-            "Device search stopped",
-            "No exact-address discovery request is running.",
-        ),
-        (DiscoveryKind::Exact, DiscoveryStatus::Refreshing) => fixed(
-            "network-transmit-receive-symbolic",
-            "Finding HDHomeRun device",
-            "Waiting for a reply from the entered address.",
-        ),
-        (DiscoveryKind::Exact, DiscoveryStatus::Ready) => fixed(
-            "network-wired-symbolic",
-            "Device reply received",
-            "The exact-address discovery request completed.",
-        ),
-        (DiscoveryKind::Exact, DiscoveryStatus::NoResponse) => fixed(
-            "network-offline-symbolic",
-            "No valid HDHomeRun reply received",
-            "Check that the entered address is reachable, then try again.",
-        ),
-        (DiscoveryKind::Local, DiscoveryStatus::Refreshing) => fixed(
-            "network-transmit-receive-symbolic",
-            "Searching for HDHomeRun devices",
-            "Waiting for replies from this local network.",
-        ),
-        (DiscoveryKind::Local, DiscoveryStatus::Ready) => fixed(
-            "network-offline-symbolic",
-            "No HDHomeRun devices found",
-            if issue_count == 0 {
-                "Check that a tuner is reachable, then refresh again."
-            } else {
-                "No usable tuner was found; one or more replies were ignored."
-            },
-        ),
-        (DiscoveryKind::Local, DiscoveryStatus::NoResponse) => fixed(
-            "network-offline-symbolic",
-            "No valid HDHomeRun replies received",
-            "Check that a tuner is reachable, then refresh again.",
-        ),
-        (kind, DiscoveryStatus::Failed(failure)) => fixed(
-            "dialog-error-symbolic",
-            match kind {
-                DiscoveryKind::Exact => "Device search failed",
-                DiscoveryKind::Local | DiscoveryKind::Subnet => "Device discovery failed",
-            },
-            discovery_failure_description(kind, failure),
-        ),
+    let (title, description) = device_sidebar::discovery_status(kind, status, issue_count);
+    let icon_name = match (kind, status) {
+        (DiscoveryKind::Exact, DiscoveryStatus::Idle) => "process-stop-symbolic",
+        (_, DiscoveryStatus::Refreshing) => "network-transmit-receive-symbolic",
+        (DiscoveryKind::Exact, DiscoveryStatus::Ready) => "network-wired-symbolic",
+        (_, DiscoveryStatus::Ready | DiscoveryStatus::NoResponse) => "network-offline-symbolic",
+        (_, DiscoveryStatus::Failed(_)) => "dialog-error-symbolic",
         // Local idle, and the subnet states handled above.
-        _ => fixed(
-            "network-wired-symbolic",
-            "No HDHomeRun devices",
-            "Choose Refresh to search your local network.",
-        ),
-    }
-}
-
-fn discovery_failure_description(kind: DiscoveryKind, failure: DiscoveryFailure) -> &'static str {
-    match (kind, failure) {
-        (DiscoveryKind::Local, DiscoveryFailure::InterfaceEnumeration) => {
-            "Balun could not inspect this computer's network interfaces."
-        }
-        (DiscoveryKind::Exact, DiscoveryFailure::InterfaceEnumeration) => {
-            "The exact-address device search could not be completed."
-        }
-        (DiscoveryKind::Local, DiscoveryFailure::Network) => {
-            "The local discovery scan could not be completed."
-        }
-        (DiscoveryKind::Exact, DiscoveryFailure::Network) => {
-            "The exact-address discovery request could not be completed."
-        }
-        (_, DiscoveryFailure::ExactTargetLimitReached) => {
-            "This session has reached its limit for distinct device addresses."
-        }
-        // Subnet failures have their own translated copy; these never reach
-        // a local or exact operation.
-        (
-            _,
-            DiscoveryFailure::Internal
-            | DiscoveryFailure::SubnetUnavailable
-            | DiscoveryFailure::SubnetConfirmationStale
-            | DiscoveryFailure::NetworkChanged,
-        )
-        | (DiscoveryKind::Subnet, _) => "Device discovery stopped because of an internal error.",
+        _ => "network-wired-symbolic",
+    };
+    DiscoveryPresentation {
+        icon_name,
+        title,
+        description,
     }
 }
 
@@ -1033,6 +918,7 @@ impl Drop for SnapshotApplicationGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use balun::controller::DiscoveryFailure;
 
     #[test]
     fn successful_replies_are_announced_once_and_other_outcomes_persist() {
@@ -1105,38 +991,12 @@ mod tests {
             None
         );
         assert_eq!(
-            network_change_banner_title(NetworkChangeSummary::new(2, 0, 3)),
+            network_change_banner_title(NetworkChangeSummary::new(2, 0, 3)).as_deref(),
             Some("Network changed; stale device addresses were dropped.")
         );
         assert_eq!(
-            network_change_banner_title(NetworkChangeSummary::new(3, 1, 3)),
+            network_change_banner_title(NetworkChangeSummary::new(3, 1, 3)).as_deref(),
             Some("Network changed; devices that lost every address were removed.")
-        );
-    }
-
-    #[test]
-    fn discovery_failures_map_to_bounded_user_facing_copy() {
-        assert_eq!(
-            discovery_failure_description(
-                DiscoveryKind::Local,
-                DiscoveryFailure::InterfaceEnumeration
-            ),
-            "Balun could not inspect this computer's network interfaces."
-        );
-        assert_eq!(
-            discovery_failure_description(DiscoveryKind::Local, DiscoveryFailure::Network),
-            "The local discovery scan could not be completed."
-        );
-        assert_eq!(
-            discovery_failure_description(DiscoveryKind::Local, DiscoveryFailure::Internal),
-            "Device discovery stopped because of an internal error."
-        );
-        assert_eq!(
-            discovery_failure_description(
-                DiscoveryKind::Exact,
-                DiscoveryFailure::ExactTargetLimitReached
-            ),
-            "This session has reached its limit for distinct device addresses."
         );
     }
 
@@ -1404,10 +1264,6 @@ mod tests {
             ),
             BannerChange::Announce(&done)
         );
-        assert_eq!(
-            discovery_failure_description(DiscoveryKind::Subnet, DiscoveryFailure::Network),
-            "Device discovery stopped because of an internal error."
-        );
     }
 
     #[test]
@@ -1500,18 +1356,74 @@ mod tests {
 
     #[test]
     fn device_row_accessible_label_formatting() {
-        let format_label = |title: &str, subtitle: &str| {
-            if subtitle.is_empty() {
-                title.to_string()
-            } else {
-                format!("{title}, {subtitle}")
-            }
-        };
-
         assert_eq!(
-            format_label("HDHomeRun CONNECT", "10800000"),
+            device_sidebar::row_label("HDHomeRun CONNECT", "10800000"),
             "HDHomeRun CONNECT, 10800000"
         );
-        assert_eq!(format_label("HDHomeRun PRIME", ""), "HDHomeRun PRIME");
+        assert_eq!(
+            device_sidebar::row_label("HDHomeRun PRIME", ""),
+            "HDHomeRun PRIME"
+        );
+    }
+
+    #[test]
+    fn discovery_pages_keep_their_icons() {
+        for (kind, status, icon) in [
+            (
+                DiscoveryKind::Exact,
+                DiscoveryStatus::Idle,
+                "process-stop-symbolic",
+            ),
+            (
+                DiscoveryKind::Exact,
+                DiscoveryStatus::Refreshing,
+                "network-transmit-receive-symbolic",
+            ),
+            (
+                DiscoveryKind::Exact,
+                DiscoveryStatus::Ready,
+                "network-wired-symbolic",
+            ),
+            (
+                DiscoveryKind::Exact,
+                DiscoveryStatus::NoResponse,
+                "network-offline-symbolic",
+            ),
+            (
+                DiscoveryKind::Local,
+                DiscoveryStatus::Refreshing,
+                "network-transmit-receive-symbolic",
+            ),
+            (
+                DiscoveryKind::Local,
+                DiscoveryStatus::Ready,
+                "network-offline-symbolic",
+            ),
+            (
+                DiscoveryKind::Local,
+                DiscoveryStatus::NoResponse,
+                "network-offline-symbolic",
+            ),
+            (
+                DiscoveryKind::Local,
+                DiscoveryStatus::Failed(DiscoveryFailure::Network),
+                "dialog-error-symbolic",
+            ),
+            (
+                DiscoveryKind::Local,
+                DiscoveryStatus::Idle,
+                "network-wired-symbolic",
+            ),
+        ] {
+            assert_eq!(
+                discovery_presentation(kind, status, 0).icon_name,
+                icon,
+                "{kind:?} {status:?}"
+            );
+        }
+        assert_eq!(
+            discovery_presentation(DiscoveryKind::Local, DiscoveryStatus::Idle, 0).title,
+            "No HDHomeRun devices"
+        );
     }
 }

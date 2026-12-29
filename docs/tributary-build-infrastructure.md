@@ -144,7 +144,7 @@ pixbuf loaders and helper executables; the shared component gate detects tree ch
 during inspection. Validation repeats after signing, after the runtime probe, and on
 the reopened DMG. The probe uses the system `sandbox-exec` tool to deny reads from the
 build's Homebrew prefix and both standard Homebrew roots. See the
-[H0.4 evidence and system-path policy](security-review-v0.1.md#2026-09-17-macos-native-closure-h04).
+[H0.4 evidence and system-path policy](security-review-v0.1.md#macos-native-closure-h04).
 
 The packaged macOS launcher asks the signed `Balun-bin` to derive its canonical
 install-key hash, so an ordinary app launch does not execute Perl. Perl remains
@@ -171,7 +171,7 @@ only the separate release compiler in `build-aux/release-toolchain`.
 | `data/io.github.tributary.Tributary.desktop` | Landed as `data/io.github.jm2.Balun.desktop` with Balun's identity, categories, and keywords; no MIME associations because Balun opens no files. |
 | `data/io.github.tributary.Tributary.metainfo.xml` | Landed as `data/io.github.jm2.Balun.metainfo.xml` with the v0.1 release and sanitized application screenshot. |
 | `data/icons/hicolor/*`, `data/tributary.iconset/`, `data/tributary.ico` | Landed as `data/icons/hicolor/*` (plus scalable and symbolic SVG sources), `data/balun.iconset/`, and `data/balun.ico`, all rendered from one SVG. |
-| `flatpak/io.github.tributary.Tributary.yml` | Landed as `io.github.jm2.Balun.yml`: GNOME 50 runtime, the six reviewed permissions, broadcast decoders from the runtime's codecs-extra extension, build-time and installed-bundle probes of the seven structural factories, desktop/metainfo/icon installation, and the app-payload gate; CI builds x86_64 and the release-candidate workflow builds x86_64 and aarch64 |
+| `flatpak/io.github.tributary.Tributary.yml` | Landed as `io.github.jm2.Balun.yml`: GNOME 50 runtime, the six reviewed permissions, broadcast decoders from the runtime's codecs-extra extension, build-time and installed-bundle probes of the seven structural factories, desktop/metainfo/icon installation, and the app-payload gate; CI builds x86_64, and `package.yml` (release and weekly canary) builds x86_64 and aarch64 in CI's pinned image and also probes the installed bundle, with `codecs-extra`, for the broadcast decoders |
 | `flatpak/test-permissions.sh` | Landed first against a synthetic manifest so the permission contract is reviewable before packaging |
 | `flatpak/validate-permissions.sh` | Adapted to Balun's exact permission allowlist and invoked against the real manifest before bundle construction |
 | `inno/tributary.iss` | Landed as `build-aux/inno/balun.iss`: a deterministic UUID version 5 application GUID, `bin\balun.exe` shortcut and uninstall targets, exact x64/ARM64 architecture selection, a numeric `VersionInfoVersion` beside the textual package version, and the product, description, and copyright fields reopened after compiling |

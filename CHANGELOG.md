@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Network-change detection on Android: Balun checks the device's network addresses once a second,
+  and tuner addresses found through one that is gone expire. Subnet search stays unavailable there.
+- Channel up and down: the arrows in the channel header, or `Ctrl+Page Up` and `Ctrl+Page Down`
+  (`⌘` on macOS), step through the channel list. A quick run of presses tunes only the channel you
+  stop on, so it no longer uses up the tuner's streams on the way.
+
+### Changed
+
+- The playback log says when interlaced video reaches the screen without deinterlacing, as
+  hardware-decoded H.264 on Linux can.
+- The channel and device lists, their status pages, and the device-search notices are
+  translated into all thirteen languages, and counts such as tuners and addresses use each
+  language's plural forms. The new translations still need review by native speakers.
+- `balun-discover` help and messages, and Balun's app-menu entry and software-center listing, are
+  translated into all thirteen languages; the tool's report lines stay English for scripts.
+- A changed channel lineup updates only the channels that changed, so a long channel list keeps
+  its scroll position and highlighted channel.
+- Switching channels keeps the previous channel's last picture on screen until the next channel
+  shows its first frame, instead of going blank, for up to three seconds.
+- A channel that sends data but no picture or sound within eight seconds now stops with a
+  message and frees the tuner, instead of staying on "Connecting". The new message's
+  translations still need review by native speakers.
+- Each release checks that the Debian, RPM, and Arch packages, installed on a clean system, and the
+  Flatpak bring MPEG-2, H.264, AC-3, and AAC decoders, and that the MPEG-2 decoders play a test
+  stream.
+
+### Fixed
+
+- Playback no longer sometimes freezes a moment after it starts. The freeze also kept a stream
+  that then ended from being reported as unavailable.
+
 ## [0.3.0] — 2026-12-23
 
 ### Added

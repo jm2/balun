@@ -4,8 +4,9 @@ H2.2 is deferred by maintainer direction (2026-09-24); these landed slices stay.
 Current pins cover the **starting job-container images**,
 YAML lint dependencies, and Rust selection in rustup-based candidate jobs.
 They do not freeze the full build environment or claim reproducible artifacts.
-New signing and provenance work remains paused
-by maintainer direction.
+Tag signing remains paused by maintainer direction; release provenance (H2.1 and
+H2.3) resumed on 2026-12-12 and is described in the
+[security review](security-review-v0.1.md#release-source-and-provenance-h21-h23).
 
 ## Container inventory and enforcement
 
@@ -17,16 +18,22 @@ starting image. The multi-platform index retains the required architecture choic
 
 | Image tag | Jobs | Required Linux architectures |
 | --- | --- | --- |
-| `ghcr.io/flathub-infra/flatpak-github-actions:gnome-50` | CI Flatpak | amd64 |
-| `fedora:44` | CI MSRV/desktop; release RPM | amd64, arm64 |
-| `debian:sid` | Release Debian | amd64, arm64 |
-| `archlinux:base-devel` | Release Arch | amd64 |
+| `ghcr.io/flathub-infra/flatpak-github-actions:gnome-50` | CI Flatpak; package Flatpak | amd64, arm64 |
+| `fedora:44` | CI MSRV/desktop; package RPM and its decoder probe | amd64, arm64 |
+| `debian:sid` | Package Debian and its decoder probe | amd64, arm64 |
+| `archlinux:base-devel` | Package Arch and its decoder probe | amd64 |
+
+The package jobs are in `package.yml`, which the release and the weekly canary both run. Each
+decoder probe starts a fresh container from its build job's image, so it installs the package onto
+the same reviewed starting point.
 
 The initial pins were resolved from those existing tags on 2026-09-18 UTC.
 The raw index bytes were hashed, retrieved again by digest, and the required
 platform manifests were fetched and checked against the index's digest entries.
 This verifies registry content identity and availability at observation time;
-it is not a signature or publisher-identity check.
+it is not a signature or publisher-identity check. On 2026-12-27 the Flatpak
+image's pinned index was read again: it lists an amd64 and an arm64 manifest,
+and the package Flatpak's arm runner uses the arm64 one.
 
 The lint job runs `scripts/check_builder_images.py` using the same PyYAML
 installation as yamllint. It scans every workflow's job containers, accepts both
@@ -70,7 +77,7 @@ a pinned object, the job fails; it must not fall back to the mutable tag.
 ## Release compiler selection
 
 [`release-toolchain/rust-toolchain.toml`](../build-aux/release-toolchain/rust-toolchain.toml)
-records Rust `1.98.1` for the five rustup-based release jobs: discovery diagnostics,
+records one exact Rust release for the five rustup-based release jobs: discovery diagnostics,
 macOS, Windows, Debian, and RPM. The Android workflow reads the same manifest, but the checker
 does not cover it yet. Their pinned action receives that literal release,
 so a new `stable` release does not silently change those compilers. The initial

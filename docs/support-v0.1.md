@@ -1,7 +1,7 @@
 # Balun v0.1 support matrix
 
 - Status: v0.3.0 Alpha released 2026-12-23
-- Last updated: 2026-12-23
+- Last updated: 2026-12-27
 
 This matrix is derived from the sanitized evidence in
 [`compatibility-v0.1.md`](compatibility-v0.1.md) and the ledger in [`task.md`](task.md). A cell
@@ -60,13 +60,31 @@ Local discovery runs once at launch and then only on request; remembered targets
 it settles. Local broadcast and
 multicast, exact IP and hostname targets, and remembered targets work on every supported platform.
 Subnet search is available only while Balun observes network changes, sends at most 1,020
-requests for a `/23`, and stops when the network changes.
+requests for a `/23`, and stops when the network changes. Android checks its network addresses
+once a second but cannot see a change that moves only a route, so subnet search stays unavailable
+there.
 
 ## Codecs
 
 Native Linux packages use the distribution's GStreamer runtime, and Flatpak uses its platform
 runtime. The macOS and Windows packages carry their reviewed decoder closures. Balun transcodes
 nothing.
+
+Each release, and the weekly package canary, checks the Linux packages as users install them.
+The Debian, RPM, and Arch packages are each installed in a clean container of their distribution
+(Debian with Recommends; Fedora with weak dependencies and the Cisco openh264 repository). The
+Flatpak is installed on an empty system with the related refs Flatpak adds, the runtime's
+`codecs-extra` among them. Each must bring a software MPEG-2, H.264, AC-3, and AAC decoder, and
+every MPEG-2 decoder must decode the checked-in MPEG-2 fixture
+(`build-aux/linux/probe-playback-decoders.sh`). The H.264, AC-3, and AAC checks find a decoder but
+decode nothing, because the repository has no fixture in those formats yet. The macOS and Windows
+packaged probes require the decoders of the frozen contract, and decode the same fixture.
+
+Fedora ships no `avdec_h264`, so the RPM's only H.264 decoder is `openh264dec`, which decodes
+progressive H.264 only. In GStreamer 1.28.2 it decodes no frame of an interlaced (field-coded)
+stream, such as 1080i, and reports `frame_mbs_only_flag (0) not supported`; `avdec_h264` decodes
+the same stream. The RPM passes the probe with `openh264dec`, and its log says it cannot decode
+interlaced H.264: a pass does not mean 1080i H.264 plays from the RPM.
 
 | Stream type | Linux | Windows | macOS |
 | --- | --- | --- | --- |
@@ -89,8 +107,9 @@ nothing.
 ## Limitations
 
 - Native decoders and sinks run in-process. A stuck native call can block the UI or close
-  path, despite later five-second waits. Network bytes do not prove useful media and no
-  independent useful-media deadline is enforced yet. The maintainer accepted these
+  path, despite later five-second waits. Network bytes do not prove useful media. A tune
+  with no decoded picture or sound eight seconds after its first bytes fails, but media
+  that stops after it starts is not supervised yet. The maintainer accepted these
   [H3.5 limits](native-media-failure-boundary.md), owned by `jm2`, for review before beta
   and after any reproduced native hang.
 

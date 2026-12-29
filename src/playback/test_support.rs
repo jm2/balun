@@ -1,4 +1,5 @@
-//! Loopback HTTP fixtures and decoder-selection guards for playback tests.
+//! Loopback HTTP fixtures, factory requirements, and decoder-selection guards
+//! for playback tests.
 //!
 //! Every server binds `127.0.0.1:0`, serves exactly one client connection, and
 //! records the raw request plus the instant the client disconnected. Nothing
@@ -14,6 +15,67 @@ use std::time::{Duration, Instant};
 
 use gst::prelude::*;
 use gstreamer as gst;
+
+/// Set to `1` where the complete plugin set is installed, as CI does, so a
+/// test whose GStreamer factories are missing fails instead of skipping.
+pub(super) const REQUIRE_GST_FACTORIES_ENV: &str = "BALUN_REQUIRE_GST_FACTORIES";
+
+/// Software MPEG-2 decoders that decode the checked-in fixture; one suffices.
+pub(super) const SOFTWARE_MPEG2_DECODERS: &[&str] = &["avdec_mpeg2video", "mpeg2dec"];
+
+/// Initialize GStreamer and check that every factory in `factories` is
+/// registered. Returns whether the calling test can go on; see
+/// [`skip_or_fail`] for what happens when it cannot.
+#[must_use]
+pub(super) fn require_gst_factories(factories: &[&str]) -> bool {
+    if gst::init().is_err() {
+        return skip_or_fail("GStreamer did not initialize");
+    }
+    let missing = factories
+        .iter()
+        .copied()
+        .filter(|name| gst::ElementFactory::find(name).is_none())
+        .collect::<Vec<_>>();
+    missing.is_empty()
+        || skip_or_fail(&format!(
+            "GStreamer factory {} is not registered",
+            missing.join(", ")
+        ))
+}
+
+/// Initialize GStreamer and check that at least one factory in
+/// `alternatives` is registered, as for [`require_gst_factories`].
+#[must_use]
+pub(super) fn require_any_gst_factory(alternatives: &[&str]) -> bool {
+    if gst::init().is_err() {
+        return skip_or_fail("GStreamer did not initialize");
+    }
+    alternatives
+        .iter()
+        .any(|name| gst::ElementFactory::find(name).is_some())
+        || skip_or_fail(&format!(
+            "none of the GStreamer factories {} is registered",
+            alternatives.join(", ")
+        ))
+}
+
+/// Fail the calling test when [`REQUIRE_GST_FACTORIES_ENV`] is `1`.
+/// Otherwise write a skip line naming the test and `reason` straight to the
+/// process's standard error, which the test harness does not capture, so a
+/// skipped test is visible in an ordinary run, and return `false`.
+fn skip_or_fail(reason: &str) -> bool {
+    let current = thread::current();
+    let test = current.name().unwrap_or("<unnamed test>");
+    assert!(
+        std::env::var_os(REQUIRE_GST_FACTORIES_ENV).is_none_or(|value| value != "1"),
+        "{test}: {reason}, and {REQUIRE_GST_FACTORIES_ENV}=1 requires it"
+    );
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "SKIPPED {test}: {reason}; set {REQUIRE_GST_FACTORIES_ENV}=1 to fail instead"
+    );
+    false
+}
 
 /// Serializes every test that decodes through `playbin3` autoplugging with
 /// every test that overrides registry decoder ranks, so a temporary rank
@@ -31,8 +93,8 @@ pub(super) fn hold_decoder_selection() -> MutexGuard<'static, ()> {
 
 /// Whether a software MPEG-2 decoder can decode the checked-in fixture.
 pub(super) fn mpeg2_decoder_available() -> bool {
-    ["avdec_mpeg2video", "mpeg2dec"]
-        .into_iter()
+    SOFTWARE_MPEG2_DECODERS
+        .iter()
         .any(|factory| gst::ElementFactory::find(factory).is_some())
 }
 
@@ -41,8 +103,21 @@ pub(super) fn mpeg2_decoder_available() -> bool {
 /// including a panicking assertion, so a later pipeline in the same
 /// process autoplugs from the registry it started with.
 pub(super) struct DecoderRankGuard {
-    pub(super) original: Vec<(gst::PluginFeature, gst::Rank)>,
+    original: Vec<(gst::PluginFeature, gst::Rank)>,
     _lock: MutexGuard<'static, ()>,
+}
+
+impl DecoderRankGuard {
+    /// Demote every registered factory in `names` until the guard drops.
+    pub(super) fn demote(&mut self, names: &[&str]) {
+        let registry = gst::Registry::get();
+        for name in names {
+            if let Some(feature) = registry.lookup_feature(name) {
+                self.original.push((feature.clone(), feature.rank()));
+                feature.set_rank(gst::Rank::NONE);
+            }
+        }
+    }
 }
 
 impl Drop for DecoderRankGuard {
@@ -54,39 +129,64 @@ impl Drop for DecoderRankGuard {
     }
 }
 
-/// Hosted CI virtual machines register hardware MPEG-2 decoders (Apple
-/// VideoToolbox, Direct3D, NVIDIA, Intel, AMD, VA-API) that cannot open a
-/// decoding session without a GPU. Tests that prove the `appsrc` feed and
-/// demux contract, not hardware decoding, demote those factories for the
-/// duration of the returned guard and let `decodebin3` choose the software
-/// decoders.
+/// Hardware MPEG-2 decoders that hosted CI virtual machines register (Apple
+/// VideoToolbox, Direct3D, NVIDIA, Intel, AMD, VA-API, V4L2) but that cannot
+/// open a decoding session without a GPU.
+const HARDWARE_MPEG2_DECODERS: &[&str] = &[
+    "vtdec_hw",
+    "vtdec",
+    "d3d11mpeg2dec",
+    "d3d12mpeg2dec",
+    "nvmpeg2videodec",
+    "nvmpeg2dec",
+    "qsvmpeg2dec",
+    "msdkmpeg2dec",
+    "amfmpeg2dec",
+    "vampeg2dec",
+    "vaapimpeg2dec",
+    "v4l2slmpeg2dec",
+];
+
+/// Tests that prove the `appsrc` feed and demux contract, not hardware
+/// decoding, demote the [`HARDWARE_MPEG2_DECODERS`] for the duration of the
+/// returned guard and let `decodebin3` choose the software decoders.
 pub(super) fn prefer_software_mpeg2_decoders() -> DecoderRankGuard {
-    let lock = hold_decoder_selection();
-    let registry = gst::Registry::get();
-    let mut original = Vec::new();
-    for name in [
-        "vtdec_hw",
-        "vtdec",
-        "d3d11mpeg2dec",
-        "d3d12mpeg2dec",
-        "nvmpeg2videodec",
-        "nvmpeg2dec",
-        "qsvmpeg2dec",
-        "msdkmpeg2dec",
-        "amfmpeg2dec",
-        "vampeg2dec",
-        "vaapimpeg2dec",
-        "v4l2slmpeg2dec",
-    ] {
-        if let Some(feature) = registry.lookup_feature(name) {
-            original.push((feature.clone(), feature.rank()));
-            feature.set_rank(gst::Rank::NONE);
-        }
-    }
-    DecoderRankGuard {
-        original,
-        _lock: lock,
-    }
+    let mut guard = DecoderRankGuard {
+        original: Vec::new(),
+        _lock: hold_decoder_selection(),
+    };
+    guard.demote(HARDWARE_MPEG2_DECODERS);
+    guard
+}
+
+/// Endpoint-free diagnostics for a failed pipeline run: the native error
+/// domain and code plus the factory name of the reporting element. No error
+/// or debug text is rendered, because either can carry the stream URL.
+pub(super) fn native_error_summary(message: &gst::MessageRef) -> String {
+    let gst::MessageView::Error(error) = message.view() else {
+        return String::from("non-error message");
+    };
+    let native = error.error();
+    let factory = message
+        .src()
+        .and_then(|source| source.downcast_ref::<gst::Element>().cloned())
+        .and_then(|element| element.factory())
+        .map_or_else(
+            || String::from("<none>"),
+            |factory| factory.name().to_string(),
+        );
+    format!(
+        "domain={} code={} source_factory={factory}",
+        native.domain().as_str(),
+        native.code()
+    )
+}
+
+/// Buffers a base sink has rendered so far, from its `stats` structure.
+pub(super) fn rendered_buffers(sink: &gst::Element) -> u64 {
+    sink.property::<gst::Structure>("stats")
+        .get::<u64>("rendered")
+        .unwrap_or(0)
 }
 
 /// The checked-in, video-only synthetic MPEG-2 transport stream.
@@ -107,6 +207,10 @@ pub(super) enum StreamBehavior {
     Hold,
     /// Keep writing the body until the client disconnects or the server stops.
     Repeat(Vec<u8>),
+    /// Wait for the test's signal, write the rest of the body, then close
+    /// like a completed body. Without the signal it closes, the body
+    /// incomplete.
+    TailOnSignal(Receiver<()>, Vec<u8>),
 }
 
 pub(super) struct FixtureStreamServer {
@@ -160,6 +264,17 @@ impl FixtureStreamServer {
                             }
                         }
                     }
+                }
+                StreamBehavior::TailOnSignal(signal, tail) => {
+                    if !wait_for_signal(&signal, &worker_stop) {
+                        let _ = stream.shutdown(Shutdown::Both);
+                        return;
+                    }
+                    if write_fully(&mut stream, &tail, &worker_stop).is_err() {
+                        let _ = disconnect_sender.send(Instant::now());
+                        return;
+                    }
+                    let _ = stream.shutdown(Shutdown::Both);
                 }
                 StreamBehavior::Repeat(body) => {
                     while !worker_stop.load(Ordering::Acquire) {
@@ -300,11 +415,14 @@ pub(super) fn open_ended_response_head() -> Vec<u8> {
     http_response("200 OK", &[("Content-Type", "video/mpeg".to_owned())], b"")
 }
 
+/// Accept one connection, polling for stop. Windows and macOS give the
+/// accepted socket the listener's nonblocking mode, so it is made blocking and
+/// the socket timeouts apply.
 fn accept_one(listener: &TcpListener, stop: &AtomicBool) -> Option<TcpStream> {
     let deadline = Instant::now() + ACCEPT_DEADLINE;
     loop {
         match listener.accept() {
-            Ok((stream, _)) => return Some(stream),
+            Ok((stream, _)) => return stream.set_nonblocking(false).ok().map(|()| stream),
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
                 if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
                     return None;
@@ -339,6 +457,20 @@ fn read_request(stream: &mut TcpStream, stop: &AtomicBool) -> Vec<u8> {
     request
 }
 
+/// Wait for one signal within [`ACCEPT_DEADLINE`]: `false` once the
+/// sender is gone, the server stops, or the deadline passes.
+fn wait_for_signal(signal: &Receiver<()>, stop: &AtomicBool) -> bool {
+    let deadline = Instant::now() + ACCEPT_DEADLINE;
+    while !stop.load(Ordering::Acquire) && Instant::now() < deadline {
+        match signal.recv_timeout(POLL_INTERVAL) {
+            Ok(()) => return true,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return false,
+        }
+    }
+    false
+}
+
 fn write_fully(stream: &mut TcpStream, bytes: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
     let mut remaining = bytes;
     while !remaining.is_empty() {
@@ -360,4 +492,79 @@ fn write_fully(stream: &mut TcpStream, bytes: &[u8], stop: &AtomicBool) -> std::
 
 fn is_timeout(error: &std::io::Error) -> bool {
     matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+
+    const CHILD_ENV: &str = "BALUN_FACTORY_REQUIREMENT_CHILD";
+    const CHILD_TEST: &str = "playback::test_support::tests::factory_requirement_child";
+    const MISSING: &str = "balunmissingfactory";
+
+    /// Runs only as the child of the test below, which sets [`CHILD_ENV`].
+    #[test]
+    fn factory_requirement_child() {
+        if std::env::var_os(CHILD_ENV).is_none() {
+            return;
+        }
+        assert!(!require_gst_factories(&["fakesink", MISSING]));
+        assert!(!require_any_gst_factory(&[MISSING]));
+        assert!(require_gst_factories(&["fakesink"]));
+    }
+
+    #[test]
+    fn missing_factories_skip_visibly_unless_required() {
+        if !require_gst_factories(&["fakesink"]) {
+            return;
+        }
+        let run = |required: Option<&str>| {
+            let mut child = Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", CHILD_TEST, "--test-threads=1"])
+                .env(CHILD_ENV, "1")
+                .env_remove(REQUIRE_GST_FACTORIES_ENV);
+            if let Some(value) = required {
+                child.env(REQUIRE_GST_FACTORIES_ENV, value);
+            }
+            child.output().expect("run the factory requirement child")
+        };
+
+        for required in [None, Some("0")] {
+            let skipped = run(required);
+            let stderr = String::from_utf8_lossy(&skipped.stderr);
+            assert!(skipped.status.success(), "{required:?}: {stderr}");
+            // Written past the harness's capture, so visible without --nocapture.
+            assert!(
+                stderr.contains(&format!(
+                    "SKIPPED {CHILD_TEST}: GStreamer factory {MISSING} is not registered"
+                )),
+                "{required:?}: {stderr}"
+            );
+            assert!(
+                stderr.contains(&format!(
+                    "SKIPPED {CHILD_TEST}: none of the GStreamer factories {MISSING} is registered"
+                )),
+                "{required:?}: {stderr}"
+            );
+        }
+
+        let failed = run(Some("1"));
+        let output = format!(
+            "{}{}",
+            String::from_utf8_lossy(&failed.stdout),
+            String::from_utf8_lossy(&failed.stderr)
+        );
+        assert!(!failed.status.success(), "{output}");
+        assert!(
+            output.contains(&format!(
+                "{CHILD_TEST}: GStreamer factory {MISSING} is not registered, \
+                 and {REQUIRE_GST_FACTORIES_ENV}=1 requires it"
+            )),
+            "{output}"
+        );
+        assert!(!output.contains("SKIPPED"), "{output}");
+    }
 }

@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 
 use balun::controller::{ChannelSummary, DeviceSummary};
 use balun::domain::{ChannelKey, DeviceId};
+use balun::localization::device_sidebar::DeviceRowText;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 
@@ -21,34 +22,11 @@ struct DeviceRowProjection {
 
 impl DeviceRowProjection {
     fn from_summary(summary: &DeviceSummary) -> Self {
-        let primary_name = summary
-            .friendly_name()
-            .or(summary.model_number())
-            .unwrap_or("HDHomeRun");
-        let title = format!("{primary_name} · {}", summary.device_id());
-
-        let mut details = Vec::with_capacity(4);
-        if let Some(model) = summary
-            .model_number()
-            .filter(|model| *model != primary_name)
-        {
-            details.push(model.to_owned());
-        }
-        if let Some(count) = summary.tuner_count() {
-            details.push(format!(
-                "{count} tuner{}",
-                if count == 1 { "" } else { "s" }
-            ));
-        }
-        details.push(summary.preferred_locator().to_string());
-        if summary.locator_count() > 1 {
-            details.push(format!("{} addresses", summary.locator_count()));
-        }
-
+        let text = DeviceRowText::new(summary);
         Self {
             device_id: summary.device_id(),
-            title,
-            subtitle: details.join(" · "),
+            title: text.title,
+            subtitle: text.subtitle,
         }
     }
 }
@@ -198,6 +176,22 @@ impl ChannelRowObject {
             .is_some_and(|projection| projection == ChannelRowProjection::from_summary(summary))
     }
 
+    /// Show `summary`'s name and flags in place, keeping this object and so
+    /// the list row GTK built for it. Identity never changes: a summary for
+    /// another ChannelKey leaves the row alone. Returns whether it changed.
+    pub(crate) fn refresh(&self, summary: &ChannelSummary) -> bool {
+        if self.key().as_ref() != Some(summary.key()) || self.matches(summary) {
+            return false;
+        }
+        let projection = ChannelRowProjection::from_summary(summary);
+        self.imp().number.replace(projection.number);
+        self.imp().name.replace(projection.name);
+        self.imp().favorite.set(projection.favorite);
+        self.imp().drm.set(projection.drm);
+        self.imp().hd.set(projection.hd);
+        true
+    }
+
     #[must_use]
     pub(crate) fn key(&self) -> Option<ChannelKey> {
         self.imp().key.borrow().clone()
@@ -248,6 +242,29 @@ mod tests {
         assert!(row.matches(&summary));
         let unfavorited = ChannelSummary::new(key, "News".to_owned(), false, false, true).unwrap();
         assert!(!row.matches(&unfavorited));
+    }
+
+    #[test]
+    fn channel_row_refreshes_its_name_and_flags_in_place_but_never_its_key() {
+        let key = ChannelKey::new(device_id(), GuideNumber::new("5.1").unwrap());
+        let summary = |name: &str, favorite, drm| {
+            ChannelSummary::new(key.clone(), name.to_owned(), favorite, drm, true).unwrap()
+        };
+        let row = ChannelRowObject::from_summary(&summary("News", false, false));
+        assert!(!row.refresh(&summary("News", false, false)));
+        assert!(row.refresh(&summary("Weather", true, true)));
+        assert_eq!(row.name(), "Weather");
+        assert!(row.is_favorite());
+        assert!(row.is_drm());
+        assert!(row.matches(&summary("Weather", true, true)));
+
+        let other = ChannelKey::new(device_id(), GuideNumber::new("6.1").unwrap());
+        let stranger =
+            ChannelSummary::new(other, "Sports".to_owned(), false, false, false).unwrap();
+        assert!(!row.refresh(&stranger));
+        assert_eq!(row.key(), Some(key.clone()));
+        assert_eq!(row.number(), "5.1");
+        assert_eq!(row.name(), "Weather");
     }
 
     #[test]

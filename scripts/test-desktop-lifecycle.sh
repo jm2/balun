@@ -288,6 +288,14 @@ dbus-run-session -- \
         playback::session::tests::active_production_session_exposes_opaque_paintable_and_shuts_down -- \
         --exact --ignored --nocapture
 
+# The real paintable sink's video is timed as presented only once a window's
+# picture paints it.
+dbus-run-session -- \
+    timeout --signal=TERM --kill-after=5s 30s \
+    cargo test --locked --features desktop --lib \
+        playback::session::tests::production_session_times_the_first_paint_of_its_video -- \
+        --exact --ignored --nocapture
+
 # The fake-device proof adds real discovery plus three full tune lifecycles,
 # so it earns a wider bound than the established single-tune smokes.
 dbus-run-session -- \
@@ -322,6 +330,24 @@ env LANGUAGE=de BALUN_TEST_EXPECTED_LOCALE=de dbus-run-session -- \
 dbus-run-session -- \
     timeout --signal=TERM --kill-after=5s 30s \
     cargo test --locked --features desktop --bin balun \
+        ui::player_view::tests::channel_steps_name_each_channel_and_tune_only_the_last -- \
+        --exact --ignored --nocapture
+
+dbus-run-session -- \
+    timeout --signal=TERM --kill-after=5s 30s \
+    cargo test --locked --features desktop --bin balun \
+        ui::player_view::tests::a_step_back_to_the_starting_channel_presents_it_without_tuning_again -- \
+        --exact --ignored --nocapture
+
+dbus-run-session -- \
+    timeout --signal=TERM --kill-after=5s 30s \
+    cargo test --locked --features desktop --bin balun \
+        ui::player_view::tests::a_switch_holds_a_detached_copy_of_the_last_frame_until_the_next_one -- \
+        --exact --ignored --nocapture
+
+dbus-run-session -- \
+    timeout --signal=TERM --kill-after=5s 30s \
+    cargo test --locked --features desktop --bin balun \
         ui::player_view::tests::accessible_audio_controls_update_the_session -- \
         --exact --ignored --nocapture
 
@@ -329,6 +355,18 @@ dbus-run-session -- \
     timeout --signal=TERM --kill-after=5s 30s \
     cargo test --locked --features desktop --bin balun \
         ui::channel_sidebar::tests::ready_listview_activation_is_inert_on_selection_and_exact_on_activate -- \
+        --exact --ignored --nocapture
+
+dbus-run-session -- \
+    timeout --signal=TERM --kill-after=5s 30s \
+    cargo test --locked --features desktop --bin balun \
+        ui::channel_sidebar::tests::keyed_lineup_diff_keeps_selection_scroll_and_redraws_changed_rows -- \
+        --exact --ignored --nocapture
+
+dbus-run-session -- \
+    timeout --signal=TERM --kill-after=5s 30s \
+    cargo test --locked --features desktop --bin balun \
+        ui::channel_sidebar::tests::channel_steps_move_the_highlight_through_the_visible_lineup -- \
         --exact --ignored --nocapture
 
 dbus-run-session -- \

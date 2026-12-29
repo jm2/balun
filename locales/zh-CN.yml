@@ -5,6 +5,90 @@ app:
   main_menu: "主菜单"
   description: "轻量级跨平台 HDHomeRun 电视直播播放器"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "用法："
+  usage: |-
+    不带参数时，通过本地接口执行常规发现。
+    --inspect 还会获取受限的设备元数据和频道数量；它从不启动流，也不占用
+    调谐器。
+    --approved-range 搜索一个 /23 到 /32 的规范 RFC 1918 子网，并作为本次
+    调用对该子网及其请求预算的确认：最多 510 个地址，每个地址 2 个请求，
+    每秒 64 个请求，30 秒。路径由系统当前的路由选择。它需要监视网络变化，
+    网络变化时停止，并且从不重复。
+    每次调用最多接受 32 个操作和一个已批准的范围。
+    --target 使用与桌面应用相同的单播地址规则和受限的回复预算。
+  error: "错误：%{message}"
+  missing_target: "--target 需要一个 IP 地址"
+  missing_range: "--approved-range 需要一个私有 IPv4 CIDR"
+  duplicate_range: "每次调用只允许一个已批准的范围"
+  unknown_option: "未知选项 %{option}"
+  too_many_actions:
+    other: "操作过多；每次调用最多接受 %{count} 个操作"
+  invalid_target: "无效的目标地址 %{value}：%{reason}"
+  target_empty: "请输入数字形式的 IPv4 或 IPv6 地址"
+  target_too_long:
+    other: "地址过长；最多 %{count} 个字节"
+  target_control_character: "地址包含禁止使用的控制字符"
+  target_syntax: "请输入不含主机名、URL、CIDR 范围或端口的地址"
+  target_unicast: "地址必须是可用的单播地址"
+  target_ipv4_mapped: "不支持 IPv4 映射的 IPv6 地址；请直接输入 IPv4 地址"
+  target_link_local: "链路本地 IPv6 需要带区域标识符的设备访问，目前尚不支持；请使用 IPv4 或不带区域标识符的 IPv6"
+  target_scoped: "暂不支持通过带区域标识符的 IPv6 访问设备；请使用 IPv4 或不带区域标识符的 IPv6"
+  invalid_range: "无效的已批准范围 %{value}：%{reason}"
+  range_syntax: "请以 CIDR 格式输入一个规范的 IPv4 子网"
+  range_noncanonical: "请输入不含主机位且不使用其他写法的网络地址"
+  range_too_wide: "请输入 /23 到 /32 的子网"
+  range_not_private: "请输入完全位于 RFC 1918 私有地址空间内的子网"
+  observation_unavailable: "子网搜索需要监视网络变化，但该功能不可用"
+  observation_timeout: "网络变化监视未能在 %{limit} 内就绪"
+  subnet_cancelled: "子网搜索在开始前已取消"
+  subnet_stale: "确认子网搜索后网络发生了变化"
+  subnet_busy: "此进程中已有另一个子网搜索正在运行"
+  subnet_request: "无法编码发现请求"
+  subnet_interfaces: "无法读取本地网络接口，因此无法排除广播地址"
+  subnet_scope: "子网搜索：按输入的 %{subnet}；地址：%{candidates} 个；出站请求预算：%{budget}；路径由系统当前的路由选择"
+  subnet_complete: "子网搜索已完成；%{sent}；%{refused}"
+  subnet_stopped: "子网搜索未完成：%{reason}；%{sent}；%{refused}"
+  requests_sent:
+    other: "出站请求 %{count} 个"
+  requests_refused:
+    other: "被系统拒绝且未重试的请求 %{count} 个"
+  subnet_incomplete: "子网搜索未完成：%{reason}"
+  incomplete_deadline: "30 秒期限已到"
+  incomplete_device_limit: "已达到 64 台设备的上限"
+  incomplete_network_changed: "网络发生了变化"
+  incomplete_cancelled: "搜索已取消"
+  incomplete_unprobed: "部分地址无法探测"
+  discovery_failed: "发现失败：%{error}"
+  discovery_cancelled: "发现已取消"
+  inspection_registry: "无法创建设备检查注册表：%{error}"
+  inspection_cancelled: "设备检查已取消"
+  inspection_deadline: "设备检查超过了 %{deadline} 的报告期限"
+  inspection_report_limit: "检查报告超出了 %{field} 的上限：%{actual}，最多 %{maximum}"
+  inspection_failed: "在已发现的 %{devices}中，%{failed} 台检查失败"
+  of_discovered_devices:
+    other: "%{count} 台设备"
+  no_tuners: "未找到 HDHomeRun 调谐器"
+  inspection_no_locator: "检查问题：%{device} 没有当前支持的 HTTP 定位器"
+  inspection_locators_failed: "检查问题：%{device} 在每个受支持的 HTTP 定位器上都失败了；%{tried}"
+  locators_tried:
+    other: "已尝试 %{count} 个定位器"
+
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "电视直播播放器"
+  summary: "轻量级跨平台 HDHomeRun 电视直播播放器"
+  keywords: "HDHomeRun;TV;电视;调谐器;天线;ATSC;直播;"
+  description: "Balun 会查找网络中的 HDHomeRun 调谐器，分别保存每台设备的频道列表，并使用 GStreamer 播放未受保护的频道。它是播放器而不是 DVR：没有录制、时移或调谐器管理功能。"
+  feature_discovery: "发现本地网络中的调谐器，并记住你按地址添加的调谐器"
+  feature_lineups: "为每台设备显示一个频道列表，并带有收藏、HD 和受保护标记"
+  feature_playback: "播放电视直播，提供停止、音量、静音和全屏控制"
+  feature_privacy: "只与你的调谐器通信：没有云端发现、账户或遥测"
+
 navigation:
   devices: "设备"
   channels: "频道"
@@ -68,6 +152,20 @@ device_dialogs:
   remembered: "已记住设备。"
   remembered_session: "仅在本次会话中记住设备；设置为只读。"
   remember_unavailable: "无法记住此设备的地址。"
+  find_searching: "正在所输入的地址查找 HDHomeRun 设备。"
+  find_busy_address: "Balun 正忙；请稍后再试一次设备地址。"
+  find_busy_name: "Balun 正忙；请稍后再试一次设备名称。"
+  find_found: "已找到 HDHomeRun 设备。"
+  find_replaced: "按地址查找设备在完成前已被替换。"
+  find_no_reply: "未从所输入的地址收到有效的 HDHomeRun 回复。"
+  find_address_limit: "已达到本次会话的设备地址上限。"
+  find_failed: "按地址查找设备失败。"
+  find_stopped: "按地址查找设备已停止。"
+  resolution_busy: "名称解析繁忙。请使用 IP 地址或稍后重试。"
+  resolution_timeout: "解析设备名称超时。"
+  resolution_failed: "无法解析设备名称。"
+  resolution_no_address: "设备名称没有可用的单播地址。"
+  shutting_down: "Balun 正在关闭。"
 
 subnet_search:
   button: "搜索子网"
@@ -85,8 +183,10 @@ subnet_search:
   forget: "忘记子网"
   confirm_heading: "搜索 %{subnet}？"
   confirm_body: >-
-    已输入 %{subnet}。地址：%{candidates} 个。出站请求预算：最多 %{requests} 个请求，每秒 64 个，最长 30 秒。路径由系统当前的网络路由选择。该预算限制的是 Balun
+    已输入 %{subnet}。地址：%{candidates} 个。出站请求预算：%{budget}，每秒 64 个，最长 30 秒。路径由系统当前的网络路由选择。该预算限制的是 Balun
     发送的请求，而不是路由器投递的内容。
+  at_most_requests:
+    other: "最多 %{count} 个请求"
   search: "搜索"
   searching: "正在已确认的子网中搜索 HDHomeRun 设备。"
   busy: "Balun 正忙；请稍后再次尝试子网搜索。"
@@ -120,6 +220,93 @@ subnet_search:
   banner_unavailable: "子网搜索现在不可用。"
   banner_failed: "子网搜索失败。"
 
+channel_sidebar:
+  lineup: "频道列表"
+  loading: "正在加载频道列表"
+  search_placeholder: "搜索频道（%{shortcut}）"
+  search_shortcut: "Ctrl+F"
+  search_tooltip: "按编号或名称搜索频道"
+  search: "搜索频道"
+  favorites_only: "仅显示收藏的频道"
+  reload: "重新加载频道"
+  favorite: "收藏的频道"
+  protected: "受保护的频道"
+  hd_badge: "HD"
+  high_definition: "高清"
+  row: "%{number}，%{name}"
+  row_with_details: "%{number}，%{name}，%{details}"
+  detail_separator: "、"
+  favorite_detail: "已收藏"
+  protected_detail: "受保护"
+  high_definition_detail: "高清"
+  unselected_title: "选择设备"
+  unselected: "所选 HDHomeRun 设备的频道将显示在这里。"
+  loading_title: "正在加载频道"
+  loading_status: "正在读取所选设备的频道列表。"
+  empty_title: "没有可用的频道"
+  empty: "所选设备返回了空的频道列表。"
+  failed_title: "无法加载频道"
+  no_locator: "所选设备没有受支持的可访问地址。"
+  unreachable: "无法连接到所选设备。"
+  identity_mismatch: "响应的设备与所选 HDHomeRun 设备不一致。"
+  invalid_metadata: "所选设备返回了无效的元数据。"
+  invalid_lineup: "所选设备返回了无效的频道列表。"
+  internal: "由于内部错误，频道加载已停止。"
+  no_match_title: "没有匹配的频道"
+  no_favorite_match: "没有收藏的频道与搜索匹配。"
+  no_favorites: "所选设备没有收藏的频道。"
+  no_match: "没有频道编号或名称与搜索匹配。"
+
+channel_switching:
+  next: "下一个频道"
+  previous: "上一个频道"
+
+device_sidebar:
+  tuner_count:
+    other: "%{count} 个调谐器"
+  address_count:
+    other: "%{count} 个地址"
+  devices: "HDHomeRun 设备"
+  discovering: "正在发现设备"
+  refresh_tooltip: "刷新设备（%{shortcut}）"
+  refresh: "刷新设备"
+  stop: "停止设备发现"
+  device: "HDHomeRun 设备"
+  detail_separator: " · "
+  row_with_details: "%{title}，%{details}"
+  banner_exact_reply: "已收到 HDHomeRun 设备的回复。"
+  banner_exact_none: "未收到有效的 HDHomeRun 回复。"
+  banner_address_limit: "已达到本次会话的设备地址上限。"
+  banner_exact_failed: "按地址查找设备失败。"
+  banner_local_none: "未收到任何有效的 HDHomeRun 回复。"
+  banner_local_failed: "本地设备发现失败。"
+  banner_devices_removed: "网络已变化；已移除失去所有地址的设备。"
+  banner_addresses_dropped: "网络已变化；已丢弃过时的设备地址。"
+  exact_stopped_title: "设备查找已停止"
+  exact_stopped: "没有正在进行的按地址发现请求。"
+  exact_searching_title: "正在查找 HDHomeRun 设备"
+  exact_searching: "正在等待所输入地址的回复。"
+  exact_ready_title: "已收到设备回复"
+  exact_ready: "按地址发现请求已完成。"
+  exact_none_title: "未收到有效的 HDHomeRun 回复"
+  exact_none: "请确认所输入的地址可以访问，然后重试。"
+  local_searching_title: "正在搜索 HDHomeRun 设备"
+  local_searching: "正在等待此本地网络的回复。"
+  local_none_title: "未找到 HDHomeRun 设备"
+  local_none: "请确认调谐器可以访问，然后再次刷新。"
+  local_ignored: "未找到可用的调谐器；已忽略一个或多个回复。"
+  local_no_reply_title: "未收到任何有效的 HDHomeRun 回复"
+  exact_failed_title: "设备查找失败"
+  failed_title: "设备发现失败"
+  idle_title: "没有 HDHomeRun 设备"
+  idle: "选择“刷新设备”以搜索本地网络。"
+  interfaces: "Balun 无法检查此计算机的网络接口。"
+  exact_interfaces: "无法完成按地址查找设备。"
+  local_network: "无法完成本地发现扫描。"
+  exact_network: "无法完成按地址发现请求。"
+  address_limit: "本次会话已达到不同设备地址的上限。"
+  internal: "由于内部错误，设备发现已停止。"
+
 failure:
   busy_title: "没有可用的调谐器"
   busy_description: "%{device} 上的所有调谐器都在使用中。设备发现和频道列表查看功能仍然可用。"
@@ -135,6 +322,8 @@ failure:
   missing_component_description: "此 Balun 构建缺少播放 %{device} 上 %{channel} 所需的编解码器或 GStreamer 插件。设备发现和频道列表查看功能仍然可用。"
   protected_title: "不支持受保护的频道"
   protected_description: "%{device} 上的 %{channel} 受保护，无法播放。设备发现和频道列表查看功能仍然可用。"
+  no_media_title: "未收到画面或声音"
+  no_media_description: "%{device} 发送了 %{channel} 的数据，但无法从中解码出画面或声音。信号可能太弱，或者该频道当前未在播出。设备发现和频道列表查看功能仍然可用。"
   internal_title: "播放失败"
   internal_description: "由于内部错误，%{device} 上 %{channel} 的播放已停止。设备发现和频道列表查看功能仍然可用。"
   generic_title: "无法播放频道"

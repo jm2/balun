@@ -1,9 +1,14 @@
 //! Device-dialog presentation. Parser failures carry no entered values, and
 //! remembered display names are interpolated once into plain-text dialog bodies.
+//! Search and name-resolution outcomes are fixed copy: they never name the
+//! entered address or name, nor the resolver's error.
 
 use std::borrow::Cow;
 
-use crate::discovery::{InvalidExactDiscoveryTarget, InvalidHostnameTarget};
+use crate::controller::{DiscoveryFailure, DiscoveryKind, DiscoveryStatus};
+use crate::discovery::{
+    HostnameResolutionError, InvalidExactDiscoveryTarget, InvalidHostnameTarget,
+};
 
 /// Localized labels shared by the Find dialog and its accessible controls.
 pub struct FindLabels {
@@ -84,6 +89,84 @@ impl RememberLabels {
             unavailable: rust_i18n::t!("device_dialogs.remember_unavailable", locale = locale),
         }
     }
+}
+
+/// Toasts about finding a device by its entered address or name.
+pub struct FindNotices {
+    /// A search of the entered address started.
+    pub searching: Cow<'static, str>,
+    /// The search could not be queued; the address or name can be retried.
+    pub busy_address: Cow<'static, str>,
+    pub busy_name: Cow<'static, str>,
+    /// The entered address answered, so it is remembered.
+    pub found: Cow<'static, str>,
+    /// Another discovery took the lane before the search finished.
+    pub replaced: Cow<'static, str>,
+}
+
+impl FindNotices {
+    /// Resolve the notices using the currently selected locale.
+    #[must_use]
+    pub fn current() -> Self {
+        Self::for_locale(&rust_i18n::locale())
+    }
+
+    fn for_locale(locale: &str) -> Self {
+        Self {
+            searching: rust_i18n::t!("device_dialogs.find_searching", locale = locale),
+            busy_address: rust_i18n::t!("device_dialogs.find_busy_address", locale = locale),
+            busy_name: rust_i18n::t!("device_dialogs.find_busy_name", locale = locale),
+            found: rust_i18n::t!("device_dialogs.find_found", locale = locale),
+            replaced: rust_i18n::t!("device_dialogs.find_replaced", locale = locale),
+        }
+    }
+}
+
+/// The toast for a search of an entered address that settled in `status`
+/// without a reply, or `None` while it runs or once it answered. A settled
+/// operation of another kind replaced the search.
+#[must_use]
+pub fn find_failure(kind: DiscoveryKind, status: DiscoveryStatus) -> Option<Cow<'static, str>> {
+    find_failure_in(&rust_i18n::locale(), kind, status)
+}
+
+fn find_failure_in(
+    locale: &str,
+    kind: DiscoveryKind,
+    status: DiscoveryStatus,
+) -> Option<Cow<'static, str>> {
+    let key = match (kind, status) {
+        (DiscoveryKind::Exact, DiscoveryStatus::Ready | DiscoveryStatus::Refreshing) => {
+            return None;
+        }
+        (DiscoveryKind::Exact, DiscoveryStatus::NoResponse) => "device_dialogs.find_no_reply",
+        (
+            DiscoveryKind::Exact,
+            DiscoveryStatus::Failed(DiscoveryFailure::ExactTargetLimitReached),
+        ) => "device_dialogs.find_address_limit",
+        (DiscoveryKind::Exact, DiscoveryStatus::Failed(_)) => "device_dialogs.find_failed",
+        (DiscoveryKind::Exact, DiscoveryStatus::Idle) => "device_dialogs.find_stopped",
+        _ => "device_dialogs.find_replaced",
+    };
+    Some(rust_i18n::t!(key, locale = locale))
+}
+
+/// Why a device name could not be turned into addresses, by category only.
+#[must_use]
+pub fn resolution_failure(error: HostnameResolutionError) -> Cow<'static, str> {
+    resolution_failure_in(&rust_i18n::locale(), error)
+}
+
+fn resolution_failure_in(locale: &str, error: HostnameResolutionError) -> Cow<'static, str> {
+    let key = match error {
+        HostnameResolutionError::Busy => "device_dialogs.resolution_busy",
+        HostnameResolutionError::Timeout => "device_dialogs.resolution_timeout",
+        // The resolver's own error kind stays in diagnostics.
+        HostnameResolutionError::Lookup(_) => "device_dialogs.resolution_failed",
+        HostnameResolutionError::NoUsableAddress => "device_dialogs.resolution_no_address",
+        HostnameResolutionError::ControllerStopped => "device_dialogs.shutting_down",
+    };
+    rust_i18n::t!(key, locale = locale)
 }
 
 /// Interpolate the display name once; callers must render the result as plain text.
@@ -237,6 +320,86 @@ mod tests {
         assert_eq!(
             RememberLabels::for_locale("de").remembered,
             "Gerät gespeichert."
+        );
+    }
+
+    fn resolution_errors() -> [HostnameResolutionError; 5] {
+        [
+            HostnameResolutionError::Busy,
+            HostnameResolutionError::Timeout,
+            HostnameResolutionError::Lookup(std::io::ErrorKind::NotFound),
+            HostnameResolutionError::NoUsableAddress,
+            HostnameResolutionError::ControllerStopped,
+        ]
+    }
+
+    /// Every search and resolution outcome has distinct translated copy, and
+    /// none repeats the resolver's error.
+    #[test]
+    fn find_outcomes_are_translated_and_distinct() {
+        let settled = [
+            (DiscoveryKind::Exact, DiscoveryStatus::NoResponse),
+            (
+                DiscoveryKind::Exact,
+                DiscoveryStatus::Failed(DiscoveryFailure::ExactTargetLimitReached),
+            ),
+            (
+                DiscoveryKind::Exact,
+                DiscoveryStatus::Failed(DiscoveryFailure::Network),
+            ),
+            (DiscoveryKind::Exact, DiscoveryStatus::Idle),
+            (DiscoveryKind::Local, DiscoveryStatus::Ready),
+        ];
+        for locale in SUPPORTED_LOCALES {
+            let notices = FindNotices::for_locale(locale);
+            let mut copy = settled
+                .iter()
+                .map(|&(kind, status)| find_failure_in(locale, kind, status).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(copy[4], notices.replaced, "{locale}");
+            copy.pop();
+            copy.extend(resolution_errors().map(|error| resolution_failure_in(locale, error)));
+            copy.extend([
+                notices.searching,
+                notices.busy_address,
+                notices.busy_name,
+                notices.found,
+                notices.replaced,
+            ]);
+            let distinct = copy.iter().collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(distinct.len(), copy.len(), "{locale}");
+            for text in &copy {
+                assert!(!text.is_empty() && !text.starts_with("device_dialogs."));
+                assert!(
+                    !text.contains("NotFound") && !text.contains("%{"),
+                    "{locale}"
+                );
+            }
+            for status in [DiscoveryStatus::Ready, DiscoveryStatus::Refreshing] {
+                assert_eq!(find_failure_in(locale, DiscoveryKind::Exact, status), None);
+            }
+        }
+        assert_eq!(
+            find_failure_in("en", DiscoveryKind::Exact, DiscoveryStatus::NoResponse).as_deref(),
+            Some("No valid HDHomeRun reply was received from the entered address.")
+        );
+        assert_eq!(
+            resolution_failure_in("en", HostnameResolutionError::Busy),
+            "Name resolution is busy. Try an IP address or retry later."
+        );
+        // The current-locale entry points agree with the explicit ones.
+        let locale = rust_i18n::locale();
+        assert_eq!(
+            FindNotices::current().found,
+            FindNotices::for_locale(&locale).found
+        );
+        assert_eq!(
+            find_failure(DiscoveryKind::Exact, DiscoveryStatus::Idle),
+            find_failure_in(&locale, DiscoveryKind::Exact, DiscoveryStatus::Idle)
+        );
+        assert_eq!(
+            resolution_failure(HostnameResolutionError::Timeout),
+            resolution_failure_in(&locale, HostnameResolutionError::Timeout)
         );
     }
 }

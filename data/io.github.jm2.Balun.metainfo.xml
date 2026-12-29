@@ -6,19 +6,86 @@
 
   <name>Balun</name>
   <summary>A lightweight cross-platform HDHomeRun live TV viewer</summary>
+  <summary xml:lang="de">Ein schlanker, plattformübergreifender HDHomeRun-Player für Live-TV</summary>
+  <summary xml:lang="es">Un reproductor ligero y multiplataforma de televisión en directo para HDHomeRun</summary>
+  <summary xml:lang="fr">Un lecteur léger et multiplateforme de télévision en direct pour HDHomeRun</summary>
+  <summary xml:lang="it">Un lettore leggero e multipiattaforma per la TV in diretta con HDHomeRun</summary>
+  <summary xml:lang="ja">HDHomeRun のライブテレビを視聴できる軽量なクロスプラットフォームプレーヤー</summary>
+  <summary xml:lang="ko">HDHomeRun 실시간 TV를 시청하는 가벼운 크로스 플랫폼 플레이어</summary>
+  <summary xml:lang="nl">Een lichte, platformonafhankelijke speler voor live-tv via HDHomeRun</summary>
+  <summary xml:lang="pl">Lekki, wieloplatformowy odtwarzacz telewizji na żywo z HDHomeRun</summary>
+  <summary xml:lang="pt_BR">Um reprodutor leve e multiplataforma de TV ao vivo para HDHomeRun</summary>
+  <summary xml:lang="ru">Лёгкий кроссплатформенный проигрыватель прямого телеэфира для HDHomeRun</summary>
+  <summary xml:lang="zh_CN">轻量级跨平台 HDHomeRun 电视直播播放器</summary>
+  <summary xml:lang="zh_TW">輕量級跨平台 HDHomeRun 電視直播播放器</summary>
 
   <description>
-    <p>
-      Balun finds the HDHomeRun tuners on your network, keeps each device's
-      channel lineup separate, and plays unprotected channels with GStreamer.
-      It is a viewer, not a DVR: there is no recording, timeshift, or tuner
-      administration.
-    </p>
+    <p>Balun finds the HDHomeRun tuners on your network, keeps each device's channel lineup separate, and plays unprotected channels with GStreamer. It is a viewer, not a DVR: there is no recording, timeshift, or tuner administration.</p>
+    <p xml:lang="de">Balun findet die HDHomeRun-Tuner in Ihrem Netzwerk, hält die Kanalliste jedes Geräts getrennt und spielt ungeschützte Kanäle mit GStreamer ab. Es ist ein Player, kein Videorekorder: Es gibt keine Aufnahme, kein Timeshift und keine Tuner-Verwaltung.</p>
+    <p xml:lang="es">Balun encuentra los sintonizadores HDHomeRun de tu red, mantiene separada la lista de canales de cada dispositivo y reproduce los canales no protegidos con GStreamer. Es un reproductor, no un grabador: no hay grabación, timeshift ni administración del sintonizador.</p>
+    <p xml:lang="fr">Balun trouve les tuners HDHomeRun de votre réseau, garde séparée la liste des chaînes de chaque appareil et lit les chaînes non protégées avec GStreamer. C’est un lecteur, pas un magnétoscope numérique : il n’y a ni enregistrement, ni lecture différée, ni administration des tuners.</p>
+    <p xml:lang="it">Balun trova i sintonizzatori HDHomeRun nella tua rete, mantiene separato l’elenco dei canali di ogni dispositivo e riproduce i canali non protetti con GStreamer. È un lettore, non un videoregistratore: non ci sono registrazione, timeshift né amministrazione dei sintonizzatori.</p>
+    <p xml:lang="ja">Balun はネットワーク上の HDHomeRun チューナーを見つけ、デバイスごとのチャンネル一覧を分けて管理し、保護されていないチャンネルを GStreamer で再生します。DVR ではなくビューアーなので、録画、タイムシフト、チューナー管理の機能はありません。</p>
+    <p xml:lang="ko">Balun은 네트워크에서 HDHomeRun 튜너를 찾고, 기기마다 채널 목록을 따로 유지하며, 보호되지 않은 채널을 GStreamer로 재생합니다. DVR이 아닌 뷰어이므로 녹화, 타임시프트, 튜너 관리 기능은 없습니다.</p>
+    <p xml:lang="nl">Balun vindt de HDHomeRun-tuners in uw netwerk, houdt de zenderlijst van elk apparaat gescheiden en speelt onbeveiligde zenders af met GStreamer. Het is een speler, geen videorecorder: er is geen opname, timeshift of tunerbeheer.</p>
+    <p xml:lang="pl">Balun znajduje tunery HDHomeRun w Twojej sieci, utrzymuje osobną listę kanałów dla każdego urządzenia i odtwarza niechronione kanały za pomocą GStreamera. To odtwarzacz, a nie nagrywarka: nie ma nagrywania, przesunięcia czasowego ani administrowania tunerami.</p>
+    <p xml:lang="pt_BR">O Balun encontra os sintonizadores HDHomeRun na sua rede, mantém separada a lista de canais de cada dispositivo e reproduz canais não protegidos com o GStreamer. É um reprodutor, não um gravador: não há gravação, timeshift nem administração de sintonizadores.</p>
+    <p xml:lang="ru">Balun находит тюнеры HDHomeRun в вашей сети, хранит список каналов каждого устройства отдельно и воспроизводит незащищённые каналы с помощью GStreamer. Это проигрыватель, а не DVR: здесь нет записи, отложенного просмотра и администрирования тюнеров.</p>
+    <p xml:lang="zh_CN">Balun 会查找网络中的 HDHomeRun 调谐器，分别保存每台设备的频道列表，并使用 GStreamer 播放未受保护的频道。它是播放器而不是 DVR：没有录制、时移或调谐器管理功能。</p>
+    <p xml:lang="zh_TW">Balun 會尋找網路中的 HDHomeRun 調諧器，分別保存每台裝置的頻道列表，並使用 GStreamer 播放未受保護的頻道。它是播放器而非 DVR：沒有錄影、時移或調諧器管理功能。</p>
     <ul>
       <li>Discovers tuners on the local network and remembers tuners you add by address</li>
+      <li xml:lang="de">Findet Tuner im lokalen Netzwerk und merkt sich Tuner, die Sie über ihre Adresse hinzufügen</li>
+      <li xml:lang="es">Detecta sintonizadores en la red local y recuerda los que añades por dirección</li>
+      <li xml:lang="fr">Découvre les tuners du réseau local et mémorise ceux que vous ajoutez par adresse</li>
+      <li xml:lang="it">Rileva i sintonizzatori nella rete locale e ricorda quelli che aggiungi per indirizzo</li>
+      <li xml:lang="ja">ローカルネットワーク上のチューナーを検出し、アドレスで追加したチューナーを記憶します</li>
+      <li xml:lang="ko">로컬 네트워크에서 튜너를 검색하고 주소로 추가한 튜너를 기억합니다</li>
+      <li xml:lang="nl">Vindt tuners in het lokale netwerk en onthoudt tuners die u via hun adres toevoegt</li>
+      <li xml:lang="pl">Wykrywa tunery w sieci lokalnej i zapamiętuje tunery dodane przez adres</li>
+      <li xml:lang="pt_BR">Descobre sintonizadores na rede local e lembra os que você adiciona por endereço</li>
+      <li xml:lang="ru">Находит тюнеры в локальной сети и запоминает тюнеры, добавленные по адресу</li>
+      <li xml:lang="zh_CN">发现本地网络中的调谐器，并记住你按地址添加的调谐器</li>
+      <li xml:lang="zh_TW">探索本機網路中的調諧器，並記住你依位址新增的調諧器</li>
       <li>Shows one channel lineup per device, with favorite, HD, and protected badges</li>
+      <li xml:lang="de">Zeigt eine Kanalliste pro Gerät, mit Markierungen für Favoriten, HD und geschützte Kanäle</li>
+      <li xml:lang="es">Muestra una lista de canales por dispositivo, con distintivos de favorito, HD y protegido</li>
+      <li xml:lang="fr">Affiche une liste de chaînes par appareil, avec des badges favori, HD et protégée</li>
+      <li xml:lang="it">Mostra un elenco di canali per dispositivo, con indicatori per preferiti, HD e canali protetti</li>
+      <li xml:lang="ja">デバイスごとに 1 つのチャンネル一覧を、お気に入り、HD、保護のバッジ付きで表示します</li>
+      <li xml:lang="ko">기기마다 채널 목록 하나를 즐겨찾기, HD, 보호 배지와 함께 보여 줍니다</li>
+      <li xml:lang="nl">Toont één zenderlijst per apparaat, met labels voor favoriet, HD en beveiligd</li>
+      <li xml:lang="pl">Pokazuje jedną listę kanałów na urządzenie, z oznaczeniami ulubionych, HD i chronionych</li>
+      <li xml:lang="pt_BR">Mostra uma lista de canais por dispositivo, com indicadores de favorito, HD e protegido</li>
+      <li xml:lang="ru">Показывает отдельный список каналов для каждого устройства с отметками избранных, HD и защищённых каналов</li>
+      <li xml:lang="zh_CN">为每台设备显示一个频道列表，并带有收藏、HD 和受保护标记</li>
+      <li xml:lang="zh_TW">為每台裝置顯示一份頻道列表，並附有我的最愛、HD 和受保護標記</li>
       <li>Plays live TV with stop, volume, mute, and fullscreen controls</li>
+      <li xml:lang="de">Spielt Live-TV mit Stopp, Lautstärke, Stummschaltung und Vollbild ab</li>
+      <li xml:lang="es">Reproduce televisión en directo con controles de detener, volumen, silencio y pantalla completa</li>
+      <li xml:lang="fr">Lit la télévision en direct avec les commandes arrêt, volume, sourdine et plein écran</li>
+      <li xml:lang="it">Riproduce la TV in diretta con controlli di arresto, volume, silenzio e schermo intero</li>
+      <li xml:lang="ja">停止、音量、ミュート、全画面のコントロールでライブテレビを再生します</li>
+      <li xml:lang="ko">정지, 볼륨, 음소거, 전체 화면 컨트롤로 실시간 TV를 재생합니다</li>
+      <li xml:lang="nl">Speelt live-tv af met bediening voor stoppen, volume, dempen en volledig scherm</li>
+      <li xml:lang="pl">Odtwarza telewizję na żywo z przyciskami zatrzymania, głośności, wyciszenia i pełnego ekranu</li>
+      <li xml:lang="pt_BR">Reproduz TV ao vivo com controles de parar, volume, mudo e tela cheia</li>
+      <li xml:lang="ru">Воспроизводит прямой эфир с кнопками остановки, громкости, отключения звука и полноэкранного режима</li>
+      <li xml:lang="zh_CN">播放电视直播，提供停止、音量、静音和全屏控制</li>
+      <li xml:lang="zh_TW">播放電視直播，提供停止、音量、靜音和全螢幕控制</li>
       <li>Talks only to your tuners: no cloud discovery, accounts, or telemetry</li>
+      <li xml:lang="de">Kommuniziert nur mit Ihren Tunern: keine Cloud-Suche, keine Konten, keine Telemetrie</li>
+      <li xml:lang="es">Solo se comunica con tus sintonizadores: sin detección en la nube, cuentas ni telemetría</li>
+      <li xml:lang="fr">Ne communique qu’avec vos tuners : ni découverte dans le cloud, ni compte, ni télémétrie</li>
+      <li xml:lang="it">Comunica solo con i tuoi sintonizzatori: nessun rilevamento nel cloud, nessun account, nessuna telemetria</li>
+      <li xml:lang="ja">通信するのは手元のチューナーだけです。クラウド検出、アカウント、テレメトリーはありません</li>
+      <li xml:lang="ko">사용자의 튜너하고만 통신합니다. 클라우드 검색, 계정, 원격 분석이 없습니다</li>
+      <li xml:lang="nl">Communiceert alleen met uw tuners: geen zoeken via de cloud, geen accounts, geen telemetrie</li>
+      <li xml:lang="pl">Komunikuje się tylko z Twoimi tunerami: bez wykrywania w chmurze, kont i telemetrii</li>
+      <li xml:lang="pt_BR">Fala apenas com os seus sintonizadores: sem descoberta na nuvem, contas ou telemetria</li>
+      <li xml:lang="ru">Обменивается данными только с вашими тюнерами: без облачного обнаружения, учётных записей и телеметрии</li>
+      <li xml:lang="zh_CN">只与你的调谐器通信：没有云端发现、账户或遥测</li>
+      <li xml:lang="zh_TW">只與你的調諧器通訊：沒有雲端探索、帳號或遙測</li>
     </ul>
   </description>
 

@@ -5,6 +5,111 @@ app:
   main_menu: "Menú principal"
   description: "Un reproductor ligero y multiplataforma de televisión en directo para HDHomeRun"
 
+# balun-discover help, errors, and summaries. Keep option names and limits literal, and wrap
+# `usage` at 80 columns; report records (key=value fields) are not catalog text.
+cli:
+  usage_heading: "Uso:"
+  usage: |-
+    Sin argumentos se realiza la detección habitual en las interfaces locales.
+    --inspect también obtiene metadatos limitados del dispositivo y recuentos de
+    canales; nunca inicia una transmisión ni ocupa un sintonizador.
+    --approved-range busca en una subred RFC 1918 canónica, de /23 a /32, y es la
+    confirmación de esta invocación para esa subred y su presupuesto de
+    solicitudes: como máximo 510 direcciones, dos solicitudes cada una, 64
+    solicitudes por segundo, 30 segundos. El enrutamiento actual del sistema elige
+    la ruta. Necesita vigilar los cambios de red, se detiene si la red cambia y
+    nunca se repite.
+    Se aceptan como máximo 32 acciones y un rango aprobado por invocación.
+    --target usa las reglas de direcciones unicast y el presupuesto limitado de
+    respuestas de la aplicación de escritorio.
+  error: "Error: %{message}"
+  missing_target: "--target requiere una dirección IP"
+  missing_range: "--approved-range requiere un CIDR IPv4 privado"
+  duplicate_range: "solo se permite un rango aprobado por invocación"
+  unknown_option: "opción desconocida %{option}"
+  too_many_actions:
+    one: "demasiadas acciones; se acepta como máximo %{count} acción por invocación"
+    other: "demasiadas acciones; se aceptan como máximo %{count} acciones por invocación"
+  invalid_target: "dirección de destino no válida %{value}: %{reason}"
+  target_empty: "introduce una dirección IPv4 o IPv6 numérica"
+  target_too_long:
+    one: "la dirección es demasiado larga; admite como máximo %{count} byte"
+    other: "la dirección es demasiado larga; admite como máximo %{count} bytes"
+  target_control_character: "la dirección contiene un carácter de control no permitido"
+  target_syntax: "introduce una dirección sin nombre de host, URL, rango CIDR ni puerto"
+  target_unicast: "la dirección debe ser una dirección unicast válida"
+  target_ipv4_mapped: >-
+    las direcciones IPv6 asignadas a IPv4 no son compatibles; introduce la dirección IPv4 directamente
+  target_link_local: >-
+    IPv6 de enlace local requiere acceso al dispositivo con identificador de zona, que aún no es compatible; usa IPv4 o
+    IPv6 sin identificador de zona
+  target_scoped: >-
+    el acceso al dispositivo por IPv6 con identificador de zona aún no es compatible; usa IPv4 o IPv6 sin identificador
+    de zona
+  invalid_range: "rango aprobado no válido %{value}: %{reason}"
+  range_syntax: "introduce una subred IPv4 canónica en formato CIDR"
+  range_noncanonical: "introduce la dirección de red sin bits de host ni escritura alternativa"
+  range_too_wide: "introduce una subred de /23 a /32"
+  range_not_private: "introduce una subred situada por completo en el espacio de direcciones privadas RFC 1918"
+  observation_unavailable: "la búsqueda en subred necesita vigilar los cambios de red, y eso no está disponible"
+  observation_timeout: "la vigilancia de cambios de red no estuvo lista en %{limit}"
+  subnet_cancelled: "la búsqueda en subred se canceló antes de empezar"
+  subnet_stale: "la red cambió después de confirmar la búsqueda en subred"
+  subnet_busy: "ya hay otra búsqueda en subred en curso en este proceso"
+  subnet_request: "no se pudo codificar la solicitud de detección"
+  subnet_interfaces: >-
+    no se pudieron leer las interfaces de red locales, así que no se pueden excluir las direcciones de difusión
+  subnet_scope: >-
+    búsqueda en subred: %{subnet} tal como se introdujo; direcciones: %{candidates}; presupuesto de solicitudes
+    salientes: %{budget}; el enrutamiento actual del sistema elige la ruta
+  subnet_complete: "búsqueda en subred completada; %{sent}; %{refused}"
+  subnet_stopped: "búsqueda en subred incompleta: %{reason}; %{sent}; %{refused}"
+  requests_sent:
+    one: "%{count} solicitud saliente enviada"
+    other: "%{count} solicitudes salientes enviadas"
+  requests_refused:
+    one: "%{count} solicitud rechazada por el sistema y no reintentada"
+    other: "%{count} solicitudes rechazadas por el sistema y no reintentadas"
+  subnet_incomplete: "búsqueda en subred incompleta: %{reason}"
+  incomplete_deadline: "venció el plazo de 30 segundos"
+  incomplete_device_limit: "se alcanzó el límite de 64 dispositivos"
+  incomplete_network_changed: "la red cambió"
+  incomplete_cancelled: "se canceló"
+  incomplete_unprobed: "no se pudieron sondear algunas direcciones"
+  discovery_failed: "la detección falló: %{error}"
+  discovery_cancelled: "la detección se canceló"
+  inspection_registry: "no se pudo crear el registro de inspección de dispositivos: %{error}"
+  inspection_cancelled: "la inspección de dispositivos se canceló"
+  inspection_deadline: "la inspección de dispositivos superó su plazo de informe de %{deadline}"
+  inspection_report_limit: "el informe de inspección supera su límite para %{field}: %{actual}, máximo %{maximum}"
+  inspection_failed: "la inspección falló para %{failed} %{devices}"
+  of_discovered_devices:
+    one: "de %{count} dispositivo detectado"
+    other: "de %{count} dispositivos detectados"
+  no_tuners: "no se encontraron sintonizadores HDHomeRun"
+  inspection_no_locator: "problema de inspección: %{device} no tiene ningún localizador HTTP compatible actualmente"
+  inspection_locators_failed: >-
+    problema de inspección: %{device} falló en todos los localizadores HTTP compatibles; %{tried}
+  locators_tried:
+    one: "%{count} localizador probado"
+    other: "%{count} localizadores probados"
+
+# Desktop entry GenericName, Comment (summary), and Keywords, and the AppStream summary and
+# description. Keywords end with ";". Run BALUN_UPDATE_DESKTOP_METADATA=1 cargo test --lib
+# localization::desktop_entry after editing to rewrite the files in data/.
+desktop_entry:
+  generic_name: "Reproductor de televisión en directo"
+  summary: "Un reproductor ligero y multiplataforma de televisión en directo para HDHomeRun"
+  keywords: "HDHomeRun;TV;Televisión;Sintonizador;Antena;ATSC;Directo;"
+  description: >-
+    Balun encuentra los sintonizadores HDHomeRun de tu red, mantiene separada la lista de canales de cada dispositivo y
+    reproduce los canales no protegidos con GStreamer. Es un reproductor, no un grabador: no hay grabación, timeshift ni
+    administración del sintonizador.
+  feature_discovery: "Detecta sintonizadores en la red local y recuerda los que añades por dirección"
+  feature_lineups: "Muestra una lista de canales por dispositivo, con distintivos de favorito, HD y protegido"
+  feature_playback: "Reproduce televisión en directo con controles de detener, volumen, silencio y pantalla completa"
+  feature_privacy: "Solo se comunica con tus sintonizadores: sin detección en la nube, cuentas ni telemetría"
+
 navigation:
   devices: "Dispositivos"
   channels: "Canales"
@@ -78,6 +183,20 @@ device_dialogs:
   remembered: "Dispositivo recordado."
   remembered_session: "Dispositivo recordado solo durante esta sesión; los ajustes son de solo lectura."
   remember_unavailable: "No se puede recordar la dirección de este dispositivo."
+  find_searching: "Buscando un dispositivo HDHomeRun en la dirección introducida."
+  find_busy_address: "Balun está ocupado; vuelve a probar la dirección del dispositivo en un momento."
+  find_busy_name: "Balun está ocupado; vuelve a probar el nombre del dispositivo en un momento."
+  find_found: "Se encontró el dispositivo HDHomeRun."
+  find_replaced: "La búsqueda del dispositivo por dirección se reemplazó antes de finalizar."
+  find_no_reply: "No se recibió ninguna respuesta HDHomeRun válida de la dirección introducida."
+  find_address_limit: "Se alcanzó el límite de direcciones de dispositivos de esta sesión."
+  find_failed: "La búsqueda del dispositivo por dirección falló."
+  find_stopped: "Se detuvo la búsqueda del dispositivo por dirección."
+  resolution_busy: "La resolución de nombres está ocupada. Prueba con una dirección IP o vuelve a intentarlo más tarde."
+  resolution_timeout: "Se agotó el tiempo para resolver el nombre del dispositivo."
+  resolution_failed: "No se pudo resolver el nombre del dispositivo."
+  resolution_no_address: "El nombre del dispositivo no tiene ninguna dirección unicast utilizable."
+  shutting_down: "Balun se está cerrando."
 
 subnet_search:
   button: "Buscar en una subred"
@@ -97,9 +216,12 @@ subnet_search:
   forget: "Olvidar subred"
   confirm_heading: "¿Buscar en %{subnet}?"
   confirm_body: >-
-    Has introducido %{subnet}. Direcciones: %{candidates}. Presupuesto de solicitudes salientes: como máximo %{requests}
-    solicitudes, 64 por segundo, durante un máximo de 30 segundos. El enrutamiento de red actual de tu sistema elige la
-    ruta. El presupuesto limita lo que envía Balun, no lo que entregan los routers.
+    Has introducido %{subnet}. Direcciones: %{candidates}. Presupuesto de solicitudes salientes: %{budget}, 64 por
+    segundo, durante un máximo de 30 segundos. El enrutamiento de red actual de tu sistema elige la ruta. El
+    presupuesto limita lo que envía Balun, no lo que entregan los routers.
+  at_most_requests:
+    one: "como máximo %{count} solicitud"
+    other: "como máximo %{count} solicitudes"
   search: "Buscar"
   searching: "Buscando dispositivos HDHomeRun en la subred confirmada."
   busy: "Balun está ocupado; vuelve a intentar la búsqueda en subred en un momento."
@@ -135,6 +257,95 @@ subnet_search:
   banner_unavailable: "La búsqueda en subred no está disponible ahora mismo."
   banner_failed: "La búsqueda en subred falló."
 
+channel_sidebar:
+  lineup: "Lista de canales"
+  loading: "Cargando la lista de canales"
+  search_placeholder: "Buscar canales (%{shortcut})"
+  search_shortcut: "Ctrl+F"
+  search_tooltip: "Buscar canales por número o nombre"
+  search: "Buscar canales"
+  favorites_only: "Mostrar solo los canales favoritos"
+  reload: "Recargar canales"
+  favorite: "Canal favorito"
+  protected: "Canal protegido"
+  hd_badge: "HD"
+  high_definition: "Alta definición"
+  row: "%{number}, %{name}"
+  row_with_details: "%{number}, %{name}, %{details}"
+  detail_separator: ", "
+  favorite_detail: "favorito"
+  protected_detail: "protegido"
+  high_definition_detail: "alta definición"
+  unselected_title: "Selecciona un dispositivo"
+  unselected: "Aquí aparecerán los canales del dispositivo HDHomeRun seleccionado."
+  loading_title: "Cargando canales"
+  loading_status: "Leyendo la lista de canales del dispositivo seleccionado."
+  empty_title: "No hay canales disponibles"
+  empty: "El dispositivo seleccionado devolvió una lista de canales vacía."
+  failed_title: "No se pudieron cargar los canales"
+  no_locator: "El dispositivo seleccionado no tiene ninguna dirección accesible compatible."
+  unreachable: "No se pudo contactar con el dispositivo seleccionado."
+  identity_mismatch: "El dispositivo que respondió no coincide con el dispositivo HDHomeRun seleccionado."
+  invalid_metadata: "El dispositivo seleccionado devolvió metadatos no válidos."
+  invalid_lineup: "El dispositivo seleccionado devolvió una lista de canales no válida."
+  internal: "La carga de canales se detuvo debido a un error interno."
+  no_match_title: "No hay canales que coincidan"
+  no_favorite_match: "Ningún canal favorito coincide con la búsqueda."
+  no_favorites: "El dispositivo seleccionado no tiene canales favoritos."
+  no_match: "Ningún número ni nombre de canal coincide con la búsqueda."
+
+channel_switching:
+  next: "Canal siguiente"
+  previous: "Canal anterior"
+
+device_sidebar:
+  tuner_count:
+    one: "%{count} sintonizador"
+    other: "%{count} sintonizadores"
+  address_count:
+    one: "%{count} dirección"
+    other: "%{count} direcciones"
+  devices: "Dispositivos HDHomeRun"
+  discovering: "Buscando dispositivos"
+  refresh_tooltip: "Actualizar dispositivos (%{shortcut})"
+  refresh: "Actualizar dispositivos"
+  stop: "Detener la búsqueda de dispositivos"
+  device: "Dispositivo HDHomeRun"
+  detail_separator: " · "
+  row_with_details: "%{title}, %{details}"
+  banner_exact_reply: "Se recibió respuesta del dispositivo HDHomeRun."
+  banner_exact_none: "No se recibió ninguna respuesta HDHomeRun válida."
+  banner_address_limit: "Se alcanzó el límite de direcciones de dispositivos de esta sesión."
+  banner_exact_failed: "Falló la búsqueda del dispositivo por dirección."
+  banner_local_none: "No se recibieron respuestas HDHomeRun válidas."
+  banner_local_failed: "Falló la búsqueda local de dispositivos."
+  banner_devices_removed: "La red cambió; se quitaron los dispositivos que perdieron todas sus direcciones."
+  banner_addresses_dropped: "La red cambió; se descartaron direcciones de dispositivos obsoletas."
+  exact_stopped_title: "Búsqueda de dispositivo detenida"
+  exact_stopped: "No hay ninguna solicitud de detección por dirección en curso."
+  exact_searching_title: "Buscando el dispositivo HDHomeRun"
+  exact_searching: "Esperando una respuesta de la dirección introducida."
+  exact_ready_title: "Respuesta del dispositivo recibida"
+  exact_ready: "La solicitud de detección por dirección finalizó."
+  exact_none_title: "No se recibió ninguna respuesta HDHomeRun válida"
+  exact_none: "Comprueba que la dirección introducida sea accesible y vuelve a intentarlo."
+  local_searching_title: "Buscando dispositivos HDHomeRun"
+  local_searching: "Esperando respuestas de esta red local."
+  local_none_title: "No se encontraron dispositivos HDHomeRun"
+  local_none: "Comprueba que haya un sintonizador accesible y vuelve a actualizar."
+  local_ignored: "No se encontró ningún sintonizador utilizable; se ignoraron una o más respuestas."
+  local_no_reply_title: "No se recibieron respuestas HDHomeRun válidas"
+  exact_failed_title: "Falló la búsqueda del dispositivo"
+  failed_title: "Falló la búsqueda de dispositivos"
+  idle_title: "No hay dispositivos HDHomeRun"
+  idle: "Elige Actualizar dispositivos para buscar en tu red local."
+  interfaces: "Balun no pudo examinar las interfaces de red de este equipo."
+  exact_interfaces: "No se pudo completar la búsqueda del dispositivo por dirección."
+  local_network: "No se pudo completar la búsqueda local."
+  exact_network: "No se pudo completar la solicitud de detección por dirección."
+  address_limit: "Esta sesión alcanzó su límite de direcciones de dispositivos distintas."
+  internal: "La búsqueda de dispositivos se detuvo debido a un error interno."
+
 failure:
   busy_title: "No hay sintonizadores disponibles"
   busy_description: >-
@@ -166,6 +377,11 @@ failure:
   protected_description: >-
     %{channel} en %{device} está protegido y no se puede reproducir. La búsqueda de dispositivos y la
     consulta de canales siguen disponibles.
+  no_media_title: "No se recibe imagen ni sonido"
+  no_media_description: >-
+    %{device} envió datos de %{channel}, pero no se pudo decodificar imagen ni sonido. Puede que la señal
+    sea demasiado débil o que el canal no esté emitiendo. La búsqueda de dispositivos y la consulta de
+    canales siguen disponibles.
   internal_title: "Error de reproducción"
   internal_description: >-
     La reproducción de %{channel} en %{device} se detuvo debido a un error interno. La búsqueda de

@@ -37,9 +37,12 @@ this correction does not claim process isolation or new hardware timings.
 
 Per-generation [startup timings](tune-timing.md) now separate predecessor
 retirement, handoff validation, graph setup, private-worker HTTP/appsrc observations,
-and main-context stream/PLAYING notifications. These bounded debug records do not
-yet measure usable media or establish its deadline; V2.1 and packaged timing
-acceptance remain open.
+main-context stream/PLAYING notifications, the first output of the video and audio
+decoders, and the first paint of the tune's video by the player's picture. A tune
+whose bytes never decode to a picture, or to sound for a stream without video,
+fails eight seconds after its first bytes under the
+[usable-media deadline](#usable-media-deadline). Continuing media progress and
+packaged timing acceptance remain open in V2.1.
 
 Balun has an optional, GTK-free GStreamer initialization and capability layer.
 The desktop owns that layer on the default GLib main context and can report
@@ -197,10 +200,61 @@ return. It cannot interrupt an indefinitely blocked native call; the application
 may require external termination in that case.
 
 Network connection/header/read deadlines and the first received bytes do not
-prove a decoded frame, audible samples, or useful continued media. Independent
-useful-media deadlines are still V2.1 work. Owner: `jm2`; revisit before beta and
-after any reproduced native hang. Existing one-stream ownership and refusal to
-start a successor after observed teardown failure remain required.
+prove a decoded frame, audible samples, or useful continued media. The
+[usable-media deadline](#usable-media-deadline) fails a tune whose bytes never
+produce a first decoded picture, or first decoded sound for a stream without
+video. It watches only that first output: a stream that decodes and then stalls
+or degrades is still bounded only by the idle-read deadline and the user's Stop,
+and continuing media-progress supervision is still V2.1 work. Its timer runs on
+the main context, so it cannot fire while a synchronous native call blocks that
+context. Owner: `jm2`; revisit before beta and after any reproduced native hang.
+Existing one-stream ownership and refusal to start a successor after observed
+teardown failure remain required.
+
+## Usable-media deadline
+
+A 200 response whose bytes keep arriving can still carry nothing playable: a
+tuner that never locks sends null packets, and a dead multiplex or badly damaged
+signal may never yield a program or a keyframe. Bytes keep the idle-read
+deadline from firing, so without another bound the session would stay
+Connecting and hold the tuner until the user acts.
+
+When the session reduces a tune's first-bytes notice and requests PLAYING, it
+arms one main-context timer for that generation, set to expire eight seconds
+after the reader received the first body bytes. When it fires, the tune passes if
+the [media observer](tune-timing.md) saw decoded video leave a decoder or reach
+the video sink, or decoded audio leave a decoder or reach an audio sink while
+`playbin3`'s selected streams include no video or none are selected yet. It also
+passes when the observer recorded `media_observer_incomplete`, because a missing
+hook cannot prove absence. Otherwise the tune fails with the no-usable-media
+category through the same path as other failures: the session cancels the
+request, mutes, moves the pipeline to `NULL`, and joins both workers, so the
+device connection closes and the tuner is released, and a teardown failure still
+quarantines the owner. Stop, a successor, an earlier failure, and shutdown abort
+the timer, and the session's generation check ignores a stale firing. The timer
+holds no endpoint and reads only the observer's fixed first-observation slots.
+
+The bound comes from the evidence in issue #63. Tuner allocation, CableCARD
+tuning and lock take 0.5 to 1.5 s; the program tables follow within about
+0.4 s; cable MPEG-2 GOPs are about 0.5 s and H.264 GOPs 1 to 2 s; decoder and
+sink setup adds 100 to 300 ms; and measured first decoded frames arrived 0.6 to
+1.3 s after PLAYING. A slow lock, the tables, a 2 s H.264 GOP and slow decoder
+setup add up to about 4.2 s, or about 5.8 s if the first keyframe is missed.
+Eight seconds leaves about twice the expected worst case, stays under the
+ten-second idle-read deadline, and counts from the first body bytes, so a slow
+HTTP response is not charged to it. The bound has not been measured against
+real weak-signal tuners; packaged hardware budgets are re-taken in wave 4. Tests
+inject a shorter bound.
+
+Mock-backend session tests prove the failure and its release, each media case
+above, and that a superseded, stopped, already failed, or shut-down tune never
+reports the deadline. Two headless tests drive the real controller, transport,
+and `playbin3` against a one-tuner fake device whose trickle channel answers 200
+and then sends one null packet every 100 ms. The trickle tune fails with the new
+category no sooner than the injected bound after its request and within three
+seconds after it, and the device sees its connection close. A normal channel on
+the same tuner then plays past the bound. Trickle tunes that are superseded or
+stopped after their deadline is armed never report it.
 
 ## Generation-owned tune session
 
@@ -288,11 +342,27 @@ through a weak capture and exposes connecting, buffering percentage, playing,
 stopped, and failed state in an accessible header status. Native Error and EOS
 therefore clear the exact terminal paintable instead of leaving a stale frame.
 
+Switching from a channel that is showing video holds its last frame instead of
+going blank. Before `begin_tune` tears the predecessor down, `PlayerView`
+renders the live paintable's current frame and downloads it into a new GDK
+memory texture of at most 1920 by 1080 that owns its pixels, then puts that copy
+in the picture in place of the live paintable; the copy is never the sink's
+paintable, a GL texture, or a DMABuf, so the predecessor's pipeline, sink, and
+buffers are released and joined as before. The copy stays, under the connecting
+status, until the successor's paintable reports its first frame, which replaces
+it. Failure, Stop, a tune that cannot begin, device change, and shutdown clear
+it at once, and after three seconds without a successor frame the picture shows
+the successor's paintable or, if none has arrived, the status page alone. A
+second switch before the successor shows a frame keeps the first copy. A
+display smoke proves the copy is a pixel-equal memory texture that does not keep
+the predecessor's paintable alive, that a successor's first frame replaces it,
+and that failure, Stop, and the bound clear it.
+
 The reducer never formats, logs, or stores native error text, debug text,
 source names, structure fields, extraction errors, headers, bodies, or
 endpoint values. Adversarial tests place URI and credential-like secrets in
 those ignored fields and prove the public category, session failure, and
-failed session-state debug output remain fixed. `PlayerView` maps all seven
+failed session-state debug output remain fixed. `PlayerView` maps all eight
 categories and controller handoff failures to fixed titles whose descriptions
 name the device and channel from the accepted snapshot (ADR-0002) and never a
 URL or credential, while a teardown failure retains its stronger
@@ -346,7 +416,7 @@ Failures are posted to the pipeline bus as one application message from the
 exact pipeline carrying a single bounded numeric category code. The
 generation-scoped bus watch reduces that marker, native missing-plugin,
 codec-not-found, and decryption errors, and the source-policy rejection marker
-into the seven fixed `PlaybackPipelineFailure` categories; malformed markers,
+into the fixed `PlaybackPipelineFailure` categories; malformed markers,
 foreign pipelines, and every other native condition close to internal. A
 missing-plugin notice whose caps name only streams Balun never presents, such
 as teletext or subtitles, is logged with a closed label and does not end the
@@ -373,7 +443,13 @@ the bus. The running clock's base time therefore starts with stream bytes
 rather than with the tuner request, so the demuxer's live latency budget
 covers decoding instead of tuner lock; without the hold, a slow lock left
 every later buffer late and the audio sink clipped it into stutter until the
-next tune. The source also supplies a time segment and running-time arrival
+next tune. The feeder holds every later buffer until `appsrc` itself has
+reached `PLAYING`. On the way there the pipeline gives every element its clock
+before it gives out the new base time, sources last, and `appsrc` stamps a
+buffer pushed in between with the clock's absolute time instead of a running
+time. The sinks then waited to present that buffer, and everything behind it,
+for as long as the machine had been up, so a finished stream never reported
+its end. The source also supplies a time segment and running-time arrival
 timestamps so `tsdemux` can map broadcast PCR/PTS onto the receiver's clock
 and correct clock skew. A byte segment disables that correction: media
 arriving well after the initial transport bytes stays late even with the
@@ -394,19 +470,29 @@ Network-free loopback tests cover accepted configuration, repeated, foreign,
 and retired source rejection, handoff zeroization, worker-thread
 `source-setup` delivery, every status category, redirect refusal with an
 uncontacted target, refused, stalled, truncated, and empty streams, bounded chunk
-splitting, bounded queue growth under a paused sink, cancellation while reads
-and pushes are blocked, rapid replacement, joined teardown, and `playbin3`
+splitting, bounded queue growth behind a blocked sink, cancellation while reads
+and pushes are blocked, rapid replacement, joined teardown, pushes that arrive
+while the pipeline hands out its clock (a bus sync handler holds that window
+open, so the regression is deterministic), and `playbin3`
 resolving the constant URI to exact `appsrc` and decoding the checked-in
-fixture to EOS. A session-level regression reduces that `playbin3` bus through
-the production event mapping and session core across the `PAUSED` hold, and
-requires the fixture's frames to render before its end fails as offline with a
-joined transport. A child-process trap proves that ambient `http_proxy` and
-`all_proxy` configuration reaches a default client but never the transport.
+fixture to EOS. Two session-level regressions run the production backend, bus
+watch, media observer, and session core with a display-free video sink in place
+of the GTK one, which therefore publishes no paintable. Across the `PAUSED`
+hold, one requires the fixture's frames to render before its end fails as
+offline with a joined transport; the other drives the public session API, as
+the opt-in live-hardware proofs do against real tuners, plays a stream that
+stays open, applies volume and mute to the real pipeline, and requires Stop to
+silence it before `NULL`, join the transport, and close the connection. A
+child-process trap proves that ambient `http_proxy` and `all_proxy`
+configuration reaches a default client but never the transport.
 The macOS CI lane runs that same loopback suite, and the Linux, macOS, and
 Windows lanes run the helpers' `--probe-playback`/`-ProbePlayback` mode, which
 proves the exact factory snapshot and the constant-URI `appsrc` contract on
 each development runtime. That evidence completed the transport record;
-P3 added the packaged-runtime probes.
+P3 added the packaged-runtime probes. A test whose GStreamer elements the host
+lacks prints a `SKIPPED` line naming the test and the missing elements. With
+`BALUN_REQUIRE_GST_FACTORIES=1`, which the Linux desktop, macOS, and Windows
+test lanes set, it fails instead.
 
 The pipeline-side visual contract is explicit: Balun validates the
 `playbin3` flags, aspect-ratio, URI, and video-sink properties while the
@@ -444,15 +530,17 @@ remains playbin-owned.
 
 The required enum values are checked before opening a stream and applied through `element-setup`
 to every inserted deinterlacer. The `pipeline playing` log reports its method, its negotiated
-output frame rate, and whether the video decoder is hardware or software. The negotiated rate does
-not prove that frames were deinterlaced. Synthetic tests compare static two-line detail with
-linear interpolation at SD and HD resolutions, check full field rate and steady field order, and
-verify unchanged progressive frames.
-The [mixed-stream evidence](deinterlace-evidence.md) records an unresolved native transition
-reproducer with duplicate content and timestamp anomalies. These tests do not substitute
-for motion-quality and CPU measurements on real broadcasts across platforms. GPU deinterlacing,
-hardware-specific tuning, and inverse telecine remain deferred under
-[#78](https://github.com/jm2/balun/issues/78); pattern locking remains disabled.
+output frame rate, whether its output is still interlaced and in which memory, and whether the
+video decoder is hardware or software. The negotiated rate does not prove that frames were
+deinterlaced. `output=interlaced` shows a bypass: the filter can only process system memory, so
+interlaced frames that a hardware decoder delivers in other memory, such as VA-API's DMABuf on
+Linux, pass through unchanged. Synthetic tests compare static two-line detail with linear
+interpolation at SD and HD resolutions, check full field rate and steady field order, and verify
+unchanged progressive frames. The [mixed-stream evidence](deinterlace-evidence.md) traces the
+duplicate content and timestamp anomalies at progressive/interlaced transitions to the upstream
+element. These tests do not substitute for motion-quality and CPU measurements on real broadcasts
+across platforms. GPU deinterlacing, hardware-specific tuning, and inverse telecine remain
+deferred under [#78](https://github.com/jm2/balun/issues/78); pattern locking remains disabled.
 
 The player owns one idle-inhibition request while Playing or Buffering. Stop, channel replacement,
 device change, terminal failure, EOS, and close release it. Linux and Windows use GTK's application
@@ -467,6 +555,27 @@ to operating-system policy and never prevent an explicit user shutdown.
 requiring another broadcast discovery. It stops playback on command admission and creates a new
 lineup generation. The action is available after success or failure and disabled while loading.
 
+The channel list applies each published lineup by ChannelKey. A channel that is still listed
+keeps its row, with a changed name or flag redrawn in place, and only the rows that were added,
+removed, or moved are changed in the model, so a long lineup keeps its scroll position, keyboard
+focus, and highlight. A highlight whose channel disappears or becomes protected is cleared, never
+moved to another channel. A 400-row test bounds a one-channel change to one model change, and a
+display smoke checks the highlight, scroll position, and redraw.
+
+Channel up and down (`win.next-channel` and `win.previous-channel`, on `<primary>Page_Down` and
+`<primary>Page_Up` and the channel header's arrow buttons) move the highlight one activatable
+row through the rows the search and favorites filters show, wrapping at either end. Each step
+names its channel in the player header at once; the channel is tuned only when steps pause for
+500 ms. A burst therefore makes one stream request, for the channel the user stops on, through
+the same `begin_tune` path as a click, which releases and joins the playing pipeline before the
+successor connects. Until then the playing channel keeps playing; a step back to it before the
+window passes keeps it rather than tuning it again. Stop, a direct activation, a lineup or device
+change, and close drop a pending step. Paused-clock tests prove the window, and a fake-device test
+drives ten steps within one second through the controller against one tuner: one tune request,
+and never two streams open at once. Like a real device, the loopback fake answers 503 to a
+stream request while every tuner serves a stream, and the test also shows it never did. A PRIME
+check of ten presses within a second remains hardware evidence.
+
 ## Synthetic display-backed acceptance
 
 The synthetic acceptance is one ignored desktop integration test which is compiled by ordinary
@@ -479,12 +588,14 @@ generation command, and SHA-256 digest are committed beside it; it contains no
 audio, external media, device data, or network-derived content and is not an
 application resource.
 
-Two separate ignored display smokes share the same harness. One drives
+Three separate ignored display smokes share the same harness. One drives
 the real production session with the checked-in fixture served by a loopback
 HTTP listener, verifies its opaque paintable, drives the main context through
 PLAYING and the fixture's end, which must fail as offline rather than settle
-to Stopped, and proves joined terminal shutdown. The other
-exercises the production `PlayerView` paintable and Stop boundary with a
+to Stopped, and proves joined terminal shutdown. A second plays the fixture into
+the real paintable sink while a window's picture shows another image, and requires
+the presented-frame timing phase only once the picture paints the tune's paintable.
+The third exercises the production `PlayerView` paintable and Stop boundary with a
 one-pixel in-memory texture. Neither grants the desktop access to the
 pipeline, sink, or stream URI; the loopback URL enters only the library's
 crate-private `cfg(test)` handoff constructor.
@@ -544,7 +655,9 @@ device: a UDP discovery responder on an ephemeral loopback port advertising a
 checksum-valid identity and the fake's metadata origin, identity-checked
 `discover.json`/`lineup.json` responses on an ephemeral loopback port, and an
 MPEG-TS stream server on the fixed device stream port that records per-path
-connection open and close instants. Because an unprivileged test process
+connection open and close instants, and answers `503 Service Unavailable` while
+each advertised tuner serves a stream, until that stream's handler sees the
+client close. Because an unprivileged test process
 cannot bind port 80, a test-only exemption accepts exactly the installed
 loopback fake metadata port — and nothing else — in place of the production
 port-80 policy for the device's lifetime. Because Windows can reserve the
@@ -573,6 +686,9 @@ A second session-level smoke configures one lineup row whose stream path
 answers `404 Not Found`: the tune must fail as the exact channel-missing
 category, and the 404 connection itself must be observed closed before the
 session and controller settle, so a failing tune never strands a tuner.
+Two headless tests, described under the
+[usable-media deadline](#usable-media-deadline), add a channel that answers
+200 and then trickles null packets.
 
 One bin-side Wayland window smoke drives the production window wiring
 against the real controller and a real targeted discovery probe: a loopback
